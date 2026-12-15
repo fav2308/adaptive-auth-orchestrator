@@ -1,0 +1,138 @@
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.consumer_registry_memory import synthetic_registry
+from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
+from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.simulators import (
+    BureauSimulator,
+    DeviceFingerprintSimulator,
+    SimulatorConfig,
+)
+from orchestrator.application.decision_service import DecisionService
+from orchestrator.application.enrichment import Enricher
+from orchestrator.domain.audit import verify_chain
+from orchestrator.domain.consumer import ConsumerRejection
+from orchestrator.domain.enums import AssuranceLevel, FactorType, UseCase
+from orchestrator.domain.errors import ConsumerRejectedError
+from orchestrator.domain.factors import FACTOR_CATALOG_V1
+from orchestrator.domain.signals import DeviceSignals
+from tests.factories import FIXED_NOW, make_context, make_event
+
+
+def _service(
+    *,
+    failure_rate: float = 0.0,
+    device_overrides: dict[str, DeviceSignals] | None = None,
+    **kw: Any,
+) -> DecisionService:
+    prices = synthetic_price_catalog()
+    cfg = SimulatorConfig(failure_rate=failure_rate)
+    return DecisionService(
+        consumers=synthetic_registry(),
+        enricher=Enricher(
+            device=DeviceFingerprintSimulator(config=cfg, overrides=device_overrides or {}),
+            bureau=BureauSimulator(config=cfg),
+            prices=prices,
+            timeout_ms=100,
+            clock=lambda: FIXED_NOW,
+        ),
+        prices=prices,
+        audit=InMemoryAuditLog(),
+        costs=InMemoryCostLedger(),
+        idempotency=InMemoryIdempotencyStore(),
+        clock=lambda: FIXED_NOW,
+        **kw,
+    )
+
+
+async def test_low_risk_login_is_allowed_frictionless() -> None:
+    service = _service()
+    result = await service.decide(make_event())
+    assert result.response["outcome"] == "allow"
+    assert result.response["selected_factor"] is None
+    assert result.response["enrichment_cost_brl"] == "0.4300"
+    assert not result.replayed
+
+
+async def test_decision_writes_costs_and_audit_for_triggering_consumer() -> None:
+    service = _service()
+    event = make_event()
+    await service.decide(event)
+    costs = await service.costs.for_event(event.event_id)
+    assert {c.context.cost_center for c in costs} == {"CC-4120"}
+    entries = await service.audit.for_event(event.event_id)
+    assert len(entries) == 1
+    payload: Any = entries[0].payload
+    assert payload["decision"]["outcome"] == "allow"
+    assert payload["assessment"]["scorer_version"] == "rules-v1"
+    assert sorted(payload["cost_event_ids"]) == sorted(str(c.cost_event_id) for c in costs)
+    assert verify_chain(await service.audit.read())
+
+
+async def test_replay_does_not_bill_or_audit_twice() -> None:
+    service = _service()
+    event = make_event()
+    first = await service.decide(event)
+    second = await service.decide(event)
+    assert second.replayed
+    assert second.response == first.response
+    assert len(await service.costs.for_event(event.event_id)) == 2
+    assert len(await service.audit.read()) == 1
+
+
+async def test_risky_device_gets_step_up_with_cheapest_factor() -> None:
+    risky = DeviceSignals(
+        device_id="dev-synthetic-0001", trust_score=0.9, device_age_days=1, is_rooted=True
+    )
+    service = _service(device_overrides={"dev-synthetic-0001": risky})
+    result = await service.decide(make_event())
+    assert result.response["outcome"] == "step_up"
+    assert result.response["required_assurance"] == "low"
+    assert result.response["selected_factor"] == FactorType.TRANSACTIONAL_PASSWORD.value
+    assert result.response["reason_codes"] == ["DEVICE_ROOTED", "DEVICE_NEW"]
+
+
+async def test_providers_down_login_fails_safe_with_more_friction() -> None:
+    result = await _service(failure_rate=1.0).decide(make_event())
+    assert result.response["degraded"] is True
+    assert result.response["outcome"] == "step_up"
+    assert result.response["selected_factor"] == FactorType.OTP_WHATSAPP.value
+    assert result.response["enrichment_cost_brl"] == "0.0000"
+
+
+async def test_providers_down_high_value_pix_is_denied() -> None:
+    event = make_event(
+        use_case=UseCase.PIX,
+        value_brl=Decimal("2500.00"),
+        context=make_context(
+            consumer_id="pix-app",
+            cost_center="CC-3300",
+            business_unit="payments",
+            use_case=UseCase.PIX,
+        ),
+    )
+    result = await _service(failure_rate=1.0).decide(event)
+    assert result.response["outcome"] == "deny"
+
+
+async def test_no_eligible_factor_never_fails_open() -> None:
+    weak_catalog = tuple(s for s in FACTOR_CATALOG_V1 if s.assurance <= AssuranceLevel.LOW)
+    service = _service(failure_rate=1.0, factor_catalog=weak_catalog)
+    result = await service.decide(make_event())
+    assert result.response["outcome"] == "deny"
+    assert "NO_ELIGIBLE_FACTOR" in result.response["reason_codes"]  # type: ignore[operator]
+
+
+async def test_unregistered_consumer_is_rejected_before_any_cost() -> None:
+    service = _service()
+    event = make_event(context=make_context(consumer_id="ghost"))
+    with pytest.raises(ConsumerRejectedError) as exc:
+        await service.decide(event)
+    assert exc.value.code == ConsumerRejection.UNKNOWN_CONSUMER
+    assert await service.costs.for_event(event.event_id) == ()
+    assert await service.audit.read() == ()

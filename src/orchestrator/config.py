@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     decision_timeout_ms: int = 300
     provider_timeout_ms: int = 150
 
+    # Provider simulators (ADR-0004); synthetic values
+    sim_device_latency_ms: int = 20
+    sim_bureau_latency_ms: int = 40
+    sim_failure_rate: float = 0.0
+    sim_seed: int = 42
+
 
 @lru_cache
 def get_settings() -> Settings:
