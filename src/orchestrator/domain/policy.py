@@ -3,9 +3,10 @@
 Evaluation order:
 1. The score band of the use case gives a base outcome.
 2. High-value transactions raise the minimum assurance.
-3. Degraded signals (confidence below the minimum) apply the fail-safe matrix. The result
-   is never weaker than the base outcome.
-4. The security floor of the use case is applied last. A policy, including a future
+3. Degraded signals (confidence below the minimum; 0.7 in v1, so any provider outage
+   counts) apply the fail-safe matrix. The result is never weaker than the base outcome.
+4. The security floor of the use case is applied last (minimum assurance, hard blocks such
+   as a rejected KYC, automatic deny by score). A policy, including a future
    consumer override, can only make the result stricter, never weaker.
 
 All thresholds are SYNTHETIC placeholders pending product-owner calibration.
@@ -122,14 +123,40 @@ class SecurityFloor(BaseModel):
 
     min_assurance: AssuranceLevel
     deny_from_score: int | None = Field(default=None, ge=0, le=MAX_SCORE)
+    #: Reason codes that block the event whatever the score (e.g. KYC rejected).
+    block_on_reasons: frozenset[ReasonCode] = frozenset()
+    block_outcome: Outcome = Outcome.DENY
+
+    @model_validator(mode="after")
+    def _block_is_blocking(self) -> "SecurityFloor":
+        if self.block_outcome not in (Outcome.DENY, Outcome.MANUAL_REVIEW):
+            msg = "block_outcome must be deny or manual_review"
+            raise ValueError(msg)
+        return self
+
+
+#: Signals that must never be cleared by any factor.
+_HARD_BLOCK_REASONS: frozenset[str] = frozenset({"KYC_REJECTED"})
 
 
 SECURITY_FLOORS: Mapping[UseCase, SecurityFloor] = MappingProxyType(
     {
-        UseCase.LOGIN: SecurityFloor(min_assurance=AssuranceLevel.NONE),
-        UseCase.PIX: SecurityFloor(min_assurance=AssuranceLevel.LOW, deny_from_score=90),
-        UseCase.CREDIT_REQUEST: SecurityFloor(min_assurance=AssuranceLevel.LOW),
-        UseCase.PROFILE_CHANGE: SecurityFloor(min_assurance=AssuranceLevel.SUBSTANTIAL),
+        UseCase.LOGIN: SecurityFloor(
+            min_assurance=AssuranceLevel.NONE, block_on_reasons=_HARD_BLOCK_REASONS
+        ),
+        UseCase.PIX: SecurityFloor(
+            min_assurance=AssuranceLevel.LOW,
+            deny_from_score=90,
+            block_on_reasons=_HARD_BLOCK_REASONS,
+        ),
+        UseCase.CREDIT_REQUEST: SecurityFloor(
+            min_assurance=AssuranceLevel.LOW,
+            block_on_reasons=_HARD_BLOCK_REASONS,
+            block_outcome=Outcome.MANUAL_REVIEW,
+        ),
+        UseCase.PROFILE_CHANGE: SecurityFloor(
+            min_assurance=AssuranceLevel.SUBSTANTIAL, block_on_reasons=_HARD_BLOCK_REASONS
+        ),
     }
 )
 
@@ -177,6 +204,11 @@ def evaluate(
     if floored != spec:
         reasons.append("SECURITY_FLOOR_APPLIED")
         spec = floored
+    if floor.block_on_reasons.intersection(assessment.reason_codes):
+        block = OutcomeSpec(outcome=floor.block_outcome)
+        if stricter(spec, block) != spec:
+            reasons.append("SECURITY_FLOOR_BLOCK")
+            spec = block
     if floor.deny_from_score is not None and assessment.score >= floor.deny_from_score:
         if spec != DENY:
             reasons.append("SECURITY_FLOOR_DENY")
@@ -202,7 +234,7 @@ POLICY_V1 = Policy(
                 ScoreBand(max_score=79, spec=step_up(_L.SUBSTANTIAL)),
                 ScoreBand(max_score=100, spec=step_up(_L.HIGH)),
             ),
-            min_confidence=0.6,
+            min_confidence=0.7,
             on_degraded=step_up(_L.SUBSTANTIAL),
         ),
         UseCase.PIX: UseCasePolicy(
@@ -212,7 +244,7 @@ POLICY_V1 = Policy(
                 ScoreBand(max_score=79, spec=step_up(_L.HIGH)),
                 ScoreBand(max_score=100, spec=DENY),
             ),
-            min_confidence=0.6,
+            min_confidence=0.7,
             on_degraded=step_up(_L.SUBSTANTIAL),
             high_value_from_brl=Decimal("1000.00"),
             high_value_min_assurance=_L.SUBSTANTIAL,
@@ -225,7 +257,7 @@ POLICY_V1 = Policy(
                 ScoreBand(max_score=79, spec=step_up(_L.HIGH)),
                 ScoreBand(max_score=100, spec=REVIEW),
             ),
-            min_confidence=0.6,
+            min_confidence=0.7,
             on_degraded=REVIEW,
         ),
         UseCase.PROFILE_CHANGE: UseCasePolicy(
@@ -234,7 +266,7 @@ POLICY_V1 = Policy(
                 ScoreBand(max_score=59, spec=step_up(_L.HIGH)),
                 ScoreBand(max_score=100, spec=REVIEW),
             ),
-            min_confidence=0.6,
+            min_confidence=0.7,
             on_degraded=step_up(_L.HIGH),
         ),
     },
