@@ -4,7 +4,7 @@
 > risk is low, the *right* challenge when it is not, and every cent of cost **attributed to the
 > cost center that consumed it**.
 
-![CI](https://github.com/YOUR_USER/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/fav2308/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Status](https://img.shields.io/badge/status-phase%200%20foundation-orange)
 
