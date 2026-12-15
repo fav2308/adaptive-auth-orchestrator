@@ -1,6 +1,6 @@
 """In-memory versioned price catalog, plus the loader for price files (TOML).
 
-The SYNTHETIC catalog shipped with the package lives in ``orchestrator/data/prices``.
+The SYNTHETIC catalog shipped with the package lives in ``orchestrator/catalogs/prices``.
 """
 
 import tomllib
@@ -17,7 +17,8 @@ from orchestrator.domain.pricing import (
     price_at,
 )
 
-SYNTHETIC_PRICE_FILE = Path(__file__).resolve().parent.parent / "data/prices/synthetic-2026-12.toml"
+CATALOGS_DIR = Path(__file__).resolve().parent.parent / "catalogs"
+SYNTHETIC_PRICE_FILE = CATALOGS_DIR / "prices/synthetic-2026-12.toml"
 SYNTHETIC_PRICE_VERSION = "synthetic-2026-12"
 
 
