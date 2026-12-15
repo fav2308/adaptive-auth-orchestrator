@@ -33,7 +33,18 @@ FR-11, FR-13). We need it explainable, reproducible and impossible to weaken by 
      `estimated_total_cost_brl = enrichment_cost_brl + estimated_factor_cost_brl`.
      The estimate never goes into the cost ledger, which holds real charges only.
 
-All weights, thresholds, prices and floors are **synthetic placeholders** pending calibration.
+8. **Calibration v1** (product owner, 2026-12-15), applied in the first review:
+   - emulator: 60 points (was 40), so an emulator alone requires at least SUBSTANTIAL on login
+   - fraud flags: 25 points each, capped at 75 (was 15, capped at 45), so one flag is never
+     frictionless
+   - **rejected KYC is a hard block** in the security floors: `deny`, or `manual_review` for
+     credit (`SECURITY_FLOOR_BLOCK`). No factor can clear it
+   - `min_confidence` is 0.7 (was 0.6), so a single provider outage, including the bureau
+     alone (confidence 0.6), applies the fail-safe matrix
+
+The other weights, thresholds, prices and success rates remain **synthetic placeholders**
+until real contracts and data are available. They will be re-checked when the synthetic lake
+is available in Phase 3.
 
 ## Consequences
 + Every decision is explainable (reason codes) and reproducible (snapshot + versions).

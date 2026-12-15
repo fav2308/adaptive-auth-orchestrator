@@ -9,7 +9,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Device/bureau ports with deterministic simulators, and a synthetic price catalog
   - Parallel enrichment with timeouts and cost attribution (only effective results are billed)
   - Rule-based risk scorer (`rules-v1`) and versioned policy engine (`policy-v1`) with
-    non-overridable security floors and a fail-safe matrix
+    non-overridable security floors (including a hard block on rejected KYC) and a fail-safe matrix
   - Cost-aware factor selection
   - Hash-chained append-only audit log and cost ledger; idempotency keys per consumer
   - `POST /v1/decisions`, with estimated factor and total cost on each decision
