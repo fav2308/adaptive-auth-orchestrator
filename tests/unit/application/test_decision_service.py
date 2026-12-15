@@ -162,7 +162,6 @@ async def test_factor_estimate_is_reported_and_audited_but_not_billed() -> None:
         trust_score=0.9,
         device_age_days=400,
         is_emulator=True,
-        is_rooted=True,
     )
     service = _service(device_overrides={"dev-synthetic-0001": risky})
     event = make_event()

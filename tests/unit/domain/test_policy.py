@@ -162,3 +162,59 @@ def test_bands_must_cover_scale(limits: tuple[int, ...]) -> None:
 def test_policy_must_cover_all_use_cases() -> None:
     with pytest.raises(ValidationError, match="missing use cases"):
         Policy(version="x", use_cases={UseCase.LOGIN: POLICY_V1.use_cases[UseCase.LOGIN]})
+
+
+def _assess_with(score: int, reasons: tuple[str, ...], confidence: float = 1.0) -> RiskAssessment:
+    return RiskAssessment(
+        score=score,
+        confidence=confidence,
+        reason_codes=reasons,
+        signals_snapshot=Signals(confidence=confidence),
+        scorer_version="rules-v1",
+    )
+
+
+@pytest.mark.parametrize(
+    ("use_case", "value", "expected"),
+    [
+        (UseCase.LOGIN, None, Outcome.DENY),
+        (UseCase.PIX, "10.00", Outcome.DENY),
+        (UseCase.CREDIT_REQUEST, None, Outcome.MANUAL_REVIEW),
+        (UseCase.PROFILE_CHANGE, None, Outcome.DENY),
+    ],
+)
+def test_rejected_kyc_is_blocked_whatever_the_score(
+    use_case: UseCase, value: str | None, expected: Outcome
+) -> None:
+    event = make_event(use_case=use_case, value_brl=Decimal(value) if value else None)
+    result = evaluate(event, _assess_with(40, ("KYC_REJECTED",)), POLICY_V1)
+    assert result.outcome is expected
+    assert result.required_assurance is L.NONE
+    assert "SECURITY_FLOOR_BLOCK" in result.reason_codes
+
+
+def test_block_does_not_weaken_a_deny() -> None:
+    event = make_event(use_case=UseCase.CREDIT_REQUEST)
+    floors = {
+        uc: SecurityFloor(
+            min_assurance=L.NONE,
+            deny_from_score=50,
+            block_on_reasons=frozenset({"KYC_REJECTED"}),
+            block_outcome=Outcome.MANUAL_REVIEW,
+        )
+        for uc in UseCase
+    }
+    result = evaluate(event, _assess_with(60, ("KYC_REJECTED",)), POLICY_V1, floors)
+    assert result.outcome is Outcome.DENY
+
+
+def test_block_outcome_must_block() -> None:
+    with pytest.raises(ValidationError, match="block_outcome"):
+        SecurityFloor(min_assurance=L.NONE, block_outcome=Outcome.STEP_UP)
+
+
+def test_any_single_provider_outage_counts_as_degraded() -> None:
+    # Bureau down leaves confidence at 0.6 (device weight), below the 0.7 minimum.
+    outcome, level, reasons = _eval(UseCase.LOGIN, 10, confidence=0.6)
+    assert (outcome, level) == (Outcome.STEP_UP, L.SUBSTANTIAL)
+    assert "DEGRADED_SIGNALS" in reasons
