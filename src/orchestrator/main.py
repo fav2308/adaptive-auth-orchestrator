@@ -15,6 +15,7 @@ from orchestrator.config import get_settings
 def _bind(app: FastAPI, runtime: Runtime) -> None:
     app.state.decision_service = runtime.decisions
     app.state.challenge_service = runtime.challenges
+    app.state.authenticator = runtime.authenticator
     app.state.inspection = runtime.inspection
 
 

@@ -1,6 +1,6 @@
 """Operator CLI: ``python -m orchestrator.cli <group> <command>``.
 
-Catalog changes (prices, consumers) are reviewed as files in the repository and loaded
+Catalog changes (prices, consumers, API keys) are reviewed as files in the repository and loaded
 with the name of the approver (no admin API in Phase 2, product decision D).
 """
 
@@ -10,6 +10,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from orchestrator.adapters.api_keys_memory import demo_api_key_records
+from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository
 from orchestrator.adapters.consumer_registry_memory import (
     SYNTHETIC_CONSUMER_FILE,
     load_consumer_file,
@@ -19,6 +21,7 @@ from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE, loa
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.application.clock import utc_now
 from orchestrator.config import get_settings
+from orchestrator.domain.api_key import new_key
 from orchestrator.domain.pricing import PriceCatalogError
 from orchestrator.infra.db import create_engine
 
@@ -79,6 +82,60 @@ async def _list_consumers(database_url: str) -> str:
     return "\n".join(lines) or "no consumers loaded"
 
 
+async def _create_key(database_url: str, consumer_id: str, approved_by: str) -> str:
+    engine = create_engine(database_url)
+    try:
+        known = {c.consumer_id for c in await PostgresConsumerRepository(engine).latest()}
+        if consumer_id not in known:
+            msg = f"consumer {consumer_id!r} is not registered"
+            raise ValueError(msg)
+        plaintext, record = new_key(consumer_id, approved_by, utc_now())
+        await PostgresApiKeyRepository(engine).add(record)
+    finally:
+        await engine.dispose()
+    return (
+        f"key_id={record.key_id} consumer={consumer_id}\n{plaintext}\n"
+        "Store it now: only its hash is kept, it cannot be shown again."
+    )
+
+
+async def _revoke_key(database_url: str, key_id: str, approved_by: str) -> str:
+    engine = create_engine(database_url)
+    try:
+        revoked = await PostgresApiKeyRepository(engine).revoke(key_id, approved_by, utc_now())
+    finally:
+        await engine.dispose()
+    return f"key {key_id} {'revoked' if revoked else 'was already revoked'}"
+
+
+async def _list_keys(database_url: str) -> str:
+    engine = create_engine(database_url)
+    try:
+        keys = await PostgresApiKeyRepository(engine).all()
+    finally:
+        await engine.dispose()
+    lines = [
+        f"{k.key_id}\t{k.consumer_id}\tcreated={k.created_at.isoformat()}\t"
+        f"approved_by={k.approved_by}\t"
+        f"{'revoked=' + k.revoked_at.isoformat() if k.revoked_at else 'active'}"
+        for k in keys
+    ]
+    return "\n".join(lines) or "no API keys"
+
+
+async def _seed_demo_keys(database_url: str, approved_by: str) -> str:
+    engine = create_engine(database_url)
+    try:
+        repo = PostgresApiKeyRepository(engine)
+        lines = []
+        for record in demo_api_key_records(approved_by):
+            added = await repo.add(record)
+            lines.append(f"{record.consumer_id}: {'loaded' if added else 'already loaded'}")
+    finally:
+        await engine.dispose()
+    return "\n".join(lines)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m orchestrator.cli")
     parser.add_argument("--database-url", help="defaults to AAO_DATABASE_URL")
@@ -104,10 +161,39 @@ def _parser() -> argparse.ArgumentParser:
     )
     c_seed.add_argument("--approved-by", required=True)
     commands.add_parser("list", help="list the current version of each consumer")
+
+    keys = groups.add_parser("apikeys", help="per-consumer API keys (hash only)")
+    k_commands = keys.add_subparsers(dest="command", required=True)
+    k_create = k_commands.add_parser("create", help="create a key; prints it once")
+    k_create.add_argument("--consumer", required=True)
+    k_create.add_argument("--approved-by", required=True)
+    k_revoke = k_commands.add_parser("revoke", help="revoke a key by its key_id")
+    k_revoke.add_argument("key_id")
+    k_revoke.add_argument("--approved-by", required=True)
+    k_commands.add_parser("list", help="list keys (never the secrets)")
+    k_seed = k_commands.add_parser(
+        "seed-demo", help="load the public SYNTHETIC demo keys (AAO_ENVIRONMENT=local only)"
+    )
+    k_seed.add_argument("--approved-by", required=True)
     return parser
 
 
+async def _run_keys(args: argparse.Namespace, url: str) -> str:
+    if args.command == "create":
+        return await _create_key(url, args.consumer, args.approved_by)
+    if args.command == "revoke":
+        return await _revoke_key(url, args.key_id, args.approved_by)
+    if args.command == "list":
+        return await _list_keys(url)
+    if get_settings().environment != "local":
+        msg = "demo keys are public: seed-demo only runs with AAO_ENVIRONMENT=local"
+        raise ValueError(msg)
+    return await _seed_demo_keys(url, args.approved_by)
+
+
 async def _run(args: argparse.Namespace, url: str) -> str:
+    if args.group == "apikeys":
+        return await _run_keys(args, url)
     prices = args.group == "prices"
     if args.command == "list":
         return await (_list_prices(url) if prices else _list_consumers(url))

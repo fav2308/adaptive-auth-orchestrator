@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from orchestrator.adapters.demo_profiles import SCENARIOS
+from orchestrator.adapters.demo_profiles import DEMO_API_KEYS, SCENARIOS
 from orchestrator.bootstrap import build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
@@ -21,7 +21,10 @@ def _run(client: TestClient, body: dict[str, Any]) -> dict[str, Any]:
     response = client.post(
         "/v1/decisions",
         json={**body, "event_id": event_id, "timestamp": "2026-12-15T12:00:00Z"},
-        headers={"Idempotency-Key": f"k-{event_id}"},
+        headers={
+            "Idempotency-Key": f"k-{event_id}",
+            "Authorization": f"Bearer {DEMO_API_KEYS[body['consumer_id']]}",
+        },
     )
     assert response.status_code == 200, response.text
     data: dict[str, Any] = response.json()
@@ -102,3 +105,8 @@ def test_scenarios_endpoint(client: TestClient) -> None:
     listed = client.get("/inspect/api/scenarios").json()
     assert [s["id"] for s in listed] == [s.id for s in SCENARIOS]
     assert all("event_id" not in s["body"] for s in listed)
+
+
+def test_scenarios_carry_the_demo_key_of_their_consumer(client: TestClient) -> None:
+    for scenario in client.get("/inspect/api/scenarios").json():
+        assert scenario["api_key"] == DEMO_API_KEYS[scenario["body"]["consumer_id"]]

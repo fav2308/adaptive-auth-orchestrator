@@ -3,6 +3,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from orchestrator.domain.api_key import AuthenticationError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.idempotency import IdempotencyConflictError, IdempotencyErrorCode
@@ -29,6 +30,14 @@ async def _idempotency_conflict(_: Request, exc: Exception) -> JSONResponse:
 _UNPROCESSABLE_CHALLENGE_CODES = frozenset({"CHALLENGE_WRONG_FACTOR", "CHALLENGE_NOT_DISPATCHABLE"})
 
 
+async def _unauthenticated(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AuthenticationError):  # pragma: no cover - registered by type
+        raise exc
+    response = _error(401, exc.code, exc.message)
+    response.headers["WWW-Authenticate"] = "Bearer"
+    return response
+
+
 async def _challenge_not_found(_: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, ChallengeNotFoundError):  # pragma: no cover - registered by type
         raise exc
@@ -43,6 +52,7 @@ async def _challenge_error(_: Request, exc: Exception) -> JSONResponse:
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
     app.add_exception_handler(IdempotencyConflictError, _idempotency_conflict)
     app.add_exception_handler(ChallengeNotFoundError, _challenge_not_found)

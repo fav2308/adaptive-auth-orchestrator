@@ -122,6 +122,26 @@ consumer_version = Table(
     Column("loaded_at", DateTime(timezone=True), nullable=False),
 )
 
+#: API keys: only the SHA-256 of the key is stored. Revocation is a separate append-only fact.
+api_key = Table(
+    "api_key",
+    metadata,
+    Column("key_id", String(16), primary_key=True),
+    Column("consumer_id", String(64), nullable=False),
+    Column("key_hash", String(64), nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("approved_by", String(64), nullable=False),
+    Index("ix_api_key_consumer", "consumer_id"),
+)
+
+api_key_revocation = Table(
+    "api_key_revocation",
+    metadata,
+    Column("key_id", String(16), ForeignKey("api_key.key_id"), primary_key=True),
+    Column("revoked_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_by", String(64), nullable=False),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -129,6 +149,8 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "factor_attempt",
     "price_entry",
     "consumer_version",
+    "api_key",
+    "api_key_revocation",
 )
 
 

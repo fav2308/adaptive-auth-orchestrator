@@ -50,6 +50,18 @@ DEMO_FAILING_DEVICES: frozenset[str] = frozenset({"dev-demo-offline"})
 DEMO_FAILING_SUBJECTS: frozenset[str] = frozenset({"subj-demo-bureau-offline"})
 
 
+#: SYNTHETIC demo API keys, public on purpose: accepted only in memory mode or, once loaded
+#: with ``python -m orchestrator.cli apikeys seed-demo``, with AAO_ENVIRONMENT=local.
+#: Never load them anywhere else.
+DEMO_API_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        "cards-app": "aao_democards_demo-cards-app-synthetic-not-secret",
+        "pix-app": "aao_demopix0_demo-pix-app-synthetic-not-secret-00",
+        "registry-app": "aao_demoregs_demo-registry-app-synthetic-not-secret",
+    }
+)
+
+
 class Scenario(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -57,6 +69,8 @@ class Scenario(BaseModel):
     title: str
     expectation: str
     body: dict[str, Any]
+    #: SYNTHETIC demo key of the scenario's consumer (the page sends it as Bearer).
+    api_key: str
 
 
 _CONSUMERS: dict[str, dict[str, str]] = {
@@ -90,7 +104,9 @@ def _scenario(
     }
     if value is not None:
         body["value_brl"] = str(value)
-    return Scenario(id=sid, title=title, expectation=expectation, body=body)
+    return Scenario(
+        id=sid, title=title, expectation=expectation, body=body, api_key=DEMO_API_KEYS[consumer]
+    )
 
 
 #: Request bodies without ``event_id``/``timestamp``; the page adds fresh ones per run.

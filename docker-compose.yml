@@ -1,12 +1,14 @@
 services:
   api:
     build: .
-    # Single-replica prototype: apply migrations, load the SYNTHETIC price catalog and
-    # consumer registry (no-op if already loaded), then serve.
+    # Single-replica prototype: apply migrations, load the SYNTHETIC price catalog, consumer
+    # registry and public demo API keys (no-op if already loaded; demo keys only with
+    # AAO_ENVIRONMENT=local), then serve.
     command: >-
       sh -c "python -m orchestrator.infra.migrate
       && python -m orchestrator.cli prices seed --approved-by docker-compose
       && python -m orchestrator.cli consumers seed --approved-by docker-compose
+      && python -m orchestrator.cli apikeys seed-demo --approved-by docker-compose
       && uvicorn orchestrator.main:app --host 0.0.0.0 --port 8000"
     ports: ["8000:8000"]
     env_file: .env

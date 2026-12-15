@@ -1,7 +1,7 @@
 """Challenge endpoints: thin HTTP layer over ChallengeService (no business logic here).
 
-Until per-consumer API keys arrive (Phase 2 step 7) the caller states its ``consumer_id``;
-a challenge of another consumer answers 404, exactly like an unknown one.
+The consumer comes from the API key; a challenge of another consumer answers 404, exactly
+like an unknown one. ``consumer_id`` may still be sent and must then match the key.
 """
 
 from typing import Annotated
@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.challenge_service import ChallengeService
 from orchestrator.domain.enums import FactorType
 from orchestrator.domain.primitives import Identifier
@@ -20,13 +21,13 @@ router = APIRouter(prefix="/v1/challenges", tags=["challenges"])
 class DispatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    consumer_id: Identifier
+    consumer_id: Identifier | None = None
 
 
 class AttemptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    consumer_id: Identifier
+    consumer_id: Identifier | None = None
     factor: FactorType
     answer: str = Field(
         min_length=1,
@@ -69,20 +70,26 @@ IdempotencyKey = Annotated[Identifier, Header(alias="Idempotency-Key")]
 
 @router.get("/{challenge_id}", response_model=ChallengeResponse)
 async def get_challenge(
-    challenge_id: UUID, consumer_id: Annotated[Identifier, Query()], service: Service
+    challenge_id: UUID,
+    service: Service,
+    consumer: AuthenticatedConsumer,
+    consumer_id: Annotated[Identifier | None, Query()] = None,
 ) -> ChallengeResponse:
-    return ChallengeResponse.model_validate(await service.view(consumer_id, challenge_id))
+    owner = resolve_consumer(consumer, consumer_id)
+    return ChallengeResponse.model_validate(await service.view(owner, challenge_id))
 
 
 @router.post("/{challenge_id}/dispatch", response_model=ChallengeResponse)
 async def dispatch_challenge(
     challenge_id: UUID,
-    body: DispatchRequest,
     response: Response,
     idempotency_key: IdempotencyKey,
     service: Service,
+    consumer: AuthenticatedConsumer,
+    body: DispatchRequest | None = None,
 ) -> ChallengeResponse:
-    result = await service.dispatch(body.consumer_id, challenge_id, idempotency_key)
+    owner = resolve_consumer(consumer, body.consumer_id if body else None)
+    result = await service.dispatch(owner, challenge_id, idempotency_key)
     response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
     return ChallengeResponse.model_validate(result.response)
 
@@ -94,9 +101,9 @@ async def attempt_challenge(
     response: Response,
     idempotency_key: IdempotencyKey,
     service: Service,
+    consumer: AuthenticatedConsumer,
 ) -> ChallengeResponse:
-    result = await service.verify(
-        body.consumer_id, challenge_id, body.factor, body.answer, idempotency_key
-    )
+    owner = resolve_consumer(consumer, body.consumer_id)
+    result = await service.verify(owner, challenge_id, body.factor, body.answer, idempotency_key)
     response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
     return ChallengeResponse.model_validate(result.response)

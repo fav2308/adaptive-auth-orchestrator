@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -93,3 +94,30 @@ async def test_postgres_registry_serves_snapshot_and_survives_failed_refresh() -
     await asyncio.sleep(0.02)
     task.cancel()
     assert await registry.get("cards-app") == SYNTHETIC_CONSUMERS[0]
+
+
+async def test_postgres_api_key_store_serves_snapshot() -> None:
+    import asyncio
+
+    from orchestrator.adapters.api_keys_memory import demo_api_key_records
+    from orchestrator.adapters.api_keys_postgres import PostgresApiKeyStore
+
+    class _Repo:
+        fail = False
+
+        async def all(self) -> list[Any]:
+            if self.fail:
+                raise ConnectionError("db down")
+            return demo_api_key_records()
+
+    repo = _Repo()
+    store = PostgresApiKeyStore(repo)  # type: ignore[arg-type]
+    assert await store.find("democards") is None
+    assert await store.refresh() == 3
+    repo.fail = True
+    task = asyncio.create_task(store.refresh_forever(0.001))
+    await asyncio.sleep(0.02)
+    task.cancel()
+    found = await store.find("democards")
+    assert found is not None
+    assert found.consumer_id == "cards-app"
