@@ -35,7 +35,7 @@ FR-11, FR-13). We need it explainable, reproducible and impossible to weaken by 
 
 8. **Calibration v1** (product owner, 2026-12-15), applied in the first review:
    - emulator: 60 points (was 40), so an emulator alone requires at least SUBSTANTIAL on login
-   - fraud flags: 25 points each, capped at 75 (was 15, capped at 45), so one flag is never
+   - fraud flags: 30 points each, capped at 90 (was 15, capped at 45), so one flag is never
      frictionless
    - **rejected KYC is a hard block** in the security floors: `deny`, or `manual_review` for
      credit (`SECURITY_FLOOR_BLOCK`). No factor can clear it
