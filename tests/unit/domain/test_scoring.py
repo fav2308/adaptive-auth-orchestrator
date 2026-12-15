@@ -39,7 +39,7 @@ def test_clean_signals_score_zero_without_reasons() -> None:
 @pytest.mark.parametrize(
     ("device", "bureau", "code", "points"),
     [
-        (_device(is_emulator=True), _bureau(), "DEVICE_EMULATOR", 40),
+        (_device(is_emulator=True), _bureau(), "DEVICE_EMULATOR", 60),
         (_device(is_rooted=True), _bureau(), "DEVICE_ROOTED", 20),
         (_device(trust_score=0.3), _bureau(), "DEVICE_LOW_TRUST", 20),
         (_device(device_age_days=2), _bureau(), "DEVICE_NEW", 15),
@@ -47,7 +47,7 @@ def test_clean_signals_score_zero_without_reasons() -> None:
         (None, _bureau(), "DEVICE_SIGNAL_UNAVAILABLE", 15),
         (_device(), _bureau(kyc_status=KycStatus.PENDING), "KYC_PENDING", 15),
         (_device(), _bureau(kyc_status=KycStatus.REJECTED), "KYC_REJECTED", 40),
-        (_device(), _bureau(fraud_flags=2), "FRAUD_FLAGS", 30),
+        (_device(), _bureau(fraud_flags=2), "FRAUD_FLAGS", 50),
         (_device(), _bureau(account_age_days=3), "ACCOUNT_NEW", 10),
         (_device(), None, "BUREAU_SIGNAL_UNAVAILABLE", 10),
     ],
