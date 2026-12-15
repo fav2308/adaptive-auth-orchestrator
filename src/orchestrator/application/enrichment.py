@@ -109,7 +109,8 @@ class Enricher:
 
     def _cost_event(self, event: AuthEvent, item: str, outcome: ProviderOutcome) -> CostEvent:
         """Attribute the call to the consumer that triggered it, with a frozen price."""
-        price = self.prices.price_for(item, outcome.provider)
+        now = self.clock()
+        price = self.prices.price_for(item, outcome.provider, now)
         return CostEvent(
             cost_event_id=self.id_factory(),
             context=event.context,
@@ -121,5 +122,5 @@ class Enricher:
             cost_brl=price.unit_cost_brl * Decimal(1),
             price_version=price.price_version,
             triggered_by_event_id=event.event_id,
-            timestamp=self.clock(),
+            timestamp=now,
         )

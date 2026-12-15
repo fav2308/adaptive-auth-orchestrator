@@ -8,7 +8,7 @@ from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
-from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,

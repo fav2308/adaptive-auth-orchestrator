@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
     factor_timeout_ms: int = 2000
 
+    # Postgres price catalog: reload interval (prices are served from memory)
+    price_refresh_seconds: float = 60.0
+
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20
     sim_bureau_latency_ms: int = 40

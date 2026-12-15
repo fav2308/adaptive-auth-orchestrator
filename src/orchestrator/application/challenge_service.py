@@ -137,7 +137,7 @@ class ChallengeService:
                 choice = select_factor(
                     challenge.required_assurance,
                     self.factor_catalog,
-                    self._unit_costs(),
+                    self._unit_costs(now),
                     frozenset(unavailable),
                 )
             except NoEligibleFactorError:
@@ -253,9 +253,9 @@ class ChallengeService:
     def _spec(self, factor: FactorType) -> FactorSpec:
         return next(s for s in self.factor_catalog if s.factor is factor)
 
-    def _unit_costs(self) -> dict[FactorType, Decimal]:
+    def _unit_costs(self, at: datetime) -> dict[FactorType, Decimal]:
         return {
-            spec.factor: self.prices.price_for(spec.factor, spec.provider).unit_cost_brl
+            spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
             for spec in self.factor_catalog
         }
 
@@ -267,7 +267,7 @@ class ChallengeService:
             if not attempt.billable:
                 continue
             spec = self._spec(attempt.factor)
-            price = self.prices.price_for(attempt.factor, spec.provider)
+            price = self.prices.price_for(attempt.factor, spec.provider, now)
             events.append(
                 CostEvent(
                     cost_event_id=self.id_factory(),

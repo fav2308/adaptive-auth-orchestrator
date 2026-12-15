@@ -18,7 +18,7 @@ from orchestrator.adapters.factor_simulators import (
     TransactionalPasswordSimulator,
 )
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
-from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.adapters.simulators import SimulatorConfig
 from orchestrator.application.challenge_service import ChallengeService
 from orchestrator.domain.audit import verify_chain

@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
@@ -8,6 +9,7 @@ from orchestrator.adapters.postgres_store import (
     PostgresCostLedger,
     PostgresDecisionJournal,
 )
+from orchestrator.adapters.price_catalog_postgres import PostgresPriceCatalog
 from orchestrator.bootstrap import app_runtime, build_decision_service
 from orchestrator.config import Settings, get_settings
 from orchestrator.infra.db import async_url
@@ -20,18 +22,40 @@ async def test_memory_runtime_by_default() -> None:
         assert isinstance(runtime.decisions.idempotency, InMemoryIdempotencyStore)
 
 
-async def test_postgres_and_redis_runtime_wiring_is_lazy() -> None:
-    settings = Settings(
-        storage_backend="postgres",
-        idempotency_backend="redis",
-        database_url="postgresql://u:p@localhost:1/db",
-        redis_url="redis://localhost:1/0",
-    )
-    async with app_runtime(settings) as runtime:
+_PG_SETTINGS = Settings(
+    storage_backend="postgres",
+    idempotency_backend="redis",
+    database_url="postgresql://u:p@localhost:1/db",
+    redis_url="redis://localhost:1/0",
+)
+
+
+async def test_postgres_and_redis_runtime_wiring_is_lazy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _loaded(self: PostgresPriceCatalog) -> int:
+        return 1
+
+    monkeypatch.setattr(PostgresPriceCatalog, "refresh", _loaded)
+    async with app_runtime(_PG_SETTINGS) as runtime:
         assert isinstance(runtime.decisions.journal, PostgresDecisionJournal)
         assert isinstance(runtime.decisions.idempotency, RedisIdempotencyStore)
         assert isinstance(runtime.inspection.audit, PostgresAuditLog)
         assert isinstance(runtime.inspection.costs, PostgresCostLedger)
+        assert isinstance(runtime.decisions.prices, PostgresPriceCatalog)
+        assert runtime.challenges.prices is runtime.decisions.prices
+
+
+async def test_postgres_runtime_refuses_to_start_without_prices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _empty(self: PostgresPriceCatalog) -> int:
+        return 0
+
+    monkeypatch.setattr(PostgresPriceCatalog, "refresh", _empty)
+    with pytest.raises(RuntimeError, match="price catalog is empty"):
+        async with app_runtime(_PG_SETTINGS):
+            pass  # pragma: no cover
 
 
 def test_app_lifespan_builds_service_from_settings() -> None:
