@@ -1,0 +1,67 @@
+"""In-memory append-only audit log with hash chain."""
+
+import asyncio
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import JsonValue
+
+from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
+
+
+class InMemoryAuditLog:
+    def __init__(self) -> None:
+        self._entries: list[AuditEntry] = []
+        self._ids: set[UUID] = set()
+        self._lock = asyncio.Lock()
+
+    async def append(
+        self,
+        *,
+        audit_id: UUID,
+        type: str,
+        event_id: UUID,
+        payload: dict[str, JsonValue],
+        timestamp: datetime,
+    ) -> AuditEntry:
+        async with self._lock:
+            if audit_id in self._ids:
+                msg = f"audit entry {audit_id} already exists"
+                raise DuplicateEntryError(msg)
+            sequence = len(self._entries) + 1
+            hash_prev = self._entries[-1].hash if self._entries else GENESIS_HASH
+            draft = AuditEntry.model_validate(
+                {
+                    "sequence": sequence,
+                    "audit_id": audit_id,
+                    "type": type,
+                    "event_id": event_id,
+                    "payload": payload,
+                    "timestamp": timestamp,
+                    "hash_prev": hash_prev,
+                    "hash": GENESIS_HASH,
+                }
+            )
+            entry = draft.model_copy(
+                update={
+                    "hash": entry_hash(
+                        sequence=sequence,
+                        audit_id=audit_id,
+                        type=draft.type,
+                        event_id=event_id,
+                        payload=draft.payload,
+                        timestamp=draft.timestamp.isoformat(),
+                        hash_prev=hash_prev,
+                    )
+                }
+            )
+            self._entries.append(entry)
+            self._ids.add(audit_id)
+            return entry
+
+    async def for_event(self, event_id: UUID) -> tuple[AuditEntry, ...]:
+        return tuple(e for e in self._entries if e.event_id == event_id)
+
+    async def read(self, from_sequence: int = 1, limit: int = 1000) -> tuple[AuditEntry, ...]:
+        start = max(from_sequence, 1) - 1
+        return tuple(self._entries[start : start + limit])
