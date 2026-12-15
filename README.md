@@ -62,7 +62,8 @@ curl -X POST localhost:8000/v1/decisions \
        "subject_id":"subj-42","device_id":"dev-42","value_brl":"2500.00",
        "timestamp":"2026-12-15T12:00:00Z"}'
 # → {"outcome":"step_up","required_assurance":"substantial","selected_factor":"otp_whatsapp",
-#    "reason_codes":["HIGH_VALUE_TRANSACTION"],"enrichment_cost_brl":"0.4300", ...}
+#    "reason_codes":["HIGH_VALUE_TRANSACTION"],"enrichment_cost_brl":"0.4300",
+#    "estimated_factor_cost_brl":"0.0526","estimated_total_cost_brl":"0.4826", ...}
 ```
 
 ## Roadmap

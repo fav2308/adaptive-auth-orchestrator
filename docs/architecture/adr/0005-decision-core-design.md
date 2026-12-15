@@ -23,9 +23,15 @@ FR-11, FR-13). We need it explainable, reproducible and impossible to weaken by 
    the lowest expected cost per success (`unit_cost / success_rate`). Ties go to lower friction,
    then higher success rate, then the name. If no factor is eligible, the decision fails safe:
    `deny`, or `manual_review` for credit. It is never `allow`.
-7. **Billing.** Enrichment is billed at decision time for `ok` and `timeout` calls (the request
-   reached the provider), not for `error`. The **factor** is billed when the challenge happens
-   (`factor_attempt`, Phase 2). The decision audit stores the expected factor cost.
+7. **Billing** (confirmed by the product owner on 2026-12-15):
+   - Enrichment is billed at decision time **only for calls with an effective result** (`ok`).
+     Timeouts and errors are not billed. If a provider still charges for them, the difference
+     shows up in the reconciliation-gap metric.
+   - The **factor** is billed only when the challenge happens (`factor_attempt`, Phase 2). The
+     decision response and its audit entry carry an **estimate**:
+     `estimated_factor_cost_brl = unit_cost / expected_success_rate` and
+     `estimated_total_cost_brl = enrichment_cost_brl + estimated_factor_cost_brl`.
+     The estimate never goes into the cost ledger, which holds real charges only.
 
 All weights, thresholds, prices and floors are **synthetic placeholders** pending calibration.
 
@@ -40,4 +46,7 @@ All weights, thresholds, prices and floors are **synthetic placeholders** pendin
 ## Alternatives
 - Policy as an ordered rule list (first match wins): harder to guarantee that floors and
   fail-safe are never bypassed.
-- Bill nothing on timeout: under-attributes cost and widens the invoice reconciliation gap.
+- Bill timeouts too (the request may have reached the provider): rejected by the product owner.
+  Only effective results are charged to consumers.
+- Write the factor estimate as a `cost_event`: rejected, because it would mix estimates with real
+  charges and double-count once the challenge is billed.
