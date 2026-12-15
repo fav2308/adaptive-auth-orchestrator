@@ -127,3 +127,20 @@ async def test_standalone_audit_and_ledger_adapters(engine: AsyncEngine) -> None
     assert await ledger.for_event(EVENT_ID) == (cost,)
     with pytest.raises(DuplicateEntryError):
         await ledger.append([cost])
+
+
+async def test_recent_and_cost_summary(engine: AsyncEngine) -> None:
+    journal = PostgresDecisionJournal(engine)
+    await _record(journal, _cost(), _cost())
+    await _record(journal, _cost(), n=2)
+    audit = PostgresAuditLog(engine)
+    await audit.append(
+        audit_id=uuid4(), type="other", event_id=EVENT_ID, payload={}, timestamp=FIXED_NOW
+    )
+    recent = await audit.recent(limit=10, type="decision")
+    assert [e.sequence for e in recent] == [2, 1]
+    assert [e.sequence for e in await audit.recent(limit=1)] == [3]
+
+    [row] = await PostgresCostLedger(engine).summary()
+    assert (row.cost_center, row.item, row.events) == ("CC-4120", "bureau_check", 3)
+    assert row.total_brl == Decimal("1.0500")

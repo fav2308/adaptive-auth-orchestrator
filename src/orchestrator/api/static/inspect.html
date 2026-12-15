@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspeção · Adaptive Auth Orchestrator</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2433; --muted: #5d6779; --line: #e3e6eb;
+    --allow: #1f7a4d; --step: #9a6700; --deny: #b42318; --review: #5b3fa8; --accent: #2457c5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 24px; background: var(--card);
+           border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .note { color: var(--muted); font-size: 12px; }
+  header .spacer { flex: 1; }
+  main { padding: 20px 24px; display: grid; gap: 20px; max-width: 1400px; margin: 0 auto; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  section h2 { font-size: 15px; margin: 0 0 4px; }
+  section p.hint { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .scenarios button { text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+                      background: #fafbfc; cursor: pointer; font: inherit; color: inherit; }
+  .scenarios button:hover { border-color: var(--accent); background: #f2f6ff; }
+  .scenarios button small { display: block; color: var(--muted); margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #f5f8ff; }
+  tbody tr.selected { background: #eaf0ff; }
+  tfoot td { font-weight: 600; border-bottom: none; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          border: 1px solid currentColor; white-space: nowrap; }
+  .o-allow { color: var(--allow); } .o-step_up { color: var(--step); }
+  .o-deny { color: var(--deny); } .o-manual_review { color: var(--review); }
+  .codes { color: var(--muted); font-size: 12px; }
+  .chain { font-weight: 600; }
+  .chain.ok { color: var(--allow); } .chain.bad { color: var(--deny); }
+  button.ghost { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 10px;
+                 cursor: pointer; font: inherit; }
+  pre { background: #0f1724; color: #dbe4f3; border-radius: 8px; padding: 12px; overflow: auto;
+        max-height: 420px; font-size: 12px; margin: 0; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  #toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: #fff; padding: 10px 14px;
+           border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; max-width: 420px; }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inspeção do motor de decisão</h1>
+  <span class="note">Somente local · dados sintéticos · sem autenticação</span>
+  <span class="spacer"></span>
+  <span>Audit trail: <span id="chain" class="chain">…</span></span>
+  <button class="ghost" id="refresh">Atualizar</button>
+</header>
+
+<main>
+  <section>
+    <h2>Simular decisão</h2>
+    <p class="hint">Cada botão envia um <code>POST /v1/decisions</code> real, com <code>event_id</code> e
+      <code>Idempotency-Key</code> novos. Abaixo do título aparece o resultado esperado.</p>
+    <div class="scenarios" id="scenarios"></div>
+  </section>
+
+  <section>
+    <h2>Últimas decisões</h2>
+    <p class="hint">Lidas do audit trail. Clique numa linha para ver a entrada completa do audit.</p>
+    <table>
+      <thead><tr>
+        <th>#</th><th>Quando (UTC)</th><th>Consumidor</th><th>Use case</th><th class="num">Valor</th>
+        <th class="num">Score</th><th class="num">Conf.</th><th>Decisão</th><th>Fator</th>
+        <th>Motivos</th><th class="num">Custo enriq.</th><th class="num">Custo total est.</th>
+      </tr></thead>
+      <tbody id="decisions"></tbody>
+    </table>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>Custos por cost center (showback)</h2>
+      <p class="hint">Cobranças reais do ledger, atribuídas a quem disparou a consulta. A estimativa do
+        fator não entra aqui.</p>
+      <table>
+        <thead><tr><th>Cost center</th><th>BU</th><th>Item</th><th class="num">Eventos</th>
+          <th class="num">Total (R$)</th></tr></thead>
+        <tbody id="costs"></tbody>
+        <tfoot><tr><td colspan="3">Total</td><td class="num" id="cost-events"></td>
+          <td class="num" id="cost-total"></td></tr></tfoot>
+      </table>
+    </section>
+    <section>
+      <h2>Detalhe</h2>
+      <p class="hint" id="detail-hint">Selecione uma decisão.</p>
+      <pre id="detail" hidden></pre>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const ASSURANCE = ["none", "low", "substantial", "high"];
+const FACTOR = { transactional_password: "senha", otp_whatsapp: "WhatsApp", otp_sms: "SMS",
+                 face_biometrics: "biometria", passive: "passivo" };
+const $ = (id) => document.getElementById(id);
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (cls) node.className = cls;
+  return node;
+}
+function money(v) { return v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 }); }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 3500); }
+async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " → " + r.status); return r.json(); }
+
+async function loadChain() {
+  const c = await getJSON("/inspect/api/audit/verify");
+  const node = $("chain");
+  node.textContent = c.valid ? `íntegro ✓ (${c.entries} entradas)` : `QUEBRADO ✗ (${c.entries} entradas)`;
+  node.className = "chain " + (c.valid ? "ok" : "bad");
+}
+
+async function loadDecisions() {
+  const rows = await getJSON("/inspect/api/decisions?limit=100");
+  const body = $("decisions"); body.replaceChildren();
+  if (!rows.length) { const tr = el("tr"); const td = el("td", "Nenhuma decisão ainda. Use os cenários acima.", "empty");
+    td.colSpan = 12; tr.append(td); body.append(tr); return; }
+  for (const d of rows) {
+    const tr = el("tr", null, "clickable");
+    const outcome = el("span", d.outcome === "step_up" ? `step_up · ${ASSURANCE[d.required_assurance] ?? "?"}` : d.outcome,
+                       "pill o-" + d.outcome);
+    const cells = [
+      el("td", d.sequence), el("td", d.recorded_at.replace("T", " ").slice(0, 19)),
+      el("td", `${d.consumer_id} (${d.cost_center})`), el("td", d.use_case),
+      el("td", d.value_brl ? money(d.value_brl) : "—", "num"), el("td", d.score, "num"),
+      el("td", d.confidence == null ? "—" : d.confidence.toFixed(2), "num"),
+      el("td"), el("td", d.selected_factor ? (FACTOR[d.selected_factor] ?? d.selected_factor) : "—"),
+      el("td", d.reason_codes.join(", ") || "—", "codes"),
+      el("td", money(d.enrichment_cost_brl), "num"), el("td", money(d.estimated_total_cost_brl), "num"),
+    ];
+    cells[7].append(outcome);
+    tr.append(...cells);
+    tr.addEventListener("click", () => showDetail(d.event_id, tr));
+    body.append(tr);
+  }
+}
+
+async function showDetail(eventId, row) {
+  document.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+  row.classList.add("selected");
+  const entries = await getJSON("/inspect/api/decisions/" + encodeURIComponent(eventId));
+  $("detail-hint").textContent = `Audit do evento ${eventId}`;
+  const pre = $("detail"); pre.hidden = false; pre.textContent = JSON.stringify(entries, null, 2);
+}
+
+async function loadCosts() {
+  const report = await getJSON("/inspect/api/costs");
+  const body = $("costs"); body.replaceChildren();
+  if (!report.rows.length) { const tr = el("tr"); const td = el("td", "Sem custos ainda.", "empty"); td.colSpan = 5;
+    tr.append(td); body.append(tr); }
+  for (const r of report.rows) {
+    const tr = el("tr");
+    tr.append(el("td", r.cost_center), el("td", r.business_unit), el("td", r.item),
+              el("td", r.events, "num"), el("td", money(r.total_brl), "num"));
+    body.append(tr);
+  }
+  $("cost-events").textContent = report.events;
+  $("cost-total").textContent = money(report.total_brl);
+}
+
+async function loadScenarios() {
+  const list = await getJSON("/inspect/api/scenarios");
+  const box = $("scenarios"); box.replaceChildren();
+  for (const s of list) {
+    const b = el("button", s.title); b.append(el("small", "esperado: " + s.expectation));
+    b.addEventListener("click", () => run(s));
+    box.append(b);
+  }
+}
+
+async function run(s) {
+  const body = { ...s.body, event_id: crypto.randomUUID(), timestamp: new Date().toISOString() };
+  const r = await fetch("/v1/decisions", { method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": "inspect-" + body.event_id },
+    body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) { toast(`${s.title}: erro ${r.status} ${data.error ?? ""}`); return; }
+  const factor = data.selected_factor ? " · " + (FACTOR[data.selected_factor] ?? data.selected_factor) : "";
+  toast(`${s.title} → ${data.outcome}${factor} (score ${data.score})`);
+  await refresh();
+}
+
+async function refresh() {
+  try { await Promise.all([loadChain(), loadDecisions(), loadCosts()]); }
+  catch (e) { toast("Falha ao carregar: " + e.message); }
+}
+
+$("refresh").addEventListener("click", refresh);
+loadScenarios().catch((e) => toast("Falha ao carregar cenários: " + e.message));
+refresh();
+</script>
+</body>
+</html>

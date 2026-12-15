@@ -38,3 +38,16 @@ class CostEvent(BaseModel):
             msg = f"cost_brl {self.cost_brl} != unit_cost_brl x quantity ({expected})"
             raise ValueError(msg)
         return self
+
+
+class CostSummaryRow(BaseModel):
+    """Showback line: total attributed cost per cost center and billable item."""
+
+    model_config = FROZEN
+
+    cost_center: Identifier
+    business_unit: Identifier
+    category: CostCategory
+    item: Identifier
+    events: int = Field(ge=0)
+    total_brl: BRL

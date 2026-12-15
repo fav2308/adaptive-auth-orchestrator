@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
 from orchestrator.domain.context import ConsumptionContext
-from orchestrator.domain.cost import CostEvent
+from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.infra.db import audit_event, cost_event
 
 #: Arbitrary constant identifying the audit-chain lock ("AUDI").
@@ -160,6 +160,13 @@ class PostgresAuditLog:
         async with self._engine.connect() as conn:
             return tuple(_audit_from_row(r) for r in await conn.execute(query))
 
+    async def recent(self, limit: int = 50, type: str | None = None) -> tuple[AuditEntry, ...]:
+        query = select(audit_event).order_by(audit_event.c.sequence.desc()).limit(limit)
+        if type is not None:
+            query = query.where(audit_event.c.type == type)
+        async with self._engine.connect() as conn:
+            return tuple(_audit_from_row(r) for r in await conn.execute(query))
+
 
 class PostgresCostLedger:
     def __init__(self, engine: AsyncEngine) -> None:
@@ -180,6 +187,9 @@ class PostgresCostLedger:
         )
         async with self._engine.connect() as conn:
             return tuple(_cost_from_row(r) for r in await conn.execute(query))
+
+    async def summary(self) -> tuple[CostSummaryRow, ...]:
+        return await _cost_summary(self._engine)
 
     async def count(self) -> int:
         async with self._engine.connect() as conn:
@@ -217,3 +227,26 @@ class PostgresDecisionJournal:
                 )
         except IntegrityError as exc:
             raise DuplicateEntryError(str(exc.orig)) from exc
+
+
+async def _cost_summary(engine: AsyncEngine) -> tuple[CostSummaryRow, ...]:
+    query = (
+        select(
+            cost_event.c.cost_center,
+            cost_event.c.business_unit,
+            cost_event.c.category,
+            cost_event.c.item,
+            func.count().label("events"),
+            func.sum(cost_event.c.cost_brl).label("total_brl"),
+        )
+        .group_by(
+            cost_event.c.cost_center,
+            cost_event.c.business_unit,
+            cost_event.c.category,
+            cost_event.c.item,
+        )
+        .order_by(cost_event.c.cost_center, cost_event.c.item)
+    )
+    async with engine.connect() as conn:
+        rows = await conn.execute(query)
+        return tuple(CostSummaryRow.model_validate(dict(r._mapping)) for r in rows)

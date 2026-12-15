@@ -10,3 +10,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0004 | Ports & adapters with simulators and synthetic data | Accepted |
 | 0005 | Decision core design (scorer, policy, floors, factor selection) | Accepted |
 | 0006 | Append-only persistence and idempotency | Accepted |
+| 0007 | Local inspection page before the Phase 4 dashboard | Accepted |

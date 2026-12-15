@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from orchestrator.bootstrap import build_decision_service
+from orchestrator.bootstrap import build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
 
@@ -14,7 +14,7 @@ from orchestrator.main import create_app
 @pytest.fixture
 def client() -> TestClient:
     settings = Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0)
-    return TestClient(create_app(build_decision_service(settings)))
+    return TestClient(create_app(build_runtime(settings)))
 
 
 def _body(**overrides: Any) -> dict[str, Any]:
@@ -119,7 +119,7 @@ def test_missing_idempotency_key_is_422(client: TestClient) -> None:
 
 def test_p95_latency_within_budget_with_simulated_providers() -> None:
     settings = Settings()  # default simulator latencies (20 ms device, 40 ms bureau)
-    client = TestClient(create_app(build_decision_service(settings)))
+    client = TestClient(create_app(build_runtime(settings)))
     timings: list[float] = []
     for i in range(40):
         start = time.perf_counter()

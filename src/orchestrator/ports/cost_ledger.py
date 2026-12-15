@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Protocol
 from uuid import UUID
 
-from orchestrator.domain.cost import CostEvent
+from orchestrator.domain.cost import CostEvent, CostSummaryRow
 
 
 class CostLedger(Protocol):
@@ -14,4 +14,8 @@ class CostLedger(Protocol):
 
     async def for_event(self, event_id: UUID) -> tuple[CostEvent, ...]:
         """Cost events triggered by one auth event."""
+        ...
+
+    async def summary(self) -> tuple[CostSummaryRow, ...]:
+        """Totals per cost center and item, ordered by cost center then item."""
         ...
