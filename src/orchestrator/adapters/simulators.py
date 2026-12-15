@@ -1,0 +1,84 @@
+"""Deterministic provider simulators (ADR-0004).
+
+Every outcome is derived from a hash of ``(seed, provider, key)`` instead of a shared random
+generator, so a given input always produces the same result, whatever the call order.
+"""
+
+import asyncio
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
+from orchestrator.ports.providers import ProviderError
+
+
+def stable_unit(*parts: object) -> float:
+    """Map the parts to a reproducible float in [0, 1)."""
+    digest = hashlib.sha256(":".join(str(p) for p in parts).encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+@dataclass(frozen=True)
+class SimulatorConfig:
+    latency_ms: int = 0
+    failure_rate: float = 0.0
+    seed: int = 0
+
+    def __post_init__(self) -> None:
+        if self.latency_ms < 0:
+            msg = "latency_ms must be >= 0"
+            raise ValueError(msg)
+        if not 0.0 <= self.failure_rate <= 1.0:
+            msg = "failure_rate must be in [0, 1]"
+            raise ValueError(msg)
+
+
+async def _simulate_call(config: SimulatorConfig, provider: str, key: str) -> None:
+    if config.latency_ms:
+        await asyncio.sleep(config.latency_ms / 1000)
+    if stable_unit(config.seed, provider, "failure", key) < config.failure_rate:
+        msg = f"{provider}: simulated failure for key"
+        raise ProviderError(msg)
+
+
+@dataclass(frozen=True)
+class DeviceFingerprintSimulator:
+    """Incognia-like device fingerprint simulator. ``overrides`` pin specific devices."""
+
+    config: SimulatorConfig = SimulatorConfig()
+    overrides: Mapping[str, DeviceSignals] = field(default_factory=dict)
+    name: str = "device-sim"
+    billable_item: str = "device_lookup"
+
+    async def lookup(self, device_id: str) -> DeviceSignals:
+        await _simulate_call(self.config, self.name, device_id)
+        if device_id in self.overrides:
+            return self.overrides[device_id]
+        u = stable_unit(self.config.seed, self.name, "profile", device_id)
+        return DeviceSignals(
+            device_id=device_id,
+            trust_score=round(0.6 + 0.4 * u, 4),
+            device_age_days=30 + int(970 * u),
+        )
+
+
+@dataclass(frozen=True)
+class BureauSimulator:
+    """Bureau/KYC simulator. ``overrides`` pin specific pseudonymous subjects."""
+
+    config: SimulatorConfig = SimulatorConfig()
+    overrides: Mapping[str, BureauSignals] = field(default_factory=dict)
+    name: str = "bureau-sim"
+    billable_item: str = "bureau_check"
+
+    async def check(self, subject_id: str) -> BureauSignals:
+        await _simulate_call(self.config, self.name, subject_id)
+        if subject_id in self.overrides:
+            return self.overrides[subject_id]
+        u = stable_unit(self.config.seed, self.name, "profile", subject_id)
+        return BureauSignals(
+            kyc_status=KycStatus.VERIFIED,
+            fraud_flags=0,
+            account_age_days=60 + int(3000 * u),
+        )
