@@ -73,14 +73,14 @@ async def test_provider_error_degrades_without_billing() -> None:
     assert [c.item for c in result.cost_events] == ["device_lookup"]
 
 
-async def test_timeout_degrades_and_is_billed() -> None:
+async def test_timeout_degrades_without_billing() -> None:
     enricher = _enricher(device_cfg=SimulatorConfig(latency_ms=200), timeout_ms=20)
     result = await enricher.enrich(make_event())
     assert result.signals.device is None
     assert result.signals.confidence == pytest.approx(0.4)
     statuses = {p.provider: p.status for p in result.signals.providers}
     assert statuses["device-sim"] is ProviderStatus.TIMEOUT
-    assert {c.item for c in result.cost_events} == {"device_lookup", "bureau_check"}
+    assert [c.item for c in result.cost_events] == ["bureau_check"]
 
 
 async def test_all_providers_down_gives_zero_confidence() -> None:
