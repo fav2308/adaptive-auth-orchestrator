@@ -44,8 +44,10 @@ sequenceDiagram
 ```
 
 ## Layers
-`api` (thin) → `domain` (pure: scoring, policy, selection) → `ports` (interfaces) →
-`adapters` (simulators / real) → `infra` (db, redis, observability).
+`api` (thin) → `application` (use cases: enrichment, decision service, idempotency) →
+`domain` (pure: scoring, policy, selection) → `ports` (interfaces) →
+`adapters` (simulators / real / Postgres / Redis) → `infra` (db schema, migrations).
+`bootstrap.py` is the composition root (ADR-0005).
 
 ## Fail-safe matrix (v1 target)
 | Use case | Provider failure behavior |
