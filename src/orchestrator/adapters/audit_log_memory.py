@@ -65,3 +65,7 @@ class InMemoryAuditLog:
     async def read(self, from_sequence: int = 1, limit: int = 1000) -> tuple[AuditEntry, ...]:
         start = max(from_sequence, 1) - 1
         return tuple(self._entries[start : start + limit])
+
+    async def recent(self, limit: int = 50, type: str | None = None) -> tuple[AuditEntry, ...]:
+        matching = [e for e in reversed(self._entries) if type is None or e.type == type]
+        return tuple(matching[:limit])

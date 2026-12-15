@@ -6,24 +6,34 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from orchestrator import __version__
-from orchestrator.api import decisions, health
+from orchestrator.api import decisions, health, inspect
 from orchestrator.api.errors import register_error_handlers
-from orchestrator.application.decision_service import DecisionService
-from orchestrator.bootstrap import decision_runtime
+from orchestrator.bootstrap import Runtime, app_runtime
 from orchestrator.config import get_settings
 
 
-def create_app(decision_service: DecisionService | None = None) -> FastAPI:
-    """Create the app. Without an injected service, backends open in the lifespan."""
+def _bind(app: FastAPI, runtime: Runtime) -> None:
+    app.state.decision_service = runtime.decisions
+    app.state.inspection = runtime.inspection
+
+
+def create_app(runtime: Runtime | None = None, *, inspect_enabled: bool | None = None) -> FastAPI:
+    """Create the app. Without an injected runtime, backends open in the lifespan.
+
+    The inspection page has no authentication: it is mounted only when enabled.
+    """
+    settings = get_settings()
+    if inspect_enabled is None:
+        inspect_enabled = settings.inspect_enabled
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if decision_service is not None:
-            app.state.decision_service = decision_service
+        if runtime is not None:
+            _bind(app, runtime)
             yield
             return
-        async with decision_runtime(get_settings()) as service:
-            app.state.decision_service = service
+        async with app_runtime(get_settings()) as built:
+            _bind(app, built)
             yield
 
     app = FastAPI(
@@ -32,10 +42,12 @@ def create_app(decision_service: DecisionService | None = None) -> FastAPI:
         description="Risk-based authentication orchestration with cost attribution per consumer.",
         lifespan=lifespan,
     )
-    if decision_service is not None:
-        app.state.decision_service = decision_service
+    if runtime is not None:
+        _bind(app, runtime)
     app.include_router(health.router)
     app.include_router(decisions.router)
+    if inspect_enabled:
+        app.include_router(inspect.router)
     register_error_handlers(app)
     return app
 

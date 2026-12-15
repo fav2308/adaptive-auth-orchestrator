@@ -1,0 +1,191 @@
+"""SYNTHETIC demo profiles and scenarios for the inspection page (no real data).
+
+Pinned device and subject ids make the simulators return risky signals or fail, so every
+branch of the decision core can be shown without crafting provider responses by hand.
+"""
+
+from collections.abc import Mapping
+from decimal import Decimal
+from types import MappingProxyType
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
+
+DEMO_DEVICES: Mapping[str, DeviceSignals] = MappingProxyType(
+    {
+        "dev-demo-emulator": DeviceSignals(
+            device_id="dev-demo-emulator", trust_score=0.8, device_age_days=200, is_emulator=True
+        ),
+        "dev-demo-emulator-rooted": DeviceSignals(
+            device_id="dev-demo-emulator-rooted",
+            trust_score=0.4,
+            device_age_days=1,
+            is_emulator=True,
+            is_rooted=True,
+        ),
+        "dev-demo-new-elsewhere": DeviceSignals(
+            device_id="dev-demo-new-elsewhere",
+            trust_score=0.9,
+            device_age_days=1,
+            location_mismatch=True,
+        ),
+    }
+)
+
+DEMO_SUBJECTS: Mapping[str, BureauSignals] = MappingProxyType(
+    {
+        "subj-demo-fraud-flag": BureauSignals(
+            kyc_status=KycStatus.VERIFIED, fraud_flags=1, account_age_days=800
+        ),
+        "subj-demo-kyc-rejected": BureauSignals(
+            kyc_status=KycStatus.REJECTED, fraud_flags=2, account_age_days=10
+        ),
+    }
+)
+
+#: Keys for which the simulated provider is always down.
+DEMO_FAILING_DEVICES: frozenset[str] = frozenset({"dev-demo-offline"})
+DEMO_FAILING_SUBJECTS: frozenset[str] = frozenset({"subj-demo-bureau-offline"})
+
+
+class Scenario(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    expectation: str
+    body: dict[str, Any]
+
+
+_CONSUMERS: dict[str, dict[str, str]] = {
+    "cards-app": {"consumer_id": "cards-app", "cost_center": "CC-4120", "business_unit": "cards"},
+    "pix-app": {"consumer_id": "pix-app", "cost_center": "CC-3300", "business_unit": "payments"},
+    "registry-app": {
+        "consumer_id": "registry-app",
+        "cost_center": "CC-2210",
+        "business_unit": "registry",
+    },
+}
+
+
+def _scenario(
+    sid: str,
+    title: str,
+    expectation: str,
+    *,
+    consumer: str,
+    use_case: str,
+    device: str = "dev-demo-trusted",
+    subject: str = "subj-demo-regular",
+    value: Decimal | None = None,
+) -> Scenario:
+    body: dict[str, Any] = {
+        **_CONSUMERS[consumer],
+        "use_case": use_case,
+        "channel": "app",
+        "subject_id": subject,
+        "device_id": device,
+    }
+    if value is not None:
+        body["value_brl"] = str(value)
+    return Scenario(id=sid, title=title, expectation=expectation, body=body)
+
+
+#: Request bodies without ``event_id``/``timestamp``; the page adds fresh ones per run.
+SCENARIOS: tuple[Scenario, ...] = (
+    _scenario(
+        "login-normal", "Login: cliente normal", "allow", consumer="cards-app", use_case="login"
+    ),
+    _scenario(
+        "login-fraud-flag",
+        "Login: 1 flag de fraude",
+        "step_up senha",
+        consumer="cards-app",
+        use_case="login",
+        subject="subj-demo-fraud-flag",
+    ),
+    _scenario(
+        "login-emulator",
+        "Login: emulador",
+        "step_up WhatsApp",
+        consumer="cards-app",
+        use_case="login",
+        device="dev-demo-emulator",
+    ),
+    _scenario(
+        "login-kyc-rejected",
+        "Login: KYC rejeitado",
+        "deny",
+        consumer="cards-app",
+        use_case="login",
+        subject="subj-demo-kyc-rejected",
+    ),
+    _scenario(
+        "login-bureau-offline",
+        "Login: bureau fora do ar",
+        "step_up WhatsApp (degradado)",
+        consumer="cards-app",
+        use_case="login",
+        subject="subj-demo-bureau-offline",
+    ),
+    _scenario(
+        "pix-low",
+        "Pix R$ 200: cliente normal",
+        "step_up senha (piso LOW)",
+        consumer="pix-app",
+        use_case="pix",
+        value=Decimal("200.00"),
+    ),
+    _scenario(
+        "pix-high",
+        "Pix R$ 3.000: cliente normal",
+        "step_up WhatsApp",
+        consumer="pix-app",
+        use_case="pix",
+        value=Decimal("3000.00"),
+    ),
+    _scenario(
+        "pix-high-new-device",
+        "Pix R$ 3.000: device novo em outro local",
+        "step_up WhatsApp",
+        consumer="pix-app",
+        use_case="pix",
+        device="dev-demo-new-elsewhere",
+        value=Decimal("3000.00"),
+    ),
+    _scenario(
+        "pix-high-emulator-rooted",
+        "Pix R$ 3.000: emulador rooted",
+        "deny",
+        consumer="pix-app",
+        use_case="pix",
+        device="dev-demo-emulator-rooted",
+        value=Decimal("3000.00"),
+    ),
+    _scenario(
+        "pix-high-device-offline",
+        "Pix R$ 3.000: device fora do ar",
+        "deny (fail-safe)",
+        consumer="pix-app",
+        use_case="pix",
+        device="dev-demo-offline",
+        value=Decimal("3000.00"),
+    ),
+    _scenario(
+        "credit-kyc-rejected",
+        "Crédito: KYC rejeitado",
+        "manual_review",
+        consumer="cards-app",
+        use_case="credit_request",
+        subject="subj-demo-kyc-rejected",
+    ),
+    _scenario(
+        "profile-change",
+        "Mudança de cadastro: cliente normal",
+        "step_up WhatsApp (piso SUBSTANTIAL)",
+        consumer="registry-app",
+        use_case="profile_change",
+    ),
+)

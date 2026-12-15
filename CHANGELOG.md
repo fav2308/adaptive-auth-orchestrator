@@ -3,6 +3,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- Local inspection page at `/inspect` (ADR-0007): recent decisions, showback per cost center,
+  audit-chain verification and 12 one-click demo scenarios. Disabled unless `AAO_INSPECT_ENABLED=true`.
 - Phase 1 decision core:
   - Domain model (Decimal BRL money, consumption context, signals, decision, cost event)
   - Consumer registry and context validation

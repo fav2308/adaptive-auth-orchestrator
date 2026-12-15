@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     storage_backend: Literal["memory", "postgres"] = "memory"
     idempotency_backend: Literal["memory", "redis"] = "memory"
 
+    # Local inspection page (/inspect). No authentication: never enable it in production.
+    inspect_enabled: bool = False
+
     # Decision engine guardrails (see ADR-0002)
     decision_timeout_ms: int = 300
     provider_timeout_ms: int = 150

@@ -6,7 +6,7 @@
 
 ![CI](https://github.com/fav2308/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Status](https://img.shields.io/badge/status-phase%201%20decision%20core-orange)
+![Status](https://img.shields.io/badge/status-phase%201%20done-green)
 
 > **Portfolio project.** Built from zero with AI-assisted development (vibecoding + agentic AI)
 > under human product ownership. See [`docs/ai-development-log.md`](docs/ai-development-log.md)
@@ -52,6 +52,13 @@ make install lint type test
 make test-integration      # needs Postgres + Redis (make up)
 ```
 
+### See it on a screen
+With `make up`, open **http://localhost:8000/inspect**. It is local only and has no
+authentication (ADR-0007). Run the demo scenarios with one click, and see each decision with its
+reason codes, the cost per cost center and whether the audit chain is intact.
+
+![Inspection page](docs/assets/inspect-page.png)
+
 ### Try a decision
 Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).
 ```bash
@@ -67,7 +74,7 @@ curl -X POST localhost:8000/v1/decisions \
 ```
 
 ## Roadmap
-Phase 0 foundation → **1 decision engine + simulators (current)** → 2 factors, policies, budgets →
+Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
 
 ## License
