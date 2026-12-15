@@ -15,7 +15,7 @@ from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
 from orchestrator.domain.challenge import DEFAULT_TTL, FAIL_SAFE_OUTCOME, Challenge
-from orchestrator.domain.consumer import validate_context
+from orchestrator.domain.consumer import Consumer, validate_context
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
 from orchestrator.domain.events import AuthEvent
@@ -51,21 +51,27 @@ class DecisionService:
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
-        consumer = await self.consumers.get(event.context.consumer_id)
-        validate_context(event.context, consumer)
+        consumer = validate_context(
+            event.context, await self.consumers.get(event.context.consumer_id)
+        )
         return await run_idempotent(
             self.idempotency,
             scope=event.context.consumer_id,
             key=event.idempotency_key,
             request=event.model_dump(mode="json"),
-            operation=lambda: self._decide(event),
+            operation=lambda: self._decide(event, consumer),
         )
 
-    async def _decide(self, event: AuthEvent) -> dict[str, JsonValue]:
+    async def _decide(self, event: AuthEvent, consumer: Consumer) -> dict[str, JsonValue]:
         started = time.perf_counter()
         enrichment = await self.enricher.enrich(event)
         assessment = score(event, enrichment.signals, self.scoring_rules)
-        policy_result = evaluate(event, assessment, self.policy)
+        policy_result = evaluate(
+            event,
+            assessment,
+            self.policy,
+            override=consumer.override_for(event.context.use_case),
+        )
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
         enrichment_cost = sum((c.cost_brl for c in enrichment.cost_events), Decimal(0)).quantize(
@@ -115,6 +121,7 @@ class DecisionService:
                 },
                 "cost_event_ids": [str(c.cost_event_id) for c in enrichment.cost_events],
                 "challenge_id": str(challenge.challenge_id) if challenge else None,
+                "consumer_version": consumer.version,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             },
             timestamp=now,

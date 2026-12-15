@@ -5,9 +5,11 @@ Evaluation order:
 2. High-value transactions raise the minimum assurance.
 3. Degraded signals (confidence below the minimum; 0.7 in v1, so any provider outage
    counts) apply the fail-safe matrix. The result is never weaker than the base outcome.
-4. The security floor of the use case is applied last (minimum assurance, hard blocks such
-   as a rejected KYC, automatic deny by score). A policy, including a future
-   consumer override, can only make the result stricter, never weaker.
+4. The consumer's override, if any, tightens the result (stricter only: higher minimum
+   assurance, deny from a lower score).
+5. The security floor of the use case is applied last (minimum assurance, hard blocks such
+   as a rejected KYC, automatic deny by score). Neither a policy nor a consumer override
+   can make the result weaker than the floor.
 
 All thresholds are SYNTHETIC placeholders pending product-owner calibration.
 """
@@ -18,6 +20,7 @@ from types import MappingProxyType
 
 from pydantic import BaseModel, Field, model_validator
 
+from orchestrator.domain.consumer import ConsumerPolicyOverride
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.primitives import BRL, FROZEN, ReasonCode, UnitInterval, VersionLabel
@@ -175,8 +178,13 @@ def evaluate(
     assessment: RiskAssessment,
     policy: Policy,
     floors: Mapping[UseCase, SecurityFloor] = SECURITY_FLOORS,
+    override: ConsumerPolicyOverride | None = None,
 ) -> PolicyResult:
-    """Apply the policy to a scored event. Pure and deterministic."""
+    """Apply the policy to a scored event. Pure and deterministic.
+
+    ``override`` is the consumer's stricter-only override for this use case; it is applied
+    after the policy and before the security floor, which always has the last word.
+    """
     use_case = event.context.use_case
     rules = policy.use_cases[use_case]
     floor = floors[use_case]
@@ -199,6 +207,14 @@ def evaluate(
         if high_value and rules.high_value_on_degraded is not None:
             fail_safe = rules.high_value_on_degraded
         spec = stricter(spec, fail_safe)
+
+    if override is not None:
+        tightened = spec.require_at_least(override.min_assurance)
+        if override.deny_from_score is not None and assessment.score >= override.deny_from_score:
+            tightened = stricter(tightened, DENY)
+        if tightened != spec:
+            reasons.append("CONSUMER_POLICY_APPLIED")
+            spec = tightened
 
     floored = spec.require_at_least(floor.min_assurance)
     if floored != spec:

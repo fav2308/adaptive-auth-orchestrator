@@ -1,10 +1,15 @@
+from pathlib import Path
+
 import pytest
 
 from orchestrator.adapters.consumer_registry_memory import (
     SYNTHETIC_CONSUMERS,
     InMemoryConsumerRegistry,
+    load_consumer_file,
     synthetic_registry,
 )
+from orchestrator.domain.consumer import Consumer
+from orchestrator.domain.enums import AssuranceLevel, UseCase
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 
 
@@ -22,3 +27,69 @@ async def test_returns_none_for_unknown_consumer() -> None:
 def test_rejects_duplicate_ids() -> None:
     with pytest.raises(ValueError, match="duplicate"):
         InMemoryConsumerRegistry([SYNTHETIC_CONSUMERS[0], SYNTHETIC_CONSUMERS[0]])
+
+
+def test_synthetic_registry_comes_from_the_packaged_file() -> None:
+    ids = {c.consumer_id for c in SYNTHETIC_CONSUMERS}
+    assert ids == {"cards-app", "pix-app", "registry-app"}
+    assert all(c.approved_by == "repository" and c.version == 1 for c in SYNTHETIC_CONSUMERS)
+
+
+async def test_add_appends_a_version_only_when_data_changes() -> None:
+    registry = InMemoryConsumerRegistry()
+    first = registry.add(SYNTHETIC_CONSUMERS[0])
+    assert first is not None
+    assert first.version == 1
+    assert registry.add(SYNTHETIC_CONSUMERS[0]) is None
+    changed = registry.add(SYNTHETIC_CONSUMERS[0].model_copy(update={"active": False}))
+    assert changed is not None
+    assert changed.version == 2
+    assert (await registry.get(first.consumer_id)) == changed
+    assert registry.consumers == (changed,)
+
+
+def test_load_file_with_overrides_and_validation(tmp_path: Path) -> None:
+    path = tmp_path / "c.toml"
+    path.write_text(
+        '[[consumers]]\nconsumer_id = "x"\ncost_center = "CC-1"\nbusiness_unit = "bu"\n'
+        'allowed_use_cases = ["pix"]\nmonthly_budget_brl = "10.00"\n'
+        '[consumers.policy_overrides.pix]\nmin_assurance = "high"\ndeny_from_score = 70\n'
+    )
+    (consumer,) = load_consumer_file(path, "po")
+    override = consumer.override_for(UseCase.PIX)
+    assert override is not None
+    assert (override.min_assurance, override.deny_from_score) == (AssuranceLevel.HIGH, 70)
+    assert consumer.approved_by == "po"
+
+    path.write_text(path.read_text() + path.read_text().split("[consumers.policy")[0])
+    with pytest.raises(ValueError, match="duplicate consumer_id"):
+        load_consumer_file(path, "po")
+
+
+async def test_postgres_registry_serves_snapshot_and_survives_failed_refresh() -> None:
+    import asyncio
+
+    from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRegistry
+
+    class _Repo:
+        def __init__(self) -> None:
+            self.items: list[Consumer] = []
+            self.fail = False
+
+        async def latest(self) -> list[Consumer]:
+            if self.fail:
+                raise ConnectionError("db down")
+            return list(self.items)
+
+    repo = _Repo()
+    registry = PostgresConsumerRegistry(repo)  # type: ignore[arg-type]
+    assert await registry.refresh() == 0
+    assert await registry.get("cards-app") is None
+    repo.items = [SYNTHETIC_CONSUMERS[0]]
+    repo.fail = True
+    task = asyncio.create_task(registry.refresh_forever(0.001))
+    await asyncio.sleep(0.02)
+    repo.fail = False
+    await asyncio.sleep(0.02)
+    task.cancel()
+    assert await registry.get("cards-app") == SYNTHETIC_CONSUMERS[0]

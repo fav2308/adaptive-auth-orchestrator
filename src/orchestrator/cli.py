@@ -1,7 +1,7 @@
 """Operator CLI: ``python -m orchestrator.cli <group> <command>``.
 
-Catalog changes are reviewed as files in the repository and loaded with the name of the
-approver (no admin API in Phase 2, product decision D).
+Catalog changes (prices, consumers) are reviewed as files in the repository and loaded
+with the name of the approver (no admin API in Phase 2, product decision D).
 """
 
 import argparse
@@ -10,6 +10,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from orchestrator.adapters.consumer_registry_memory import (
+    SYNTHETIC_CONSUMER_FILE,
+    load_consumer_file,
+)
+from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRepository
 from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE, load_price_file
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.application.clock import utc_now
@@ -43,6 +48,37 @@ async def _list_prices(database_url: str) -> str:
     return "\n".join(lines) or "no price versions loaded"
 
 
+async def _load_consumers(database_url: str, path: Path, approved_by: str) -> str:
+    proposed = load_consumer_file(path, approved_by)
+    engine = create_engine(database_url)
+    try:
+        repo = PostgresConsumerRepository(engine)
+        now = utc_now()
+        lines = []
+        for consumer in proposed:
+            record = await repo.add(consumer, now)
+            state = f"version {record.version} loaded" if record else "unchanged"
+            lines.append(f"{consumer.consumer_id}: {state}")
+    finally:
+        await engine.dispose()
+    return "\n".join(lines) or "no consumers in file"
+
+
+async def _list_consumers(database_url: str) -> str:
+    engine = create_engine(database_url)
+    try:
+        consumers = await PostgresConsumerRepository(engine).latest()
+    finally:
+        await engine.dispose()
+    lines = [
+        f"{c.consumer_id}\tv{c.version}\t{c.cost_center}\t{c.business_unit}\t"
+        f"active={c.active}\tuse_cases={','.join(sorted(c.allowed_use_cases))}\t"
+        f"overrides={','.join(sorted(c.policy_overrides)) or '-'}\tapproved_by={c.approved_by}"
+        for c in consumers
+    ]
+    return "\n".join(lines) or "no consumers loaded"
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m orchestrator.cli")
     parser.add_argument("--database-url", help="defaults to AAO_DATABASE_URL")
@@ -57,18 +93,37 @@ def _parser() -> argparse.ArgumentParser:
     seed = prices.add_parser("seed", help="load the SYNTHETIC catalog shipped with the package")
     seed.add_argument("--approved-by", required=True)
     prices.add_parser("list", help="list loaded price versions")
+
+    consumers = groups.add_parser("consumers", help="versioned consumer registry")
+    commands = consumers.add_subparsers(dest="command", required=True)
+    c_load = commands.add_parser("load", help="load a consumer registry file (TOML)")
+    c_load.add_argument("path", type=Path)
+    c_load.add_argument("--approved-by", required=True)
+    c_seed = commands.add_parser(
+        "seed", help="load the SYNTHETIC registry shipped with the package"
+    )
+    c_seed.add_argument("--approved-by", required=True)
+    commands.add_parser("list", help="list the current version of each consumer")
     return parser
+
+
+async def _run(args: argparse.Namespace, url: str) -> str:
+    prices = args.group == "prices"
+    if args.command == "list":
+        return await (_list_prices(url) if prices else _list_consumers(url))
+    if args.command == "seed":
+        path = SYNTHETIC_PRICE_FILE if prices else SYNTHETIC_CONSUMER_FILE
+    else:
+        path = args.path
+    loader = _load_prices if prices else _load_consumers
+    return await loader(url, path, args.approved_by)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     url: str = args.database_url or get_settings().database_url
     try:
-        if args.command == "list":
-            output = asyncio.run(_list_prices(url))
-        else:
-            path = SYNTHETIC_PRICE_FILE if args.command == "seed" else args.path
-            output = asyncio.run(_load_prices(url, path, args.approved_by))
+        output = asyncio.run(_run(args, url))
     except (PriceCatalogError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
