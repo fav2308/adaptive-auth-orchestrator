@@ -25,4 +25,4 @@ How this project is built with AI agents under human product ownership. Updated 
 ## Where the AI got it wrong (fill as it happens)
 - _example: agent proposed float for money → rule 'Decimal only' added to CLAUDE.md_
 - Phase 1: the agent's first audit hash used the raw timestamp offset. Fixed by normalizing to UTC (see the log entry above).
-- Phase 1: the agent picked defaults for business rules that the product owner must confirm, listed in each PR: Pix floor `LOW` (no frictionless Pix), billing provider timeouts, and the synthetic weights and thresholds.
+- Phase 1: the agent picked defaults for business rules that the product owner must confirm, listed in each PR: Pix floor `LOW` (no frictionless Pix; **confirmed by the PO**), billing provider timeouts, and the synthetic weights and thresholds.

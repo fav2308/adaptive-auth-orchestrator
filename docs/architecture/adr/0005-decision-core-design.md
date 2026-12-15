@@ -32,7 +32,9 @@ All weights, thresholds, prices and floors are **synthetic placeholders** pendin
 ## Consequences
 + Every decision is explainable (reason codes) and reproducible (snapshot + versions).
 + An outage can only add friction or block. It never silently allows (CLAUDE.md rule 7).
-− With a `LOW` floor, a Pix is never frictionless. This is open with the product owner.
+− With a `LOW` floor, a Pix is never frictionless (it always asks at least for the transactional
+  password). **Confirmed by the product owner on 2026-12-15**: the security floor takes precedence
+  over PRD goal 1 for Pix.
 − A rule-based scorer is not competitive with commercial fraud models (a PRD non-goal).
 
 ## Alternatives
