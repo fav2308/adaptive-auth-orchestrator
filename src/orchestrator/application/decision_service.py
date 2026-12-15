@@ -27,9 +27,8 @@ from orchestrator.domain.factors import (
 from orchestrator.domain.policy import POLICY_V1, Policy, PolicyResult, evaluate
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
-from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.consumer_registry import ConsumerRegistry
-from orchestrator.ports.cost_ledger import CostLedger
+from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.price_catalog import PriceCatalog
 
@@ -47,8 +46,7 @@ class DecisionService:
     consumers: ConsumerRegistry
     enricher: Enricher
     prices: PriceCatalog
-    audit: AuditLog
-    costs: CostLedger
+    journal: DecisionJournal
     idempotency: IdempotencyStore
     policy: Policy = POLICY_V1
     scoring_rules: ScoringRules = RULES_V1
@@ -99,10 +97,10 @@ class DecisionService:
             "estimated_total_cost_brl": str(total_estimate),
         }
 
-        await self.costs.append(enrichment.cost_events)
-        await self.audit.append(
+        await self.journal.record(
+            cost_events=enrichment.cost_events,
             audit_id=self.id_factory(),
-            type="decision",
+            audit_type="decision",
             event_id=event.event_id,
             payload={
                 "event": event.model_dump(mode="json"),

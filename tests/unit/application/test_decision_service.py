@@ -6,6 +6,7 @@ import pytest
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
 from orchestrator.adapters.simulators import (
@@ -24,15 +25,29 @@ from orchestrator.domain.signals import DeviceSignals
 from tests.factories import FIXED_NOW, make_context, make_event
 
 
+class _Service(DecisionService):
+    """Test handle exposing the in-memory stores behind the journal."""
+
+    @property
+    def audit(self) -> InMemoryAuditLog:
+        assert isinstance(self.journal, InMemoryDecisionJournal)
+        return self.journal.audit
+
+    @property
+    def costs(self) -> InMemoryCostLedger:
+        assert isinstance(self.journal, InMemoryDecisionJournal)
+        return self.journal.costs
+
+
 def _service(
     *,
     failure_rate: float = 0.0,
     device_overrides: dict[str, DeviceSignals] | None = None,
     **kw: Any,
-) -> DecisionService:
+) -> _Service:
     prices = synthetic_price_catalog()
     cfg = SimulatorConfig(failure_rate=failure_rate)
-    return DecisionService(
+    return _Service(
         consumers=synthetic_registry(),
         enricher=Enricher(
             device=DeviceFingerprintSimulator(config=cfg, overrides=device_overrides or {}),
@@ -42,8 +57,7 @@ def _service(
             clock=lambda: FIXED_NOW,
         ),
         prices=prices,
-        audit=InMemoryAuditLog(),
-        costs=InMemoryCostLedger(),
+        journal=InMemoryDecisionJournal(InMemoryAuditLog(), InMemoryCostLedger()),
         idempotency=InMemoryIdempotencyStore(),
         clock=lambda: FIXED_NOW,
         **kw,

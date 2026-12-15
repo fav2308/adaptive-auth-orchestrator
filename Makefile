@@ -1,4 +1,7 @@
-.PHONY: install lint type test up down run
+.PHONY: install lint type test test-integration migrate up down run
+
+TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
+TEST_REDIS_URL ?= redis://localhost:6379/15
 
 install:
 	pip install -e ".[dev]"
@@ -12,6 +15,14 @@ type:
 
 test:
 	pytest -m "not integration"
+
+# Needs Postgres + Redis (e.g. `make up`); see tests/integration/conftest.py
+test-integration:
+	AAO_TEST_DATABASE_URL=$(TEST_DATABASE_URL) AAO_TEST_REDIS_URL=$(TEST_REDIS_URL) \
+	pytest -m integration --no-cov
+
+migrate:
+	python -m orchestrator.infra.migrate
 
 up:
 	cp -n .env.example .env || true

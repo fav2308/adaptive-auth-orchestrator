@@ -50,7 +50,7 @@ class InMemoryAuditLog:
                         type=draft.type,
                         event_id=event_id,
                         payload=draft.payload,
-                        timestamp=draft.timestamp.isoformat(),
+                        timestamp=draft.timestamp,
                         hash_prev=hash_prev,
                     )
                 }
