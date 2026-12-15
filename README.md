@@ -6,7 +6,7 @@
 
 ![CI](https://github.com/fav2308/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Status](https://img.shields.io/badge/status-phase%200%20foundation-orange)
+![Status](https://img.shields.io/badge/status-phase%201%20decision%20core-orange)
 
 > **Portfolio project.** Built from zero with AI-assisted development (vibecoding + agentic AI)
 > under human product ownership. See [`docs/ai-development-log.md`](docs/ai-development-log.md)
@@ -49,10 +49,25 @@ cp .env.example .env
 make up                    # API + Postgres + Redis
 curl localhost:8000/health
 make install lint type test
+make test-integration      # needs Postgres + Redis (make up)
+```
+
+### Try a decision
+Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).
+```bash
+curl -X POST localhost:8000/v1/decisions \
+  -H 'Idempotency-Key: demo-1' -H 'Content-Type: application/json' \
+  -d '{"event_id":"8c2d6c64-2b8f-4a1b-9a57-2f3b6f0a1c11","consumer_id":"pix-app",
+       "cost_center":"CC-3300","business_unit":"payments","use_case":"pix","channel":"app",
+       "subject_id":"subj-42","device_id":"dev-42","value_brl":"2500.00",
+       "timestamp":"2026-12-15T12:00:00Z"}'
+# → {"outcome":"step_up","required_assurance":"substantial","selected_factor":"otp_whatsapp",
+#    "reason_codes":["HIGH_VALUE_TRANSACTION"],"enrichment_cost_brl":"0.4300",
+#    "estimated_factor_cost_brl":"0.0526","estimated_total_cost_brl":"0.4826", ...}
 ```
 
 ## Roadmap
-Phase 0 foundation (this release) → 1 decision engine + simulators → 2 factors, policies, budgets →
+Phase 0 foundation → **1 decision engine + simulators (current)** → 2 factors, policies, budgets →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
 
 ## License

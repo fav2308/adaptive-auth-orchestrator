@@ -1,4 +1,4 @@
-# Data Model (v0.1)
+# Data Model (v0.2)
 
 All tables that record facts are **append-only**.
 
@@ -29,8 +29,17 @@ erDiagram
 | `challenge` | `challenge_id`, `factor_type`, `status` |
 | `factor_attempt` | `factor_type`, `provider`, `outcome`, `billable`, `unit_cost_brl`, `cost_brl`, `price_version` |
 | `price_catalog` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from` |
-| `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp` |
-| `audit_event` | `event_id`, `type`, `payload`, `hash_prev` (hash chain), `timestamp` |
+| `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp` |
+| `audit_event` | `sequence`, `audit_id`, `event_id`, `type`, `payload` (JSONB), `hash_prev`, `hash` (hash chain, ADR-0006), `timestamp` |
 
 Rules: money is `NUMERIC(12,4)` BRL; prices frozen in `cost_event`; `cost_event` for shared
 enrichment is written once, to the consumer that triggered the call (ADR-0003).
+
+## Implementation status (Phase 1)
+| Table | Where |
+|---|---|
+| `cost_event`, `audit_event` | Postgres (Alembic `0001`), append-only enforced by triggers |
+| `risk_assessment`, `decision`, `auth_event` | Stored inside the `decision` audit entry payload (reproducible) |
+| `consumer`, `price_catalog`, `policy_version` | Code/in-memory in Phase 1; Postgres in Phase 2 |
+| `subject`, `device`, `challenge`, `factor_attempt` | Phase 2 |
+| idempotency keys | Redis, TTL 24h (ADR-0006) |
