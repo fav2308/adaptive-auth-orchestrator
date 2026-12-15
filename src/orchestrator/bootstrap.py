@@ -27,6 +27,7 @@ from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.postgres_store import (
     PostgresAuditLog,
+    PostgresChallengeStore,
     PostgresCostLedger,
     PostgresDecisionJournal,
 )
@@ -161,13 +162,11 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
-            # Challenges move to Postgres in Phase 2 step 4; in memory until then.
-            challenges = InMemoryChallengeStore()
             stores = (
                 PostgresAuditLog(engine),
                 PostgresCostLedger(engine),
-                PostgresDecisionJournal(engine, challenges),
-                challenges,
+                PostgresDecisionJournal(engine),
+                PostgresChallengeStore(engine),
             )
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
