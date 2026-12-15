@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.domain.context import ConsumptionContext
@@ -62,6 +62,11 @@ class DecisionResponse(BaseModel):
     policy_version: str
     scorer_version: str
     enrichment_cost_brl: str
+    estimated_factor_cost_brl: str = Field(
+        description="Expected cost of the selected factor (unit cost / success rate). "
+        "Not billed here: the factor is billed when the challenge happens."
+    )
+    estimated_total_cost_brl: str
 
 
 def get_decision_service(request: Request) -> DecisionService:
