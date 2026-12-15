@@ -30,6 +30,7 @@ def make_challenge(**overrides: Any) -> Challenge:
         "challenge_id": CHALLENGE_ID,
         "event_id": EVENT_ID,
         "context": make_context(),
+        "subject_id": "subj-1",
         "required_assurance": AssuranceLevel.SUBSTANTIAL,
         "initial_factor": F.OTP_WHATSAPP,
         "created_at": FIXED_NOW,
@@ -48,6 +49,7 @@ def attempts(*specs: tuple[AttemptKind, FactorType, AttemptResult]) -> list[Fact
             factor=factor,
             result=result,
             occurred_at=FIXED_NOW + timedelta(seconds=i),
+            provider_reference=f"otp-{i}" if result is R.SENT else None,
         )
         for i, (kind, factor, result) in enumerate(specs, start=1)
     ]
@@ -95,6 +97,18 @@ def test_invalid_attempt_is_rejected(
 ) -> None:
     with pytest.raises(ValidationError):
         attempts((kind, factor, result))
+
+
+def test_sent_dispatch_requires_provider_reference() -> None:
+    with pytest.raises(ValidationError, match="provider reference"):
+        FactorAttempt(
+            challenge_id=CHALLENGE_ID,
+            seq=1,
+            kind=K.DISPATCH,
+            factor=F.OTP_SMS,
+            result=R.SENT,
+            occurred_at=FIXED_NOW,
+        )
 
 
 def test_attempt_is_immutable() -> None:
@@ -211,6 +225,7 @@ def test_delivery_failure_then_fallback_switches_factor() -> None:
     state = derive_state(make_challenge(), log, NOW)
     assert state.status is ChallengeStatus.PASSED
     assert state.active_factor is F.OTP_SMS
+    assert state.dispatch_reference == "otp-3"
     assert state.unavailable_factors == frozenset({F.OTP_WHATSAPP})
 
 
@@ -222,6 +237,7 @@ def test_fallback_resets_dispatch_but_keeps_rejections() -> None:
     )
     state = derive_state(make_challenge(), log, NOW)
     assert not state.dispatched
+    assert state.dispatch_reference is None
     assert state.rejected_attempts == 1
 
 
@@ -313,24 +329,33 @@ def test_unavailable_factor_needs_fallback() -> None:
         ensure_can_verify(state, F.OTP_WHATSAPP)
     assert _code(exc) == "CHALLENGE_FACTOR_UNAVAILABLE"
     with pytest.raises(ChallengeError) as exc:
-        ensure_can_dispatch(state)
+        ensure_can_dispatch(make_challenge(), state)
     assert _code(exc) == "CHALLENGE_FACTOR_UNAVAILABLE"
 
 
 def test_dispatch_allowed_for_pending_otp_and_resend() -> None:
-    ensure_can_dispatch(derive_state(make_challenge(), [], NOW))
-    ensure_can_dispatch(derive_state(make_challenge(), attempts(SENT), NOW))
+    ensure_can_dispatch(make_challenge(), derive_state(make_challenge(), [], NOW))
+    ensure_can_dispatch(make_challenge(), derive_state(make_challenge(), attempts(SENT), NOW))
 
 
 def test_dispatch_rejects_closed_challenge() -> None:
     state = derive_state(make_challenge(), attempts(SENT, OK), NOW)
     with pytest.raises(ChallengeError) as exc:
-        ensure_can_dispatch(state)
+        ensure_can_dispatch(make_challenge(), state)
     assert _code(exc) == "CHALLENGE_CLOSED"
 
 
 def test_dispatch_rejects_non_dispatched_factor() -> None:
     challenge = make_challenge(initial_factor=F.FACE_BIOMETRICS)
     with pytest.raises(ChallengeError) as exc:
-        ensure_can_dispatch(derive_state(challenge, [], NOW))
+        ensure_can_dispatch(challenge, derive_state(challenge, [], NOW))
     assert _code(exc) == "CHALLENGE_NOT_DISPATCHABLE"
+
+
+def test_dispatch_limit_caps_billable_resends() -> None:
+    challenge = make_challenge()
+    state = derive_state(challenge, attempts(SENT, SENT, SENT), NOW)
+    assert state.dispatches_sent == 3
+    with pytest.raises(ChallengeError) as exc:
+        ensure_can_dispatch(challenge, state)
+    assert _code(exc) == "CHALLENGE_DISPATCH_LIMIT"

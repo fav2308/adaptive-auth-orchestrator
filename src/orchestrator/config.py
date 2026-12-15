@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # Decision engine guardrails (see ADR-0002)
     decision_timeout_ms: int = 300
     provider_timeout_ms: int = 150
+    # Factor providers (OTP, biometrics) run after the decision, outside its budget.
+    factor_timeout_ms: int = 2000
 
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from orchestrator import __version__
-from orchestrator.api import decisions, health, inspect
+from orchestrator.api import challenges, decisions, health, inspect
 from orchestrator.api.errors import register_error_handlers
 from orchestrator.bootstrap import Runtime, app_runtime
 from orchestrator.config import get_settings
@@ -14,6 +14,7 @@ from orchestrator.config import get_settings
 
 def _bind(app: FastAPI, runtime: Runtime) -> None:
     app.state.decision_service = runtime.decisions
+    app.state.challenge_service = runtime.challenges
     app.state.inspection = runtime.inspection
 
 
@@ -46,6 +47,7 @@ def create_app(runtime: Runtime | None = None, *, inspect_enabled: bool | None =
         _bind(app, runtime)
     app.include_router(health.router)
     app.include_router(decisions.router)
+    app.include_router(challenges.router)
     if inspect_enabled:
         app.include_router(inspect.router)
     register_error_handlers(app)

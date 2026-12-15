@@ -34,6 +34,8 @@ from orchestrator.domain.primitives import FROZEN, Identifier, ReasonCode
 
 DEFAULT_TTL = timedelta(minutes=5)
 DEFAULT_MAX_ATTEMPTS = 3
+#: Successful OTP sends allowed per challenge (first send + resends). SYNTHETIC, pending PO.
+DEFAULT_MAX_DISPATCHES = 3
 
 #: Factors delivered out of band: they must be dispatched before the user can answer.
 REQUIRES_DISPATCH: frozenset[FactorType] = frozenset({FactorType.OTP_SMS, FactorType.OTP_WHATSAPP})
@@ -97,11 +99,14 @@ class Challenge(BaseModel):
     challenge_id: UUID
     event_id: UUID
     context: ConsumptionContext
+    #: Pseudonymous subject; providers resolve the destination (phone, enrollment) from it.
+    subject_id: Identifier
     required_assurance: AssuranceLevel
     initial_factor: FactorType
     created_at: AwareDatetime
     expires_at: AwareDatetime
     max_attempts: int = Field(default=DEFAULT_MAX_ATTEMPTS, ge=1, le=10)
+    max_dispatches: int = Field(default=DEFAULT_MAX_DISPATCHES, ge=1, le=10)
 
     @model_validator(mode="after")
     def _consistent(self) -> "Challenge":
@@ -146,6 +151,9 @@ class FactorAttempt(BaseModel):
         if self.factor is FactorType.PASSIVE:
             msg = "passive is not a step-up factor"
             raise ValueError(msg)
+        if self.result is AttemptResult.SENT and self.provider_reference is None:
+            msg = "a sent dispatch needs the provider reference to verify the code later"
+            raise ValueError(msg)
         return self
 
     @property
@@ -166,6 +174,10 @@ class ChallengeState(BaseModel):
     status: ChallengeStatus
     active_factor: FactorType
     dispatched: bool
+    #: Provider reference of the latest successful dispatch of the active factor.
+    dispatch_reference: str | None = None
+    #: Successful sends across all factors; each one is billed, hence the cap.
+    dispatches_sent: int = Field(default=0, ge=0)
     rejected_attempts: int = Field(ge=0)
     remaining_attempts: int = Field(ge=0)
     unavailable_factors: frozenset[FactorType]
@@ -175,6 +187,12 @@ class ChallengeState(BaseModel):
     @property
     def is_terminal(self) -> bool:
         return self.status is not ChallengeStatus.PENDING
+
+
+class ChallengeNotFoundError(DomainError):
+    """Unknown challenge, or one owned by another consumer (indistinguishable on purpose)."""
+
+    code = "CHALLENGE_NOT_FOUND"
 
 
 class ChallengeError(DomainError):
@@ -196,6 +214,8 @@ def derive_state(
     ordered = sorted(attempts, key=lambda a: a.seq)
     active = challenge.initial_factor
     dispatched = False
+    dispatch_reference: str | None = None
+    sent = 0
     rejected = 0
     unavailable: set[FactorType] = set()
     status = ChallengeStatus.PENDING
@@ -220,7 +240,7 @@ def derive_state(
                 status = ChallengeStatus.FAILED
                 reasons.append("CHALLENGE_NO_FACTOR_AVAILABLE")
             else:
-                active, dispatched = attempt.factor, False
+                active, dispatched, dispatch_reference = attempt.factor, False, None
             continue
 
         if attempt.factor is not active:
@@ -229,7 +249,8 @@ def derive_state(
 
         if attempt.kind is AttemptKind.DISPATCH:
             if attempt.result is AttemptResult.SENT:
-                dispatched = True
+                dispatched, dispatch_reference = True, attempt.provider_reference
+                sent += 1
             else:
                 unavailable.add(attempt.factor)
         elif attempt.result is AttemptResult.PASSED:
@@ -249,6 +270,8 @@ def derive_state(
         status=status,
         active_factor=active,
         dispatched=dispatched,
+        dispatch_reference=dispatch_reference,
+        dispatches_sent=sent,
         rejected_attempts=rejected,
         remaining_attempts=max(challenge.max_attempts - rejected, 0),
         unavailable_factors=frozenset(unavailable),
@@ -273,7 +296,7 @@ def ensure_can_verify(state: ChallengeState, factor: FactorType) -> None:
         raise ChallengeError("CHALLENGE_NOT_DISPATCHED", f"{factor} was not delivered yet")
 
 
-def ensure_can_dispatch(state: ChallengeState) -> None:
+def ensure_can_dispatch(challenge: Challenge, state: ChallengeState) -> None:
     """Guard for (re)sending the active factor."""
     if state.is_terminal:
         raise ChallengeError("CHALLENGE_CLOSED", f"challenge is already {state.status}")
@@ -284,6 +307,10 @@ def ensure_can_dispatch(state: ChallengeState) -> None:
     if state.active_factor in state.unavailable_factors:
         raise ChallengeError(
             "CHALLENGE_FACTOR_UNAVAILABLE", "active factor failed; a fallback is required"
+        )
+    if state.dispatches_sent >= challenge.max_dispatches:
+        raise ChallengeError(
+            "CHALLENGE_DISPATCH_LIMIT", f"at most {challenge.max_dispatches} sends per challenge"
         )
 
 

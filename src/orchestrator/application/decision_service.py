@@ -6,6 +6,7 @@ validate consumer -> idempotency -> enrich -> score -> policy -> factor selectio
 
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from pydantic import JsonValue
@@ -13,7 +14,7 @@ from pydantic import JsonValue
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
-from orchestrator.domain.challenge import FAIL_SAFE_OUTCOME
+from orchestrator.domain.challenge import DEFAULT_TTL, FAIL_SAFE_OUTCOME, Challenge
 from orchestrator.domain.consumer import validate_context
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
@@ -44,6 +45,7 @@ class DecisionService:
     policy: Policy = POLICY_V1
     scoring_rules: ScoringRules = RULES_V1
     factor_catalog: tuple[FactorSpec, ...] = field(default=FACTOR_CATALOG_V1)
+    challenge_ttl: timedelta = DEFAULT_TTL
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
 
@@ -73,6 +75,8 @@ class DecisionService:
         # (Phase 2), never here, so the ledger holds real charges only.
         factor_estimate = choice.expected_cost_brl if choice else Decimal("0.0000")
         total_estimate = (enrichment_cost + factor_estimate).quantize(Decimal("0.0001"))
+        now = self.clock()
+        challenge = self._challenge(event, decision, now)
 
         response: dict[str, JsonValue] = {
             "event_id": str(event.event_id),
@@ -88,6 +92,8 @@ class DecisionService:
             "enrichment_cost_brl": str(enrichment_cost),
             "estimated_factor_cost_brl": str(factor_estimate),
             "estimated_total_cost_brl": str(total_estimate),
+            "challenge_id": str(challenge.challenge_id) if challenge else None,
+            "challenge_expires_at": challenge.expires_at.isoformat() if challenge else None,
         }
 
         await self.journal.record(
@@ -108,9 +114,11 @@ class DecisionService:
                     "factor_estimate_basis": "unit_cost / expected_success_rate",
                 },
                 "cost_event_ids": [str(c.cost_event_id) for c in enrichment.cost_events],
+                "challenge_id": str(challenge.challenge_id) if challenge else None,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             },
-            timestamp=self.clock(),
+            timestamp=now,
+            challenge=challenge,
         )
         return response
 
@@ -141,6 +149,21 @@ class DecisionService:
             reason_codes=reasons,
         )
         return decision, choice
+
+    def _challenge(self, event: AuthEvent, decision: Decision, now: datetime) -> Challenge | None:
+        """A ``step_up`` opens a challenge, stored atomically with the decision."""
+        if decision.selected_factor is None:
+            return None
+        return Challenge(
+            challenge_id=self.id_factory(),
+            event_id=event.event_id,
+            context=event.context,
+            subject_id=event.subject_id,
+            required_assurance=decision.required_assurance,
+            initial_factor=decision.selected_factor,
+            created_at=now,
+            expires_at=now + self.challenge_ttl,
+        )
 
     def _unit_costs(self) -> dict[FactorType, Decimal]:
         return {

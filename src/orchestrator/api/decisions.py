@@ -67,6 +67,10 @@ class DecisionResponse(BaseModel):
         "Not billed here: the factor is billed when the challenge happens."
     )
     estimated_total_cost_brl: str
+    challenge_id: UUID | None = Field(
+        default=None, description="Set for step_up: send and answer the factor through it."
+    )
+    challenge_expires_at: str | None = None
 
 
 def get_decision_service(request: Request) -> DecisionService:
