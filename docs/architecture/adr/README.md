@@ -8,5 +8,5 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0002 | No LLM in the critical decision path | Accepted |
 | 0003 | Cost attribution to the triggering consumer | Accepted |
 | 0004 | Ports & adapters with simulators and synthetic data | Accepted |
-| 0005 | Decision core design (scorer, policy, floors, factor selection) | Proposed |
-| 0006 | Append-only persistence and idempotency | Proposed |
+| 0005 | Decision core design (scorer, policy, floors, factor selection) | Accepted |
+| 0006 | Append-only persistence and idempotency | Accepted |

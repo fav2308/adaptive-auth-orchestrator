@@ -1,5 +1,5 @@
 # ADR-0006: Append-only persistence and idempotency
-**Status:** Proposed (Phase 1) · **Date:** 2026-12-15
+**Status:** Accepted · **Date:** 2026-12-15
 
 ## Context
 CLAUDE.md rules 4, 5 and 6 require append-only cost and audit facts and idempotent

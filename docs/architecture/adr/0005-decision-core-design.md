@@ -1,5 +1,5 @@
 # ADR-0005: Decision core design (scorer, policy, floors, factor selection)
-**Status:** Proposed (Phase 1) · **Date:** 2026-12-15
+**Status:** Accepted · **Date:** 2026-12-15
 
 ## Context
 Phase 1 implements the deterministic critical path required by ADR-0002 (PRD FR-2 to FR-5,
