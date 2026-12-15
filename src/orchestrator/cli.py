@@ -1,7 +1,7 @@
 """Operator CLI: ``python -m orchestrator.cli <group> <command>``.
 
-Catalog changes (prices, consumers, API keys) are reviewed as files in the repository and loaded
-with the name of the approver (no admin API in Phase 2, product decision D).
+Catalog changes (prices, consumers, API keys, policies) are reviewed as files in the repository
+and loaded with the name of the approver (no admin API in Phase 2, product decision D).
 """
 
 import argparse
@@ -17,11 +17,23 @@ from orchestrator.adapters.consumer_registry_memory import (
     load_consumer_file,
 )
 from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRepository
+from orchestrator.adapters.policy_registry_memory import (
+    DEFAULT_ACTIVE_VERSION,
+    SYNTHETIC_POLICY_FILES,
+    load_policy_file,
+)
+from orchestrator.adapters.policy_registry_postgres import PostgresPolicyRepository
 from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE, load_price_file
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.application.clock import utc_now
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
+from orchestrator.domain.policy_lifecycle import (
+    PolicyLifecycleError,
+    PolicyStatus,
+    PolicyTransition,
+    content_hash,
+)
 from orchestrator.domain.pricing import PriceCatalogError
 from orchestrator.infra.db import create_engine
 
@@ -136,6 +148,88 @@ async def _seed_demo_keys(database_url: str, approved_by: str) -> str:
     return "\n".join(lines)
 
 
+def _describe(changes: tuple[PolicyTransition, ...]) -> str:
+    return "\n".join(
+        f"{t.version}: {t.from_status.value if t.from_status else '-'} -> {t.to_status.value}"
+        for t in changes
+    )
+
+
+async def _policies(args: argparse.Namespace, url: str) -> str:
+    engine = create_engine(url)
+    try:
+        repo = PostgresPolicyRepository(engine)
+        now = utc_now()
+        if args.command in ("load", "seed"):
+            paths = SYNTHETIC_POLICY_FILES if args.command == "seed" else (args.path,)
+            lines = []
+            for path in paths:
+                policy = load_policy_file(path)
+                added = await repo.register(policy, args.approved_by, now)
+                lines.append(f"{policy.version}: {'registered as draft' if added else 'unchanged'}")
+            statuses = {p.version: s for p, s in await repo.overview()}
+            if args.command == "seed" and PolicyStatus.ACTIVE not in statuses.values():
+                changes = await repo.transition(
+                    DEFAULT_ACTIVE_VERSION, PolicyStatus.ACTIVE, args.approved_by, now
+                )
+                lines.append(_describe(changes))
+            return "\n".join(lines)
+        if args.command in _TARGETS:
+            changes = await repo.transition(
+                args.version, _TARGETS[args.command], args.approved_by, now
+            )
+            return _describe(changes)
+        if args.command == "history":
+            return (
+                "\n".join(
+                    f"{t.changed_at.isoformat()}\t{t.version}\t"
+                    f"{t.from_status.value if t.from_status else '-'} -> {t.to_status.value}\t"
+                    f"approved_by={t.approved_by}"
+                    for t in await repo.history()
+                )
+                or "no policy changes"
+            )
+        return (
+            "\n".join(
+                f"{p.version}\t{s.value}\tsha256={content_hash(p)[:12]}"
+                for p, s in await repo.overview()
+            )
+            or "no policies registered"
+        )
+    finally:
+        await engine.dispose()
+
+
+_TARGETS = {
+    "shadow": PolicyStatus.SHADOW,
+    "activate": PolicyStatus.ACTIVE,
+    "unshadow": PolicyStatus.DRAFT,
+}
+
+
+def _add_policy_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    policies = groups.add_parser("policies", help="versioned policies: draft, shadow, active")
+    commands = policies.add_subparsers(dest="command", required=True)
+    load = commands.add_parser("load", help="register a policy file (TOML) as draft")
+    load.add_argument("path", type=Path)
+    load.add_argument("--approved-by", required=True)
+    seed = commands.add_parser(
+        "seed", help=f"register the shipped policies; activate {DEFAULT_ACTIVE_VERSION} if none"
+    )
+    seed.add_argument("--approved-by", required=True)
+    helps = {
+        "shadow": "evaluate a draft in shadow (results go to the audit trail only)",
+        "activate": "make a version active (the current one is retired; also rollback)",
+        "unshadow": "stop shadowing a version (back to draft)",
+    }
+    for name, text in helps.items():
+        command = commands.add_parser(name, help=text)
+        command.add_argument("version")
+        command.add_argument("--approved-by", required=True)
+    commands.add_parser("list", help="list versions and their status")
+    commands.add_parser("history", help="list every status change")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m orchestrator.cli")
     parser.add_argument("--database-url", help="defaults to AAO_DATABASE_URL")
@@ -175,6 +269,7 @@ def _parser() -> argparse.ArgumentParser:
         "seed-demo", help="load the public SYNTHETIC demo keys (AAO_ENVIRONMENT=local only)"
     )
     k_seed.add_argument("--approved-by", required=True)
+    _add_policy_commands(groups)
     return parser
 
 
@@ -194,6 +289,8 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "apikeys":
         return await _run_keys(args, url)
+    if args.group == "policies":
+        return await _policies(args, url)
     prices = args.group == "prices"
     if args.command == "list":
         return await (_list_prices(url) if prices else _list_consumers(url))
@@ -210,7 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     url: str = args.database_url or get_settings().database_url
     try:
         output = asyncio.run(_run(args, url))
-    except (PriceCatalogError, ValueError, OSError) as exc:
+    except (PriceCatalogError, PolicyLifecycleError, ValueError, OSError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(output)

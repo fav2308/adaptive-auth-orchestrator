@@ -9,6 +9,7 @@ services:
       && python -m orchestrator.cli prices seed --approved-by docker-compose
       && python -m orchestrator.cli consumers seed --approved-by docker-compose
       && python -m orchestrator.cli apikeys seed-demo --approved-by docker-compose
+      && python -m orchestrator.cli policies seed --approved-by docker-compose
       && uvicorn orchestrator.main:app --host 0.0.0.0 --port 8000"
     ports: ["8000:8000"]
     env_file: .env

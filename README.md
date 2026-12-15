@@ -78,6 +78,18 @@ curl -X POST localhost:8000/v1/decisions \
 #    "estimated_factor_cost_brl":"0.0526","estimated_total_cost_brl":"0.4826", ...}
 ```
 
+### Change the policy (draft → shadow → active)
+Policies are versioned files in `src/orchestrator/catalogs/policies` and are immutable once
+registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on
+every decision, but its result goes only to the audit trail. Rollback means activating the
+previous version again.
+```bash
+python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
+python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
+python -m orchestrator.cli policies activate policy-v1 --approved-by po   # rollback
+python -m orchestrator.cli policies list      # or: policies history
+```
+
 ## Roadmap
 Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).

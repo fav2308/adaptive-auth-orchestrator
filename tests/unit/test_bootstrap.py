@@ -6,6 +6,7 @@ from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerReg
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
+from orchestrator.adapters.policy_registry_postgres import PostgresPolicyRegistry
 from orchestrator.adapters.postgres_store import (
     PostgresAuditLog,
     PostgresCostLedger,
@@ -41,6 +42,7 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
     monkeypatch.setattr(PostgresPriceCatalog, "refresh", _loaded)
     monkeypatch.setattr(PostgresConsumerRegistry, "refresh", _loaded)
     monkeypatch.setattr(PostgresApiKeyStore, "refresh", _loaded)
+    monkeypatch.setattr(PostgresPolicyRegistry, "refresh", _loaded)
     async with app_runtime(_PG_SETTINGS) as runtime:
         assert isinstance(runtime.decisions.journal, PostgresDecisionJournal)
         assert isinstance(runtime.decisions.idempotency, RedisIdempotencyStore)
@@ -50,6 +52,7 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
         assert runtime.challenges.prices is runtime.decisions.prices
         assert isinstance(runtime.decisions.consumers, PostgresConsumerRegistry)
         assert isinstance(runtime.authenticator.keys, PostgresApiKeyStore)
+        assert isinstance(runtime.decisions.policies, PostgresPolicyRegistry)
 
 
 @pytest.mark.parametrize("empty", ["prices catalog", "consumers registry"])
@@ -103,7 +106,30 @@ async def test_empty_api_key_store_does_not_block_startup(
     async def _count(self: object) -> int:
         return 0 if isinstance(self, PostgresApiKeyStore) else 1
 
-    for cls in (PostgresPriceCatalog, PostgresConsumerRegistry, PostgresApiKeyStore):
+    for cls in (
+        PostgresPriceCatalog,
+        PostgresConsumerRegistry,
+        PostgresApiKeyStore,
+        PostgresPolicyRegistry,
+    ):
         monkeypatch.setattr(cls, "refresh", _count)
     async with app_runtime(_PG_SETTINGS) as runtime:
         assert isinstance(runtime.authenticator.keys, PostgresApiKeyStore)
+
+
+async def test_postgres_runtime_refuses_to_start_without_an_active_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _count(self: object) -> int:
+        return 0 if isinstance(self, PostgresPolicyRegistry) else 1
+
+    for cls in (
+        PostgresPriceCatalog,
+        PostgresConsumerRegistry,
+        PostgresApiKeyStore,
+        PostgresPolicyRegistry,
+    ):
+        monkeypatch.setattr(cls, "refresh", _count)
+    with pytest.raises(RuntimeError, match=r"no active version.*policies seed"):
+        async with app_runtime(_PG_SETTINGS):
+            pass  # pragma: no cover

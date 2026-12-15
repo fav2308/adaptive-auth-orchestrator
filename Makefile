@@ -30,6 +30,7 @@ seed:
 	python -m orchestrator.cli prices seed --approved-by $(APPROVED_BY)
 	python -m orchestrator.cli consumers seed --approved-by $(APPROVED_BY)
 	python -m orchestrator.cli apikeys seed-demo --approved-by $(APPROVED_BY)
+	python -m orchestrator.cli policies seed --approved-by $(APPROVED_BY)
 
 up:
 	cp -n .env.example .env || true

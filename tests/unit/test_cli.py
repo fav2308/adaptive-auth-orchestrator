@@ -6,6 +6,10 @@ import pytest
 
 from orchestrator import cli
 from orchestrator.adapters.consumer_registry_memory import InMemoryConsumerRegistry
+from orchestrator.adapters.policy_registry_memory import (
+    SYNTHETIC_POLICY_FILES,
+    InMemoryPolicyRepository,
+)
 from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE
 from orchestrator.application.clock import utc_now
 from orchestrator.config import Settings
@@ -189,3 +193,81 @@ def test_demo_keys_only_in_local_environment(
     monkeypatch.setattr(cli, "get_settings", lambda: Settings(environment="production"))
     assert cli.main(["--database-url", "x", "apikeys", "seed-demo", "--approved-by", "po"]) == 1
     assert "AAO_ENVIRONMENT=local" in capsys.readouterr().err
+
+
+class _PolicyRepo(InMemoryPolicyRepository):
+    shared: ClassVar[InMemoryPolicyRepository] = InMemoryPolicyRepository()
+
+    def __new__(cls, engine: Any) -> InMemoryPolicyRepository:  # type: ignore[misc]
+        return cls.shared
+
+
+@pytest.fixture
+def policy_repo(monkeypatch: pytest.MonkeyPatch) -> InMemoryPolicyRepository:
+    _PolicyRepo.shared = InMemoryPolicyRepository()
+    monkeypatch.setattr(cli, "PostgresPolicyRepository", _PolicyRepo)
+    return _PolicyRepo.shared
+
+
+def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]:
+    code = cli.main(list(argv))
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_policies_seed_activates_v1_once(
+    policy_repo: InMemoryPolicyRepository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(capsys, "policies", "list")[1].strip() == "no policies registered"
+    code, out, _ = _run(capsys, "policies", "seed", "--approved-by", "po")
+    assert code == 0
+    assert "policy-v1: registered as draft" in out
+    assert "policy-v2: registered as draft" in out
+    assert "policy-v1: draft -> active" in out
+    code, out, _ = _run(capsys, "policies", "seed", "--approved-by", "po")
+    assert out.count("unchanged") == 2
+    assert "active" not in out
+    out = _run(capsys, "policies", "list")[1]
+    assert "policy-v1\tactive\tsha256=" in out
+    assert "policy-v2\tdraft" in out
+
+
+def test_policies_shadow_activate_rollback_and_history(
+    policy_repo: InMemoryPolicyRepository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(capsys, "policies", "seed", "--approved-by", "po")
+    out = _run(capsys, "policies", "shadow", "policy-v2", "--approved-by", "risk")[1]
+    assert out.strip() == "policy-v2: draft -> shadow"
+    out = _run(capsys, "policies", "unshadow", "policy-v2", "--approved-by", "risk")[1]
+    assert out.strip() == "policy-v2: shadow -> draft"
+    out = _run(capsys, "policies", "activate", "policy-v2", "--approved-by", "po")[1]
+    assert out.splitlines() == ["policy-v1: active -> retired", "policy-v2: draft -> active"]
+    out = _run(capsys, "policies", "activate", "policy-v1", "--approved-by", "po")[1]
+    assert "policy-v1: retired -> active" in out
+
+    history = _run(capsys, "policies", "history")[1].splitlines()
+    assert len(history) == 9  # 2 registrations, seed activation, 6 changes
+    assert history[0].endswith("policy-v1\t- -> draft\tapproved_by=po")
+    assert "approved_by=risk" in history[3]
+
+
+def test_policies_errors_exit_with_1(
+    policy_repo: InMemoryPolicyRepository, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(capsys, "policies", "history")[1].strip() == "no policy changes"
+    code, _, err = _run(capsys, "policies", "activate", "policy-v9", "--approved-by", "po")
+    assert (code, "not registered" in err) == (1, True)
+
+    _run(capsys, "policies", "seed", "--approved-by", "po")
+    code, _, err = _run(capsys, "policies", "shadow", "policy-v1", "--approved-by", "po")
+    assert (code, "cannot go from active to shadow" in err) == (1, True)
+
+    tampered = tmp_path / "v1.toml"
+    tampered.write_text(
+        SYNTHETIC_POLICY_FILES[0].read_text().replace("max_score = 29", "max_score = 30", 1)
+    )
+    code, _, err = _run(capsys, "policies", "load", str(tampered), "--approved-by", "po")
+    assert (code, "immutable" in err) == (1, True)
+    broken = tmp_path / "broken.toml"
+    broken.write_text('version = "x"\n')
+    assert _run(capsys, "policies", "load", str(broken), "--approved-by", "po")[0] == 1

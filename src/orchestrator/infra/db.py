@@ -142,6 +142,29 @@ api_key_revocation = Table(
     Column("revoked_by", String(64), nullable=False),
 )
 
+#: Policy versions: content is immutable once registered (ADR: policy lifecycle).
+policy_version = Table(
+    "policy_version",
+    metadata,
+    Column("version", String(32), primary_key=True),
+    Column("document", JSONB, nullable=False),
+    Column("content_sha256", String(64), nullable=False),
+    Column("registered_by", String(64), nullable=False),
+    Column("registered_at", DateTime(timezone=True), nullable=False),
+)
+
+#: Status changes (draft/shadow/active/retired); the current status is the latest row.
+policy_transition = Table(
+    "policy_transition",
+    metadata,
+    Column("seq", BigInteger, primary_key=True, autoincrement=True),
+    Column("version", String(32), ForeignKey("policy_version.version"), nullable=False),
+    Column("from_status", String(16), nullable=True),
+    Column("to_status", String(16), nullable=False),
+    Column("approved_by", String(64), nullable=False),
+    Column("changed_at", DateTime(timezone=True), nullable=False),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -151,6 +174,8 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "consumer_version",
     "api_key",
     "api_key_revocation",
+    "policy_version",
+    "policy_transition",
 )
 
 
