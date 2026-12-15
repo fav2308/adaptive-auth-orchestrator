@@ -96,3 +96,58 @@ async def test_cost_ledger_batch_is_all_or_nothing() -> None:
     with pytest.raises(DuplicateEntryError):
         await ledger.append([_cost(4), _cost(4)])
     assert [c.cost_event_id.int for c in await ledger.for_event(EVENT_ID)] == [1]
+
+
+async def test_ledger_spend_per_month_and_alerts() -> None:
+    from datetime import UTC, datetime
+    from decimal import Decimal
+    from uuid import uuid4
+
+    from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+    from orchestrator.domain.audit import DuplicateEntryError
+    from orchestrator.domain.budget import BudgetAlert
+    from orchestrator.domain.cost import CostEvent
+    from orchestrator.domain.enums import CostCategory
+    from tests.factories import EVENT_ID, make_context
+
+    def cost(at: datetime, cc: str) -> CostEvent:
+        return CostEvent(
+            cost_event_id=uuid4(),
+            context=make_context(cost_center=cc),
+            category=CostCategory.ENRICHMENT,
+            item="bureau_check",
+            provider="bureau-sim",
+            unit_cost_brl=Decimal("1.5"),
+            cost_brl=Decimal("1.5"),
+            price_version="v",
+            triggered_by_event_id=EVENT_ID,
+            timestamp=at,
+        )
+
+    dec, nov = datetime(2026, 12, 10, tzinfo=UTC), datetime(2026, 11, 10, tzinfo=UTC)
+    ledger = InMemoryCostLedger()
+    await ledger.append(
+        [cost(dec, "CC-2"), cost(dec, "CC-1"), cost(dec, "CC-1"), cost(nov, "CC-1")]
+    )
+    assert await ledger.spend_by_cost_center("2026-12") == {
+        "CC-1": Decimal(3),
+        "CC-2": Decimal("1.5"),
+    }
+    assert ledger.spent("CC-1", "2026-11") == Decimal("1.5")
+
+    alert = BudgetAlert(
+        alert_id=uuid4(),
+        cost_center="CC-1",
+        period="2026-12",
+        threshold_pct=80,
+        budget_brl=Decimal(3),
+        spent_brl=Decimal(3),
+        triggered_by_event_id=EVENT_ID,
+        raised_at=dec,
+    )
+    ledger.append_alerts([alert])
+    assert ledger.raised() == {("CC-1", "2026-12", 80)}
+    with pytest.raises(DuplicateEntryError):
+        ledger.append_alerts([alert.model_copy(update={"alert_id": uuid4()})])
+    assert await ledger.budget_alerts("2026-11") == ()
+    assert await ledger.budget_alerts() == (alert,)

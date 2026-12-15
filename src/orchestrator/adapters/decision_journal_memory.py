@@ -5,16 +5,20 @@ production implementation.
 """
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.budget_log import log_alerts
 from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+from orchestrator.application.clock import new_id
 from orchestrator.domain.audit import AuditEntry
+from orchestrator.domain.budget import BudgetAlert, apply_budgets, budget_audit, budget_period
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.cost import CostEvent
 
@@ -42,15 +46,31 @@ class InMemoryDecisionJournal:
         timestamp: datetime,
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
+        budgets: Mapping[str, Decimal | None] | None = None,
     ) -> AuditEntry:
         async with self._lock:
             self.challenges.check_writable(challenge, attempts)
+            alerts: tuple[BudgetAlert, ...] = ()
+            if budgets is not None:
+                spent = {
+                    key: self.costs.spent(*key)
+                    for key in {
+                        (e.context.cost_center, budget_period(e.timestamp)) for e in cost_events
+                    }
+                }
+                cost_events, alerts = apply_budgets(
+                    cost_events, budgets, spent, self.costs.raised(), new_id, timestamp
+                )
+                payload = {**payload, "budget": budget_audit(cost_events, alerts)}
             await self.costs.append(cost_events)
+            self.costs.append_alerts(alerts)
             self.challenges.write(challenge, attempts)
-            return await self.audit.append(
+            entry = await self.audit.append(
                 audit_id=audit_id,
                 type=audit_type,
                 event_id=event_id,
                 payload=payload,
                 timestamp=timestamp,
             )
+        log_alerts(alerts)
+        return entry

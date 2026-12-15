@@ -4,22 +4,33 @@ The audit hash chain is extended under a transaction-scoped advisory lock, so co
 writers (even across processes) append one at a time and the chain stays valid.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import func, insert, select, text
+from sqlalchemy import func, insert, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from orchestrator.adapters.budget_log import log_alerts
+from orchestrator.application.clock import new_id
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
+from orchestrator.domain.budget import (
+    BudgetAlert,
+    SpendKey,
+    apply_budgets,
+    budget_audit,
+    budget_period,
+    period_bounds,
+)
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.enums import AssuranceLevel
-from orchestrator.infra.db import audit_event, cost_event, factor_attempt
+from orchestrator.infra.db import audit_event, budget_alert, cost_event, factor_attempt
 from orchestrator.infra.db import challenge as challenge_table
 
 #: Arbitrary constant identifying the audit-chain lock ("AUDI").
@@ -45,10 +56,59 @@ async def _insert_costs(conn: AsyncConnection, events: Sequence[CostEvent]) -> N
             "price_version": e.price_version,
             "triggered_by_event_id": e.triggered_by_event_id,
             "timestamp": e.timestamp,
+            "over_budget": e.over_budget,
         }
         for e in events
     ]
     await conn.execute(insert(cost_event), rows)
+
+
+async def _spent(conn: AsyncConnection, cost_center: str, period: str) -> Decimal:
+    start, end = period_bounds(period)
+    total = (
+        await conn.execute(
+            select(func.coalesce(func.sum(cost_event.c.cost_brl), 0)).where(
+                cost_event.c.cost_center == cost_center,
+                cost_event.c.timestamp >= start,
+                cost_event.c.timestamp < end,
+            )
+        )
+    ).scalar_one()
+    return Decimal(total)
+
+
+async def _raised(conn: AsyncConnection, keys: set[SpendKey]) -> frozenset[tuple[str, str, int]]:
+    if not keys:
+        return frozenset()
+    rows = await conn.execute(
+        select(
+            budget_alert.c.cost_center, budget_alert.c.period, budget_alert.c.threshold_pct
+        ).where(tuple_(budget_alert.c.cost_center, budget_alert.c.period).in_(sorted(keys)))
+    )
+    return frozenset((r.cost_center, r.period, r.threshold_pct) for r in rows)
+
+
+async def _check_budgets(
+    conn: AsyncConnection,
+    events: Sequence[CostEvent],
+    budgets: Mapping[str, Decimal | None],
+    at: datetime,
+) -> tuple[tuple[CostEvent, ...], tuple[BudgetAlert, ...]]:
+    """Runs under the chain lock, so the month-to-date spend cannot change underneath."""
+    keys = {
+        (e.context.cost_center, budget_period(e.timestamp))
+        for e in events
+        if budgets.get(e.context.cost_center) is not None
+    }
+    spent = {key: await _spent(conn, *key) for key in sorted(keys)}
+    flagged, alerts = apply_budgets(events, budgets, spent, await _raised(conn, keys), new_id, at)
+    if alerts:
+        await conn.execute(insert(budget_alert), [a.model_dump() for a in alerts])
+    return flagged, alerts
+
+
+def _alert_from_row(row: Any) -> BudgetAlert:
+    return BudgetAlert.model_validate(dict(row._mapping))
 
 
 async def _append_audit(
@@ -111,6 +171,7 @@ def _cost_from_row(row: Any) -> CostEvent:
         price_version=row.price_version,
         triggered_by_event_id=row.triggered_by_event_id,
         timestamp=row.timestamp,
+        over_budget=row.over_budget,
     )
 
 
@@ -194,6 +255,24 @@ class PostgresCostLedger:
     async def summary(self) -> tuple[CostSummaryRow, ...]:
         return await _cost_summary(self._engine)
 
+    async def spend_by_cost_center(self, period: str) -> dict[str, Decimal]:
+        start, end = period_bounds(period)
+        query = (
+            select(cost_event.c.cost_center, func.sum(cost_event.c.cost_brl).label("total"))
+            .where(cost_event.c.timestamp >= start, cost_event.c.timestamp < end)
+            .group_by(cost_event.c.cost_center)
+            .order_by(cost_event.c.cost_center)
+        )
+        async with self._engine.connect() as conn:
+            return {r.cost_center: Decimal(r.total) for r in await conn.execute(query)}
+
+    async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
+        query = select(budget_alert).order_by(budget_alert.c.raised_at, budget_alert.c.period)
+        if period is not None:
+            query = query.where(budget_alert.c.period == period)
+        async with self._engine.connect() as conn:
+            return tuple(_alert_from_row(r) for r in await conn.execute(query))
+
     async def count(self) -> int:
         async with self._engine.connect() as conn:
             return int(
@@ -218,17 +297,24 @@ class PostgresDecisionJournal:
         timestamp: datetime,
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
+        budgets: Mapping[str, Decimal | None] | None = None,
     ) -> AuditEntry:
+        alerts: tuple[BudgetAlert, ...] = ()
         try:
             async with self._engine.begin() as conn:
-                # One lock for the whole unit: the audit chain and the attempt seq checks
-                # below see a stable view (writers append one at a time).
+                # One lock for the whole unit: the audit chain, the attempt seq checks and the
+                # month-to-date budget spend below see a stable view (one writer at a time).
                 await _lock_chain(conn)
                 if challenge is not None:
                     await _insert_challenge(conn, challenge)
                 await _insert_attempts(conn, attempts)
+                if budgets is not None:
+                    cost_events, alerts = await _check_budgets(
+                        conn, cost_events, budgets, timestamp
+                    )
+                    payload = {**payload, "budget": budget_audit(cost_events, alerts)}
                 await _insert_costs(conn, cost_events)
-                return await _append_audit(
+                entry = await _append_audit(
                     conn,
                     audit_id=audit_id,
                     audit_type=audit_type,
@@ -238,6 +324,8 @@ class PostgresDecisionJournal:
                 )
         except IntegrityError as exc:
             raise DuplicateEntryError(str(exc.orig)) from exc
+        log_alerts(alerts)
+        return entry
 
 
 class PostgresChallengeStore:

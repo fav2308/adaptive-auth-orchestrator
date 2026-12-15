@@ -41,6 +41,7 @@ cost_event = Table(
     Column("price_version", String(32), nullable=False),
     Column("triggered_by_event_id", Uuid, nullable=False),
     Column("timestamp", DateTime(timezone=True), nullable=False),
+    Column("over_budget", Boolean, nullable=False, server_default="false"),
     Index("ix_cost_event_triggered_by", "triggered_by_event_id"),
     Index("ix_cost_event_cost_center_ts", "cost_center", "timestamp"),
 )
@@ -165,6 +166,21 @@ policy_transition = Table(
     Column("changed_at", DateTime(timezone=True), nullable=False),
 )
 
+#: Budget alerts: raised once per cost center, month and threshold (FR-10).
+budget_alert = Table(
+    "budget_alert",
+    metadata,
+    Column("alert_id", Uuid, primary_key=True),
+    Column("cost_center", String(64), nullable=False),
+    Column("period", String(7), nullable=False),
+    Column("threshold_pct", SmallInteger, nullable=False),
+    Column("budget_brl", _MONEY, nullable=False),
+    Column("spent_brl", _MONEY, nullable=False),
+    Column("triggered_by_event_id", Uuid, nullable=False),
+    Column("raised_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("cost_center", "period", "threshold_pct", name="uq_budget_alert_once"),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -176,6 +192,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "api_key_revocation",
     "policy_version",
     "policy_transition",
+    "budget_alert",
 )
 
 

@@ -30,6 +30,9 @@ class CostEvent(BaseModel):
     price_version: VersionLabel
     triggered_by_event_id: UUID
     timestamp: AwareDatetime
+    #: Set at write time when this event took its cost center above the monthly budget.
+    #: Informational only: it never changes a decision (product decision C).
+    over_budget: bool = False
 
     @model_validator(mode="after")
     def _cost_matches_unit_price(self) -> "CostEvent":

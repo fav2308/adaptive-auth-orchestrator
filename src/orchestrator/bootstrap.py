@@ -117,6 +117,7 @@ def _challenge_service(
     store: ChallengeStore,
     idem: IdempotencyStore,
     prices: PriceCatalog,
+    consumers: ConsumerRegistry,
 ) -> ChallengeService:
     config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
     return ChallengeService(
@@ -125,6 +126,7 @@ def _challenge_service(
         biometrics=BiometricsSimulator(config=config, overrides=DEMO_BIOMETRIC_CAPTURES),
         password=TransactionalPasswordSimulator(config=config),
         prices=prices,
+        consumers=consumers,
         journal=journal,
         idempotency=idem,
         timeout_ms=settings.factor_timeout_ms,
@@ -152,8 +154,9 @@ def build_runtime(
     audit_log, cost_ledger, journal, challenge_store = stores
     idem = idempotency or InMemoryIdempotencyStore()
     prices = prices or synthetic_price_catalog()
+    consumers = consumers or synthetic_registry()
     decisions = DecisionService(
-        consumers=consumers or synthetic_registry(),
+        consumers=consumers,
         enricher=_enricher(settings, prices),
         prices=prices,
         journal=journal,
@@ -162,7 +165,7 @@ def build_runtime(
     )
     return Runtime(
         decisions=decisions,
-        challenges=_challenge_service(settings, journal, challenge_store, idem, prices),
+        challenges=_challenge_service(settings, journal, challenge_store, idem, prices, consumers),
         inspection=InspectionService(audit=audit_log, costs=cost_ledger),
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),

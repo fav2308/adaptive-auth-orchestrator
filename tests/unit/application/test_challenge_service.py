@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.factor_simulators import (
@@ -82,6 +83,7 @@ async def _harness(
     otp: Any = None,
     biometrics: Any = None,
     timeout_ms: int = 1000,
+    consumers: Any = None,
 ) -> _Harness:
     clock = _Clock()
     journal = InMemoryDecisionJournal(InMemoryAuditLog(), InMemoryCostLedger())
@@ -111,6 +113,7 @@ async def _harness(
         or BiometricsSimulator(overrides={"cap-ok": True, "cap-spoof": False}),
         password=TransactionalPasswordSimulator(),
         prices=synthetic_price_catalog(),
+        consumers=consumers or synthetic_registry(),
         journal=journal,
         idempotency=InMemoryIdempotencyStore(),
         timeout_ms=timeout_ms,
@@ -381,3 +384,24 @@ async def test_concurrent_writer_conflict_is_reported() -> None:
     with pytest.raises(ChallengeError) as exc:
         await h.verify(F.OTP_WHATSAPP, DEMO_OTP_CODE)
     assert exc.value.code == "CHALLENGE_CONCURRENT_ATTEMPT"
+
+
+async def test_factor_cost_counts_against_the_budget_without_changing_the_flow() -> None:
+    from orchestrator.adapters.consumer_registry_memory import (
+        SYNTHETIC_CONSUMERS,
+        InMemoryConsumerRegistry,
+    )
+
+    tiny = SYNTHETIC_CONSUMERS[0].model_copy(update={"monthly_budget_brl": Decimal("0.0400")})
+    h = await _harness(consumers=InMemoryConsumerRegistry([tiny]))
+    sent = await h.dispatch()
+    assert sent["dispatched"] is True  # over budget, the OTP is still sent
+    assert (await h.verify(F.OTP_WHATSAPP, DEMO_OTP_CODE))["final_outcome"] == "allow"
+
+    (cost,) = await h.costs()
+    assert cost.over_budget is True
+    alerts = await h.journal.costs.budget_alerts()
+    assert [(a.cost_center, a.threshold_pct) for a in alerts] == [("CC-4120", 80), ("CC-4120", 100)]
+    dispatch_entry = (await h.journal.audit.for_event(EVENT_ID))[1]
+    payload: Any = dispatch_entry.payload
+    assert payload["budget"]["over_budget_cost_event_ids"] == [str(cost.cost_event_id)]

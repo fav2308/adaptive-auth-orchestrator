@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from pydantic import JsonValue
 
+from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
@@ -134,6 +135,7 @@ class DecisionService:
             },
             timestamp=now,
             challenge=challenge,
+            budgets=await budgets_for(self.consumers, enrichment.cost_events),
         )
         return response
 

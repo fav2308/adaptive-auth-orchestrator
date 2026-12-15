@@ -68,7 +68,7 @@ async def test_rejected_changes_write_nothing(engine: AsyncEngine) -> None:
     with pytest.raises(PolicyLifecycleError):
         await repo.transition("policy-v1", S, "po", FIXED_NOW)
     tampered = POLICY_V1.model_copy(
-        update={"use_cases": dict(reversed(POLICY_V1.use_cases.items()))}
+        update={"use_cases": dict(reversed(list(POLICY_V1.use_cases.items())))}
     )
     assert await repo.register(tampered, "po", FIXED_NOW) is False  # same content, other order
     edited = next(p for p in synthetic_policies() if p.version == "policy-v2").model_copy(
