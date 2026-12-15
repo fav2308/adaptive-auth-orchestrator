@@ -25,11 +25,10 @@ T = TypeVar("T")
 #: Share of confidence each signal contributes when it is available.
 DEFAULT_CONFIDENCE_WEIGHTS: Mapping[str, float] = MappingProxyType({"device": 0.6, "bureau": 0.4})
 
-#: Statuses for which the provider is assumed to have processed (and billed) the call.
-#: A timeout is cut on our side, but the request reached the provider.
-BILLABLE_STATUSES: frozenset[ProviderStatus] = frozenset(
-    {ProviderStatus.OK, ProviderStatus.TIMEOUT}
-)
+#: Only calls that produced an effective result are billed (product-owner decision).
+#: Timeouts and errors are not billed; any provider charge for them shows up as a
+#: reconciliation gap against the invoice (docs/product/metrics.md).
+BILLABLE_STATUSES: frozenset[ProviderStatus] = frozenset({ProviderStatus.OK})
 
 
 @dataclass(frozen=True)
