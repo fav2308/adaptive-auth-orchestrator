@@ -56,6 +56,8 @@ async def test_low_risk_login_is_allowed_frictionless() -> None:
     assert result.response["outcome"] == "allow"
     assert result.response["selected_factor"] is None
     assert result.response["enrichment_cost_brl"] == "0.4300"
+    assert result.response["estimated_factor_cost_brl"] == "0.0000"
+    assert result.response["estimated_total_cost_brl"] == "0.4300"
     assert not result.replayed
 
 
@@ -103,6 +105,8 @@ async def test_providers_down_login_fails_safe_with_more_friction() -> None:
     assert result.response["outcome"] == "step_up"
     assert result.response["selected_factor"] == FactorType.OTP_WHATSAPP.value
     assert result.response["enrichment_cost_brl"] == "0.0000"
+    assert result.response["estimated_factor_cost_brl"] == "0.0526"
+    assert result.response["estimated_total_cost_brl"] == "0.0526"
 
 
 async def test_providers_down_high_value_pix_is_denied() -> None:
@@ -136,3 +140,23 @@ async def test_unregistered_consumer_is_rejected_before_any_cost() -> None:
     assert exc.value.code == ConsumerRejection.UNKNOWN_CONSUMER
     assert await service.costs.for_event(event.event_id) == ()
     assert await service.audit.read() == ()
+
+
+async def test_factor_estimate_is_reported_and_audited_but_not_billed() -> None:
+    risky = DeviceSignals(
+        device_id="dev-synthetic-0001",
+        trust_score=0.9,
+        device_age_days=400,
+        is_emulator=True,
+        is_rooted=True,
+    )
+    service = _service(device_overrides={"dev-synthetic-0001": risky})
+    event = make_event()
+    result = await service.decide(event)
+    assert result.response["selected_factor"] == FactorType.OTP_WHATSAPP.value
+    assert result.response["estimated_factor_cost_brl"] == "0.0526"
+    assert result.response["estimated_total_cost_brl"] == "0.4826"
+    costs = await service.costs.for_event(event.event_id)
+    assert {c.item for c in costs} == {"device_lookup", "bureau_check"}
+    payload: Any = (await service.audit.for_event(event.event_id))[0].payload
+    assert payload["cost_estimate"]["estimated_factor_cost_brl"] == "0.0526"

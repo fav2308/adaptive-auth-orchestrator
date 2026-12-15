@@ -78,6 +78,11 @@ class DecisionService:
             Decimal("0.0001")
         )
 
+        # Estimate only: the factor is billed as a cost_event when the challenge happens
+        # (Phase 2), never here, so the ledger holds real charges only.
+        factor_estimate = choice.expected_cost_brl if choice else Decimal("0.0000")
+        total_estimate = (enrichment_cost + factor_estimate).quantize(Decimal("0.0001"))
+
         response: dict[str, JsonValue] = {
             "event_id": str(event.event_id),
             "outcome": decision.outcome.value,
@@ -90,6 +95,8 @@ class DecisionService:
             "policy_version": decision.policy_version,
             "scorer_version": assessment.scorer_version,
             "enrichment_cost_brl": str(enrichment_cost),
+            "estimated_factor_cost_brl": str(factor_estimate),
+            "estimated_total_cost_brl": str(total_estimate),
         }
 
         await self.costs.append(enrichment.cost_events)
@@ -103,6 +110,12 @@ class DecisionService:
                 "policy_result": policy_result.model_dump(mode="json"),
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
+                "cost_estimate": {
+                    "enrichment_cost_brl": str(enrichment_cost),
+                    "estimated_factor_cost_brl": str(factor_estimate),
+                    "estimated_total_cost_brl": str(total_estimate),
+                    "factor_estimate_basis": "unit_cost / expected_success_rate",
+                },
                 "cost_event_ids": [str(c.cost_event_id) for c in enrichment.cost_events],
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             },
