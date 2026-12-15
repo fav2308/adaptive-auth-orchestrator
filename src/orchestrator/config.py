@@ -1,6 +1,7 @@
 """Application settings, loaded from environment variables (12-factor)."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +13,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str = "postgresql://orchestrator:orchestrator@postgres:5432/orchestrator"
     redis_url: str = "redis://redis:6379/0"
+
+    # Where facts and idempotency keys live. "memory" is for local runs and unit tests only.
+    storage_backend: Literal["memory", "postgres"] = "memory"
+    idempotency_backend: Literal["memory", "redis"] = "memory"
 
     # Decision engine guardrails (see ADR-0002)
     decision_timeout_ms: int = 300

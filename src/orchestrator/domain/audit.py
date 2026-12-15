@@ -7,6 +7,7 @@ entry breaks the chain and is detected by ``verify_chain``.
 import hashlib
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue
@@ -40,9 +41,10 @@ def entry_hash(
     type: str,
     event_id: UUID,
     payload: dict[str, JsonValue],
-    timestamp: str,
+    timestamp: datetime,
     hash_prev: str,
 ) -> str:
+    """Hash an entry. The timestamp is normalized to UTC so storage round-trips keep it."""
     canonical = json.dumps(
         {
             "sequence": sequence,
@@ -50,7 +52,7 @@ def entry_hash(
             "type": type,
             "event_id": str(event_id),
             "payload": payload,
-            "timestamp": timestamp,
+            "timestamp": timestamp.astimezone(UTC).isoformat(),
             "hash_prev": hash_prev,
         },
         sort_keys=True,
@@ -67,7 +69,7 @@ def _expected_hash(entry: AuditEntry) -> str:
         type=entry.type,
         event_id=entry.event_id,
         payload=entry.payload,
-        timestamp=entry.timestamp.isoformat(),
+        timestamp=entry.timestamp,
         hash_prev=entry.hash_prev,
     )
 

@@ -16,7 +16,7 @@ def _chain(n: int) -> list[AuditEntry]:
             "payload": {"score": i, "nested": {"b": 1, "a": [1, 2]}},
             "hash_prev": previous,
         }
-        digest = entry_hash(**fields, timestamp=FIXED_NOW.isoformat())  # type: ignore[arg-type]
+        digest = entry_hash(**fields, timestamp=FIXED_NOW)  # type: ignore[arg-type]
         entries.append(AuditEntry(**fields, timestamp=FIXED_NOW, hash=digest))
         previous = digest
     return entries
@@ -51,10 +51,25 @@ def test_hash_is_independent_of_payload_key_order() -> None:
         "audit_id": UUID(int=1),
         "type": "t",
         "event_id": EVENT_ID,
-        "timestamp": "x",
+        "timestamp": FIXED_NOW,
         "hash_prev": GENESIS_HASH,
     }
     assert entry_hash(payload={"a": 1, "b": 2}, **common) == entry_hash(  # type: ignore[arg-type]
         payload={"b": 2, "a": 1},
         **common,  # type: ignore[arg-type]
     )
+
+
+def test_hash_normalizes_timezone() -> None:
+    from datetime import timedelta, timezone
+
+    brt = FIXED_NOW.astimezone(timezone(timedelta(hours=-3)))
+    common = {
+        "sequence": 1,
+        "audit_id": UUID(int=1),
+        "type": "t",
+        "event_id": EVENT_ID,
+        "payload": {},
+        "hash_prev": GENESIS_HASH,
+    }
+    assert entry_hash(timestamp=brt, **common) == entry_hash(timestamp=FIXED_NOW, **common)  # type: ignore[arg-type]
