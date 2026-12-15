@@ -47,7 +47,7 @@ def test_clean_signals_score_zero_without_reasons() -> None:
         (None, _bureau(), "DEVICE_SIGNAL_UNAVAILABLE", 15),
         (_device(), _bureau(kyc_status=KycStatus.PENDING), "KYC_PENDING", 15),
         (_device(), _bureau(kyc_status=KycStatus.REJECTED), "KYC_REJECTED", 40),
-        (_device(), _bureau(fraud_flags=2), "FRAUD_FLAGS", 50),
+        (_device(), _bureau(fraud_flags=2), "FRAUD_FLAGS", 60),
         (_device(), _bureau(account_age_days=3), "ACCOUNT_NEW", 10),
         (_device(), None, "BUREAU_SIGNAL_UNAVAILABLE", 10),
     ],
@@ -93,3 +93,9 @@ def test_deterministic_and_reproducible_from_snapshot() -> None:
     signals = _signals(_device(is_rooted=True), None)
     first = score(event, signals)
     assert first == score(event, first.signals_snapshot)
+
+
+def test_single_fraud_flag_reaches_step_up_band() -> None:
+    # Policy bands start step-up at 30: one flag alone must never be frictionless.
+    result = score(make_event(), _signals(_device(), _bureau(fraud_flags=1)))
+    assert result.score >= 30
