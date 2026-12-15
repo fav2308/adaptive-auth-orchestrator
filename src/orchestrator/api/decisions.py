@@ -1,0 +1,90 @@
+"""POST /v1/decisions: thin HTTP layer over DecisionService (no business logic here)."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi.exceptions import RequestValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+
+from orchestrator.application.decision_service import DecisionService
+from orchestrator.domain.context import ConsumptionContext
+from orchestrator.domain.enums import Channel, UseCase
+from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.primitives import BRL, Identifier
+
+router = APIRouter(prefix="/v1", tags=["decisions"])
+
+
+class DecisionRequest(BaseModel):
+    """Money is sent as a string (e.g. ``"150.00"``): JSON numbers are floats."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: UUID
+    consumer_id: Identifier
+    cost_center: Identifier
+    business_unit: Identifier
+    use_case: UseCase
+    channel: Channel
+    subject_id: Identifier
+    device_id: Identifier
+    value_brl: BRL | None = None
+    timestamp: AwareDatetime
+
+    def to_event(self, idempotency_key: str) -> AuthEvent:
+        return AuthEvent(
+            event_id=self.event_id,
+            idempotency_key=idempotency_key,
+            context=ConsumptionContext(
+                consumer_id=self.consumer_id,
+                cost_center=self.cost_center,
+                business_unit=self.business_unit,
+                use_case=self.use_case,
+            ),
+            channel=self.channel,
+            subject_id=self.subject_id,
+            device_id=self.device_id,
+            value_brl=self.value_brl,
+            timestamp=self.timestamp,
+        )
+
+
+class DecisionResponse(BaseModel):
+    event_id: UUID
+    outcome: str
+    required_assurance: str
+    selected_factor: str | None
+    reason_codes: list[str]
+    score: int
+    confidence: float
+    degraded: bool
+    policy_version: str
+    scorer_version: str
+    enrichment_cost_brl: str
+    estimated_factor_cost_brl: str = Field(
+        description="Expected cost of the selected factor (unit cost / success rate). "
+        "Not billed here: the factor is billed when the challenge happens."
+    )
+    estimated_total_cost_brl: str
+
+
+def get_decision_service(request: Request) -> DecisionService:
+    service: DecisionService = request.app.state.decision_service
+    return service
+
+
+@router.post("/decisions", response_model=DecisionResponse)
+async def create_decision(
+    body: DecisionRequest,
+    response: Response,
+    idempotency_key: Annotated[Identifier, Header(alias="Idempotency-Key")],
+    service: Annotated[DecisionService, Depends(get_decision_service)],
+) -> DecisionResponse:
+    try:
+        event = body.to_event(idempotency_key)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False)) from exc
+    result = await service.decide(event)
+    response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
+    return DecisionResponse.model_validate(result.response)
