@@ -439,7 +439,7 @@ async def test_inactive_or_unknown_consumer_cannot_use_its_challenges() -> None:
     assert exc.value.code == "UNKNOWN_CONSUMER"
 
 
-class _SlowBiometrics:
+class _GatedBiometrics:
     """Counts provider calls; each one waits until the test lets it finish."""
 
     def __init__(self) -> None:
@@ -453,7 +453,7 @@ class _SlowBiometrics:
 
 
 async def test_concurrent_verification_calls_the_provider_once() -> None:
-    bio = _SlowBiometrics()
+    bio = _GatedBiometrics()
     h = await _harness(factor=F.FACE_BIOMETRICS, assurance=AssuranceLevel.HIGH, biometrics=bio)
     first = asyncio.create_task(h.verify(F.FACE_BIOMETRICS, "cap-a"))
     await asyncio.sleep(0)  # the first request now holds the lock, inside the provider call
