@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.domain.enums import AssuranceLevel as L
 from orchestrator.domain.enums import FactorType as F
 from orchestrator.domain.factors import (
@@ -11,10 +11,11 @@ from orchestrator.domain.factors import (
     NoEligibleFactorError,
     select_factor,
 )
+from tests.factories import FIXED_NOW
 
 CATALOG = synthetic_price_catalog()
 COSTS = {
-    spec.factor: CATALOG.price_for(spec.factor, spec.provider).unit_cost_brl
+    spec.factor: CATALOG.price_for(spec.factor, spec.provider, FIXED_NOW).unit_cost_brl
     for spec in FACTOR_CATALOG_V1
 }
 

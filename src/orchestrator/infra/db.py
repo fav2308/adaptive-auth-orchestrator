@@ -12,6 +12,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Table,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -90,7 +91,27 @@ factor_attempt = Table(
     Column("provider_reference", String(64), nullable=True),
 )
 
-APPEND_ONLY_TABLES: tuple[str, ...] = ("cost_event", "audit_event", "challenge", "factor_attempt")
+#: Versioned price catalog. A new price is a new row with a later valid_from (ADR-0003).
+price_entry = Table(
+    "price_entry",
+    metadata,
+    Column("price_version", String(32), primary_key=True),
+    Column("item", String(64), primary_key=True),
+    Column("provider", String(64), primary_key=True),
+    Column("unit_cost_brl", _MONEY, nullable=False),
+    Column("valid_from", DateTime(timezone=True), nullable=False),
+    Column("approved_by", String(64), nullable=False),
+    Column("loaded_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("item", "provider", "valid_from", name="uq_price_entry_item_start"),
+)
+
+APPEND_ONLY_TABLES: tuple[str, ...] = (
+    "cost_event",
+    "audit_event",
+    "challenge",
+    "factor_attempt",
+    "price_entry",
+)
 
 
 def async_url(url: str) -> str:

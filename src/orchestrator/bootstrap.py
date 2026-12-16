@@ -1,10 +1,12 @@
 """Composition root: wires ports to adapters from settings."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
@@ -31,7 +33,11 @@ from orchestrator.adapters.postgres_store import (
     PostgresCostLedger,
     PostgresDecisionJournal,
 )
-from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_postgres import (
+    PostgresPriceCatalog,
+    PostgresPriceRepository,
+)
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,
@@ -48,6 +54,7 @@ from orchestrator.ports.challenge_store import ChallengeStore
 from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.price_catalog import PriceCatalog
 
 
 @dataclass(frozen=True)
@@ -63,7 +70,7 @@ class Runtime:
 Stores = tuple[AuditLog, CostLedger, DecisionJournal, ChallengeStore]
 
 
-def _enricher(settings: Settings) -> Enricher:
+def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
     return Enricher(
         device=DeviceFingerprintSimulator(
             config=SimulatorConfig(
@@ -83,13 +90,17 @@ def _enricher(settings: Settings) -> Enricher:
             overrides=DEMO_SUBJECTS,
             failing_keys=DEMO_FAILING_SUBJECTS,
         ),
-        prices=synthetic_price_catalog(),
+        prices=prices,
         timeout_ms=settings.provider_timeout_ms,
     )
 
 
 def _challenge_service(
-    settings: Settings, journal: DecisionJournal, store: ChallengeStore, idem: IdempotencyStore
+    settings: Settings,
+    journal: DecisionJournal,
+    store: ChallengeStore,
+    idem: IdempotencyStore,
+    prices: PriceCatalog,
 ) -> ChallengeService:
     config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
     return ChallengeService(
@@ -97,7 +108,7 @@ def _challenge_service(
         otp=OtpSimulator(config=config),
         biometrics=BiometricsSimulator(config=config, overrides=DEMO_BIOMETRIC_CAPTURES),
         password=TransactionalPasswordSimulator(config=config),
-        prices=synthetic_price_catalog(),
+        prices=prices,
         journal=journal,
         idempotency=idem,
         timeout_ms=settings.factor_timeout_ms,
@@ -109,6 +120,7 @@ def build_runtime(
     *,
     stores: Stores | None = None,
     idempotency: IdempotencyStore | None = None,
+    prices: PriceCatalog | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services."""
     if stores is None:
@@ -120,16 +132,17 @@ def build_runtime(
         stores = (audit, costs, InMemoryDecisionJournal(audit, costs, challenges), challenges)
     audit_log, cost_ledger, journal, challenge_store = stores
     idem = idempotency or InMemoryIdempotencyStore()
+    prices = prices or synthetic_price_catalog()
     decisions = DecisionService(
         consumers=synthetic_registry(),
-        enricher=_enricher(settings),
-        prices=synthetic_price_catalog(),
+        enricher=_enricher(settings, prices),
+        prices=prices,
         journal=journal,
         idempotency=idem,
     )
     return Runtime(
         decisions=decisions,
-        challenges=_challenge_service(settings, journal, challenge_store, idem),
+        challenges=_challenge_service(settings, journal, challenge_store, idem, prices),
         inspection=InspectionService(audit=audit_log, costs=cost_ledger),
     )
 
@@ -159,6 +172,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
     async with AsyncExitStack() as stack:
         stores: Stores | None = None
         idempotency: IdempotencyStore | None = None
+        prices: PriceCatalog | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -168,8 +182,30 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
                 PostgresDecisionJournal(engine),
                 PostgresChallengeStore(engine),
             )
+            prices = await _postgres_prices(engine, settings, stack)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
             idempotency = RedisIdempotencyStore(client)
-        yield build_runtime(settings, stores=stores, idempotency=idempotency)
+        yield build_runtime(settings, stores=stores, idempotency=idempotency, prices=prices)
+
+
+async def _postgres_prices(
+    engine: AsyncEngine, settings: Settings, stack: AsyncExitStack
+) -> PostgresPriceCatalog:
+    """Load the catalog before serving (fail fast if empty) and keep it refreshed."""
+    catalog = PostgresPriceCatalog(PostgresPriceRepository(engine))
+    if await catalog.refresh() == 0:
+        msg = (
+            "price catalog is empty: run `python -m orchestrator.cli prices seed --approved-by ...`"
+        )
+        raise RuntimeError(msg)
+    task = asyncio.create_task(catalog.refresh_forever(settings.price_refresh_seconds))
+
+    async def _stop() -> None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    stack.push_async_callback(_stop)
+    return catalog

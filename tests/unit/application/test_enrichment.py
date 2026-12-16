@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from orchestrator.adapters.price_catalog_static import synthetic_price_catalog
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,

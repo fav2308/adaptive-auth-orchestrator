@@ -1,0 +1,41 @@
+# SYNTHETIC prices: placeholders, not real contracts. Reviewed like code.
+# Load into Postgres with: python -m orchestrator.cli prices load <file> --approved-by <name>
+# Money is a string (Decimal BRL), never a float.
+
+price_version = "synthetic-2026-12"
+valid_from = 2026-12-01T00:00:00Z
+
+[[prices]]
+item = "device_lookup"
+provider = "device-sim"
+unit_cost_brl = "0.0800"
+
+[[prices]]
+item = "bureau_check"
+provider = "bureau-sim"
+unit_cost_brl = "0.3500"
+
+[[prices]]
+item = "passive"
+provider = "orchestrator"
+unit_cost_brl = "0.0000"
+
+[[prices]]
+item = "transactional_password"
+provider = "orchestrator"
+unit_cost_brl = "0.0000"
+
+[[prices]]
+item = "otp_sms"
+provider = "otp-sim"
+unit_cost_brl = "0.0900"
+
+[[prices]]
+item = "otp_whatsapp"
+provider = "otp-sim"
+unit_cost_brl = "0.0500"
+
+[[prices]]
+item = "face_biometrics"
+provider = "biometrics-sim"
+unit_cost_brl = "0.6000"

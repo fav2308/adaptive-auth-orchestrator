@@ -66,7 +66,8 @@ class DecisionService:
         enrichment = await self.enricher.enrich(event)
         assessment = score(event, enrichment.signals, self.scoring_rules)
         policy_result = evaluate(event, assessment, self.policy)
-        decision, choice = self._finalize(event, assessment, policy_result)
+        now = self.clock()
+        decision, choice = self._finalize(event, assessment, policy_result, now)
         enrichment_cost = sum((c.cost_brl for c in enrichment.cost_events), Decimal(0)).quantize(
             Decimal("0.0001")
         )
@@ -75,7 +76,6 @@ class DecisionService:
         # (Phase 2), never here, so the ledger holds real charges only.
         factor_estimate = choice.expected_cost_brl if choice else Decimal("0.0000")
         total_estimate = (enrichment_cost + factor_estimate).quantize(Decimal("0.0001"))
-        now = self.clock()
         challenge = self._challenge(event, decision, now)
 
         response: dict[str, JsonValue] = {
@@ -123,7 +123,7 @@ class DecisionService:
         return response
 
     def _finalize(
-        self, event: AuthEvent, assessment: RiskAssessment, result: PolicyResult
+        self, event: AuthEvent, assessment: RiskAssessment, result: PolicyResult, now: datetime
     ) -> tuple[Decision, FactorChoice | None]:
         reasons = (*assessment.reason_codes, *result.reason_codes)
         outcome = result.outcome
@@ -133,7 +133,7 @@ class DecisionService:
 
         if outcome is Outcome.STEP_UP:
             try:
-                choice = select_factor(required, self.factor_catalog, self._unit_costs())
+                choice = select_factor(required, self.factor_catalog, self._unit_costs(now))
                 factor = choice.spec.factor
             except NoEligibleFactorError:
                 outcome = FAIL_SAFE_OUTCOME[event.context.use_case]
@@ -165,8 +165,8 @@ class DecisionService:
             expires_at=now + self.challenge_ttl,
         )
 
-    def _unit_costs(self) -> dict[FactorType, Decimal]:
+    def _unit_costs(self, at: datetime) -> dict[FactorType, Decimal]:
         return {
-            spec.factor: self.prices.price_for(spec.factor, spec.provider).unit_cost_brl
+            spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
             for spec in self.factor_catalog
         }
