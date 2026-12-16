@@ -87,3 +87,11 @@ Redis, one JSON value per key, TTL `AAO_FEATURE_TTL_HOURS` (72 h). Missing = unk
 |---|---|
 | `aao:features:features-v1:subject:<subject_id>` | `as_of`, `events_24h`, `events_7d`, `events_30d`, `distinct_devices_30d`, `new_devices_7d`, `pix_count_24h`, `pix_total_24h_brl`, `pix_count_90d`, `pix_p95_90d_brl`, `profile_changes_7d`, `credit_requests_7d`, `last_event_at` |
 | `aao:features:features-v1:device:<device_id>` | `as_of`, `events_24h`, `distinct_subjects_30d`, `credit_requests_7d`, `first_seen_at` |
+
+## LLM calls (Phase 3, ADR-0018)
+No new tables. An LLM call writes, in one journal unit:
+
+| Fact | Where |
+|---|---|
+| Cost | `cost_event` rows with `category = 'llm'`, `item` in `llm_input_mtok` / `llm_output_mtok` / `llm_cache_read_mtok` / `llm_cache_write_mtok`, `provider` = model id, one per token kind and attempt |
+| Audit | `audit_event` of type `llm_call`: purpose, models, effort, prompt SHA-256 and size, masking counts, stop reason, attempts' usage, charges, latency, error. Never the prompt or answer text |

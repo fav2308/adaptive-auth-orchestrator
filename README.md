@@ -118,6 +118,16 @@ python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate r
   --refresh-hours 1 --json /tmp/report.json
 ```
 
+### LLM calls (out of the decision path)
+Agents call models only through `LlmGateway` (ADR-0018). Text goes through `mask()`, which
+replaces CPF, CNPJ, e-mail, card, phone, CEP and long numbers. Each call is billed to the
+caller's cost center (`risk-platform`, CC-9100, for scheduled runs) and audited without the
+prompt text. Tests and CI use `FakeLlm`. Real calls run only on your machine, with credentials
+from the Anthropic CLI or an API key in your environment, never in the repository:
+```bash
+ant auth login        # or: export ANTHROPIC_API_KEY=...
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

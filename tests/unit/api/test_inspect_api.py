@@ -124,9 +124,9 @@ def test_budgets_cover_every_cost_center(client: TestClient) -> None:
 
     _run(client, SCENARIOS[0].body)  # cards-app login: enrichment costs only
     reports = client.get("/inspect/api/budgets").json()
-    assert [r["cost_center"] for r in reports] == ["CC-2210", "CC-3300", "CC-4120"]
+    assert [r["cost_center"] for r in reports] == ["CC-2210", "CC-3300", "CC-4120", "CC-9100"]
     assert {r["period"] for r in reports} == {budget_period(utc_now())}
-    cards = reports[-1]
+    cards = reports[2]
     assert cards["business_unit"] == "cards"
     assert cards["budget_brl"] == "50000.0000"
     assert float(cards["spent_brl"]) > 0

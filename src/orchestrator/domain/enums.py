@@ -48,6 +48,8 @@ class AssuranceLevel(IntEnum):
 class CostCategory(StrEnum):
     FACTOR = "factor"
     ENRICHMENT = "enrichment"
+    #: Out-of-band LLM calls (agents, explanations), ADR-0018.
+    LLM = "llm"
 
 
 class ProviderStatus(StrEnum):

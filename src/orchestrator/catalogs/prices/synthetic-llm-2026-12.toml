@@ -1,0 +1,88 @@
+# SYNTHETIC LLM prices: placeholders, not a contract. Reviewed like code.
+# BRL per million tokens = the public USD list price x 5.50 (a SYNTHETIC exchange rate).
+# Cache writes at 1.25x the input price, cache reads at 0.05x (Opus 5.5 list prices) or 0.1x.
+# claude-opus-4-8 is here because it is the refusal fallback for some categories (ADR-0018).
+# Load into Postgres with: python -m orchestrator.cli prices seed --approved-by <name>
+
+price_version = "synthetic-llm-2026-12"
+valid_from = 2026-12-01T00:00:00Z
+
+[[prices]]
+item = "llm_input_mtok"
+provider = "claude-opus-5-5"
+unit_cost_brl = "22.0000"
+
+[[prices]]
+item = "llm_output_mtok"
+provider = "claude-opus-5-5"
+unit_cost_brl = "110.0000"
+
+[[prices]]
+item = "llm_cache_read_mtok"
+provider = "claude-opus-5-5"
+unit_cost_brl = "1.1000"
+
+[[prices]]
+item = "llm_cache_write_mtok"
+provider = "claude-opus-5-5"
+unit_cost_brl = "27.5000"
+
+[[prices]]
+item = "llm_input_mtok"
+provider = "claude-sonnet-5-5"
+unit_cost_brl = "11.0000"
+
+[[prices]]
+item = "llm_output_mtok"
+provider = "claude-sonnet-5-5"
+unit_cost_brl = "55.0000"
+
+[[prices]]
+item = "llm_cache_read_mtok"
+provider = "claude-sonnet-5-5"
+unit_cost_brl = "0.5500"
+
+[[prices]]
+item = "llm_cache_write_mtok"
+provider = "claude-sonnet-5-5"
+unit_cost_brl = "13.7500"
+
+[[prices]]
+item = "llm_input_mtok"
+provider = "claude-haiku-5-5"
+unit_cost_brl = "0.5500"
+
+[[prices]]
+item = "llm_output_mtok"
+provider = "claude-haiku-5-5"
+unit_cost_brl = "2.7500"
+
+[[prices]]
+item = "llm_cache_read_mtok"
+provider = "claude-haiku-5-5"
+unit_cost_brl = "0.0550"
+
+[[prices]]
+item = "llm_cache_write_mtok"
+provider = "claude-haiku-5-5"
+unit_cost_brl = "0.6875"
+
+[[prices]]
+item = "llm_input_mtok"
+provider = "claude-opus-4-8"
+unit_cost_brl = "27.5000"
+
+[[prices]]
+item = "llm_output_mtok"
+provider = "claude-opus-4-8"
+unit_cost_brl = "137.5000"
+
+[[prices]]
+item = "llm_cache_read_mtok"
+provider = "claude-opus-4-8"
+unit_cost_brl = "2.7500"
+
+[[prices]]
+item = "llm_cache_write_mtok"
+provider = "claude-opus-4-8"
+unit_cost_brl = "34.3750"

@@ -43,7 +43,7 @@ async def test_versions_round_trip_with_overrides(engine: AsyncEngine) -> None:
     assert v2.version == 2
 
     registry = PostgresConsumerRegistry(repo)
-    assert await registry.refresh() == 3
+    assert await registry.refresh() == 4
     current = await registry.get("cards-app")
     assert current == v2
     assert current.override_for(UseCase.CREDIT_REQUEST) == ConsumerPolicyOverride(

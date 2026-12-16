@@ -20,6 +20,11 @@ from orchestrator.domain.pricing import (
 CATALOGS_DIR = Path(__file__).resolve().parent.parent / "catalogs"
 SYNTHETIC_PRICE_FILE = CATALOGS_DIR / "prices/synthetic-2026-12.toml"
 SYNTHETIC_PRICE_VERSION = "synthetic-2026-12"
+#: Every SYNTHETIC price version, loaded in this order (LLM prices are their own version).
+SYNTHETIC_PRICE_FILES: tuple[Path, ...] = (
+    SYNTHETIC_PRICE_FILE,
+    CATALOGS_DIR / "prices/synthetic-llm-2026-12.toml",
+)
 
 
 class InMemoryPriceCatalog:
@@ -54,4 +59,6 @@ def load_price_file(path: Path, approved_by: str) -> PriceVersion:
 
 
 def synthetic_price_catalog() -> InMemoryPriceCatalog:
-    return InMemoryPriceCatalog([load_price_file(SYNTHETIC_PRICE_FILE, "repository")])
+    return InMemoryPriceCatalog(
+        [load_price_file(path, "repository") for path in SYNTHETIC_PRICE_FILES]
+    )

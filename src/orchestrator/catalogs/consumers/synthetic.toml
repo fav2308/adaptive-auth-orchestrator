@@ -28,3 +28,12 @@ cost_center = "CC-2210"
 business_unit = "registry"
 allowed_use_cases = ["profile_change"]
 monthly_budget_brl = "20000.00"
+
+# Internal consumer for scheduled agent runs (policy optimizer, pattern investigator): their
+# LLM cost lands on the risk platform's own cost center (ADR-0018). Never calls /v1/decisions.
+[[consumers]]
+consumer_id = "risk-platform"
+cost_center = "CC-9100"
+business_unit = "risk"
+allowed_use_cases = ["login", "pix", "credit_request", "profile_change"]
+monthly_budget_brl = "5000.00"

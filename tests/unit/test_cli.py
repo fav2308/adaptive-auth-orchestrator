@@ -130,9 +130,9 @@ def test_consumers_seed_list_and_new_version(
     assert cli.main(["consumers", "list"]) == 0
     assert "no consumers loaded" in capsys.readouterr().out
     assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("version 1 loaded") == 3
+    assert capsys.readouterr().out.count("version 1 loaded") == 4
     assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("unchanged") == 3
+    assert capsys.readouterr().out.count("unchanged") == 4
 
     changed = tmp_path / "c.toml"
     changed.write_text(

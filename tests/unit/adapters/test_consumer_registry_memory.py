@@ -32,7 +32,7 @@ def test_rejects_duplicate_ids() -> None:
 
 def test_synthetic_registry_comes_from_the_packaged_file() -> None:
     ids = {c.consumer_id for c in SYNTHETIC_CONSUMERS}
-    assert ids == {"cards-app", "pix-app", "registry-app"}
+    assert ids == {"cards-app", "pix-app", "registry-app", "risk-platform"}
     assert all(c.approved_by == "repository" and c.version == 1 for c in SYNTHETIC_CONSUMERS)
 
 
