@@ -8,6 +8,10 @@ changes it. Rules (append-only, like every fact in this system):
   error if anything differs.
 * Prices only move forward: a new price for an item/provider must start after the latest one
   already registered, so the price that applied to a past instant never changes.
+* No backdating: a new price for an item/provider that already has one cannot start before
+  the moment it is loaded (:func:`check_not_backdated`). Otherwise instants already billed at
+  the old price would afterwards resolve to the new one. An item priced for the first time may
+  start in the past: nothing could have been billed for it before (no price, no charge).
 * Cost events copy the unit cost and the version, so later versions never rewrite history.
 """
 
@@ -125,3 +129,25 @@ def check_new_version(existing: Sequence[PriceVersion], new: PriceVersion) -> bo
             )
             raise PriceCatalogError(msg)
     return True
+
+
+def check_not_backdated(
+    existing: Sequence[PriceVersion], new: PriceVersion, loaded_at: datetime
+) -> None:
+    """Refuse a new version that would change the price of an instant already in the past.
+
+    Applies to items that already have a price; raises :class:`PriceCatalogError`.
+    """
+    if new.valid_from >= loaded_at:
+        return
+    priced = {(e.item, e.provider) for e in entries_of(existing) if e.valid_from <= loaded_at}
+    repriced = sorted(
+        f"{p.item}@{p.provider}" for p in new.prices if (p.item, p.provider) in priced
+    )
+    if repriced:
+        msg = (
+            f"price version {new.price_version} starts at {new.valid_from.isoformat()}, before it "
+            f"is loaded ({loaded_at.isoformat()}), and would reprice instants already billed: "
+            f"{', '.join(repriced)}. Use a valid_from in the future."
+        )
+        raise PriceCatalogError(msg)

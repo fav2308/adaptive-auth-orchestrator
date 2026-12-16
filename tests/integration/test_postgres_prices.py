@@ -69,8 +69,8 @@ async def test_concurrent_loaders_cannot_both_pass(engine: AsyncEngine) -> None:
     repo = PostgresPriceRepository(engine)
     await repo.add(SYNTHETIC, FIXED_NOW)
     results = await asyncio.gather(
-        repo.add(_bureau("a", 10, "0.4"), FIXED_NOW),
-        repo.add(_bureau("b", 10, "0.5"), FIXED_NOW),
+        repo.add(_bureau("a", 20, "0.4"), FIXED_NOW),
+        repo.add(_bureau("b", 20, "0.5"), FIXED_NOW),
         return_exceptions=True,
     )
     assert sorted(type(r).__name__ for r in results) == ["PriceCatalogError", "bool"]
@@ -85,3 +85,16 @@ async def test_database_enforces_append_only(engine: AsyncEngine, statement: str
     with pytest.raises(DBAPIError, match="append-only"):
         async with engine.begin() as conn:
             await conn.execute(text(statement))
+
+
+async def test_backdated_reprice_is_refused(engine: AsyncEngine) -> None:
+    repo = PostgresPriceRepository(engine)
+    await repo.add(SYNTHETIC, SYNTHETIC.valid_from)
+    loaded_at = SYNTHETIC.valid_from + timedelta(days=10)
+    with pytest.raises(PriceCatalogError, match="already billed"):
+        await repo.add(_bureau("back", 5, "0.4000"), loaded_at)
+    assert await repo.add(_bureau("ahead", 11, "0.4000"), loaded_at)
+    assert [v.price_version for v in await repo.versions()] == [
+        SYNTHETIC.price_version,
+        "ahead",
+    ]

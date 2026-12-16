@@ -22,6 +22,7 @@ from orchestrator.domain.pricing import (
     PriceEntry,
     PriceVersion,
     check_new_version,
+    check_not_backdated,
 )
 from orchestrator.infra.db import price_entry
 
@@ -68,6 +69,7 @@ class PostgresPriceRepository:
             existing = _versions_from_rows(await conn.execute(select(price_entry)))
             if not check_new_version(existing, version):
                 return False
+            check_not_backdated(existing, version, loaded_at)
             try:
                 await conn.execute(
                     insert(price_entry),

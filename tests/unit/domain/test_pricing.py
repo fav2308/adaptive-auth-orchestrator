@@ -11,6 +11,7 @@ from orchestrator.domain.pricing import (
     PriceVersion,
     UnknownPriceError,
     check_new_version,
+    check_not_backdated,
     entries_of,
     price_at,
 )
@@ -93,3 +94,15 @@ def test_invalid_versions(prices: tuple[ItemPrice, ...]) -> None:
 def test_float_price_is_rejected() -> None:
     with pytest.raises(ValidationError):
         ItemPrice(item="a", provider="s", unit_cost_brl=0.1)
+
+
+def test_future_version_and_first_price_of_an_item_may_be_loaded() -> None:
+    check_not_backdated([V1], V2, FIXED_NOW)  # starts tomorrow
+    check_not_backdated([V1], _version("v3", FIXED_NOW - 30 * DAY, otp="0.05"), FIXED_NOW)
+    check_not_backdated([], V1, FIXED_NOW)  # a fresh catalog may start in the past
+
+
+def test_backdated_reprice_of_a_billed_item_is_refused() -> None:
+    backdated = _version("v2", FIXED_NOW - DAY, bureau="0.4000", otp="0.0500")
+    with pytest.raises(PriceCatalogError, match="reprice instants already billed: bureau@sim"):
+        check_not_backdated([V1], backdated, FIXED_NOW)
