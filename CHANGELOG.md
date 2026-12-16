@@ -14,6 +14,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     point-in-time windows, computed with DuckDB from the lake and loaded into Redis with a TTL;
     `features materialize`, `features get`, `make features`; `AAO_FEATURE_TTL_HOURS`
   - Synthetic generator `synthetic-lake-v2`: capped activity, rarer legitimate phone changes
+  - Scorer v2 in shadow (ADR-0016): v1 rules plus behavioral rules over `features-v1`, read
+    concurrently with enrichment under a timeout; audit (`shadow_score`), lake and `/inspect`
+    only, never the decision; `AAO_SHADOW_SCORING`, `AAO_FEATURE_TIMEOUT_MS`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

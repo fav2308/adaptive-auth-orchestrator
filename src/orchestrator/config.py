@@ -33,6 +33,10 @@ class Settings(BaseSettings):
 
     # Online feature store (ADR-0015): values older than this expire and become "unknown".
     feature_ttl_hours: int = 72
+    # Scorer v2 in shadow (ADR-0016): reads features from Redis (redis_url) and writes its
+    # result to the audit trail only. The read runs alongside enrichment, under this timeout.
+    shadow_scoring: bool = False
+    feature_timeout_ms: int = 20
 
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20

@@ -96,6 +96,16 @@ python -m orchestrator.cli policies activate policy-v1 --approved-by po   # roll
 python -m orchestrator.cli policies list      # or: policies history
 ```
 
+### Scorer v2 in shadow
+`rules-v2` adds behavioral features (velocity, devices per subject, Pix bursts, device farms) to
+the v1 rules. It never decides: its score and the outcome it would lead to go to the audit trail,
+the lake and `/inspect` only (ADR-0016). Turn it on with features in Redis:
+```bash
+make features                                    # load features-v1 into Redis
+AAO_SHADOW_SCORING=true make run                 # or set it in .env
+python -m orchestrator.cli lake query "SELECT shadow_score_diverges, count(*) FROM decisions GROUP BY 1"
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

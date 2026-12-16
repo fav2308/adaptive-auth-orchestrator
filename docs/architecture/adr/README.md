@@ -19,3 +19,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0013 | Synthetic lake (Parquet + DuckDB) with ground-truth labels | Accepted |
 | 0014 | Incremental lake export driven by the audit chain | Accepted |
 | 0015 | Behavioral feature store (lake → Redis), versioned and point-in-time | Accepted |
+| 0016 | Scorer v2 (rules + behavioral features) in shadow | Accepted |
