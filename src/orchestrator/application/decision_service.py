@@ -6,8 +6,13 @@ validate consumer -> idempotency -> enrich -> score -> policy -> factor selectio
 The active policy decides. A shadow policy, if one is set, is evaluated on the same inputs and
 its result is written to the audit entry only: it never changes the response, the cost
 ledger or the challenge, and an error in it never fails the decision.
+
+Scorer v2 (ADR-0016) runs the same way when a feature store is configured: features are read
+concurrently with enrichment under a short timeout, v2 is scored and evaluated against the
+active policy, and the result goes to the audit entry only (``shadow_score``).
 """
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -36,8 +41,11 @@ from orchestrator.domain.policy import PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
+from orchestrator.domain.scoring_v2 import RULES_V2, FeatureView, ScoringRulesV2, score_v2
+from orchestrator.domain.signals import Signals
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
+from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
@@ -58,6 +66,10 @@ class DecisionService:
     challenge_ttl: timedelta = DEFAULT_TTL
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
+    #: Scorer v2 in shadow (ADR-0016): off when no feature store is configured.
+    feature_store: FeatureStore | None = None
+    shadow_scoring_rules: ScoringRulesV2 = RULES_V2
+    feature_timeout_ms: int = 20
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -74,12 +86,32 @@ class DecisionService:
 
     async def _decide(self, event: AuthEvent, consumer: Consumer) -> dict[str, JsonValue]:
         started = time.perf_counter()
-        enrichment = await self.enricher.enrich(event)
+        store = self.feature_store
+        features = asyncio.create_task(self._features(store, event)) if store is not None else None
+        try:
+            enrichment = await self.enricher.enrich(event)
+        except BaseException:
+            if features is not None:
+                features.cancel()
+            raise
         assessment = score(event, enrichment.signals, self.scoring_rules)
         policies = self.policies.current()
         override = consumer.override_for(event.context.use_case)
         policy_result = evaluate(event, assessment, policies.active, override=override)
         shadow = _shadow(event, assessment, policies, override, policy_result)
+        shadow_score = (
+            _shadow_score(
+                event,
+                enrichment.signals,
+                await features,
+                self.shadow_scoring_rules,
+                policies,
+                override,
+                policy_result,
+            )
+            if features is not None
+            else None
+        )
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
         enrichment_cost = sum((c.cost_brl for c in enrichment.cost_events), Decimal(0)).quantize(
@@ -120,6 +152,7 @@ class DecisionService:
                 "assessment": assessment.model_dump(mode="json"),
                 "policy_result": policy_result.model_dump(mode="json"),
                 "shadow": shadow,
+                "shadow_score": shadow_score,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {
@@ -182,6 +215,18 @@ class DecisionService:
             expires_at=now + self.challenge_ttl,
         )
 
+    async def _features(self, store: FeatureStore, event: AuthEvent) -> FeatureView:
+        """Features of the event's subject and device; never raises (unknown on failure)."""
+        try:
+            async with asyncio.timeout(self.feature_timeout_ms / 1000):
+                subject, device = await asyncio.gather(
+                    store.subject(event.subject_id), store.device(event.device_id)
+                )
+        except Exception:
+            logger.warning("feature store unavailable; scorer v2 sees unknown features")
+            return FeatureView.unavailable()
+        return FeatureView(available=True, subject=subject, device=device)
+
     def _unit_costs(self, at: datetime) -> dict[FactorType, Decimal]:
         return {
             spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
@@ -210,6 +255,40 @@ def _shadow(
         "outcome": result.outcome.value,
         "required_assurance": result.required_assurance.name.lower(),
         "reason_codes": list(result.reason_codes),
+        "diverges": (result.outcome, result.required_assurance)
+        != (active.outcome, active.required_assurance),
+    }
+
+
+def _shadow_score(
+    event: AuthEvent,
+    signals: Signals,
+    features: FeatureView,
+    rules: ScoringRulesV2,
+    policies: PolicySet,
+    override: ConsumerPolicyOverride | None,
+    active: PolicyResult,
+) -> dict[str, JsonValue]:
+    """Score v2 and evaluate the active policy with it, for the audit trail; never raises."""
+    try:
+        assessment = score_v2(event, signals, features, rules)
+        result = evaluate(event, assessment, policies.active, override=override)
+    except Exception as exc:
+        logger.exception("scorer %s failed; the decision is unaffected", rules.version)
+        return {"scorer_version": rules.version, "error": type(exc).__name__}
+    return {
+        "scorer_version": rules.version,
+        "feature_set_version": rules.behavior.feature_set_version,
+        "features_available": features.available,
+        "subject_features": (
+            features.subject.model_dump(mode="json") if features.subject else None
+        ),
+        "device_features": features.device.model_dump(mode="json") if features.device else None,
+        "score": assessment.score,
+        "reason_codes": list(assessment.reason_codes),
+        "policy_version": result.policy_version,
+        "outcome": result.outcome.value,
+        "required_assurance": result.required_assurance.name.lower(),
         "diverges": (result.outcome, result.required_assurance)
         != (active.outcome, active.required_assurance),
     }

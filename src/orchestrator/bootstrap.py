@@ -32,6 +32,8 @@ from orchestrator.adapters.factor_simulators import (
     OtpSimulator,
     TransactionalPasswordSimulator,
 )
+from orchestrator.adapters.feature_store_memory import InMemoryFeatureStore
+from orchestrator.adapters.feature_store_redis import RedisFeatureStore
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
@@ -69,6 +71,7 @@ from orchestrator.ports.challenge_store import ChallengeStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
+from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
@@ -153,8 +156,13 @@ def build_runtime(
     consumers: ConsumerRegistry | None = None,
     api_keys: ApiKeyStore | None = None,
     policies: PolicyRegistry | None = None,
+    features: FeatureStore | None = None,
 ) -> Runtime:
-    """Build the runtime; storage defaults to in-memory adapters shared by all services."""
+    """Build the runtime; storage defaults to in-memory adapters shared by all services.
+
+    With ``shadow_scoring`` on and no feature store given, an empty in-memory store is used:
+    scorer v2 then sees every subject and device as having no history.
+    """
     if stores is None:
         audit, costs, challenges = (
             InMemoryAuditLog(),
@@ -173,6 +181,8 @@ def build_runtime(
         journal=journal,
         idempotency=idem,
         policies=policies or InMemoryPolicyRegistry(),
+        feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
+        feature_timeout_ms=settings.feature_timeout_ms,
     )
     return Runtime(
         decisions=decisions,
@@ -211,6 +221,8 @@ def build_decision_service(
         journal=journal,
         idempotency=runtime.decisions.idempotency,
         policies=runtime.decisions.policies,
+        feature_store=runtime.decisions.feature_store,
+        feature_timeout_ms=runtime.decisions.feature_timeout_ms,
     )
 
 
@@ -225,6 +237,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         consumers: ConsumerRegistry | None = None
         api_keys: ApiKeyStore | None = None
         policies: PolicyRegistry | None = None
+        features: FeatureStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -250,6 +263,12 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             challenge_locks = RedisIdempotencyStore(
                 client, ttl=challenge_lock_ttl(settings), prefix="aao:challenge-lock"
             )
+        if settings.shadow_scoring:
+            feature_client = Redis.from_url(settings.redis_url)
+            stack.push_async_callback(feature_client.aclose)
+            features = RedisFeatureStore(
+                feature_client, ttl=timedelta(hours=settings.feature_ttl_hours)
+            )
         yield build_runtime(
             settings,
             stores=stores,
@@ -259,6 +278,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             consumers=consumers,
             api_keys=api_keys,
             policies=policies,
+            features=features,
         )
 
 

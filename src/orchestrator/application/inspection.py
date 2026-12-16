@@ -45,6 +45,13 @@ class DecisionView(BaseModel):
     shadow_outcome: str | None = None
     shadow_required_assurance: str | None = None
     shadow_diverges: bool | None = None
+    #: Scorer v2 in shadow (audit only, ADR-0016).
+    shadow_scorer_version: str | None = None
+    shadow_score: int | None = None
+    shadow_score_outcome: str | None = None
+    shadow_score_required_assurance: str | None = None
+    shadow_score_diverges: bool | None = None
+    shadow_score_reason_codes: list[str] = []
 
 
 class CostReport(BaseModel):
@@ -90,6 +97,12 @@ def _view(entry: AuditEntry) -> DecisionView:
         shadow_outcome=_get(p, "shadow", "outcome"),
         shadow_required_assurance=_get(p, "shadow", "required_assurance"),
         shadow_diverges=_get(p, "shadow", "diverges"),
+        shadow_scorer_version=_get(p, "shadow_score", "scorer_version"),
+        shadow_score=_get(p, "shadow_score", "score"),
+        shadow_score_outcome=_get(p, "shadow_score", "outcome"),
+        shadow_score_required_assurance=_get(p, "shadow_score", "required_assurance"),
+        shadow_score_diverges=_get(p, "shadow_score", "diverges"),
+        shadow_score_reason_codes=list(_get(p, "shadow_score", "reason_codes") or []),
     )
 
 

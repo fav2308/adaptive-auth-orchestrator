@@ -84,6 +84,9 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
     device, bureau = signals.device, signals.bureau
     shadow = payload.get("shadow")
     shadow = shadow if isinstance(shadow, dict) else {}
+    v2 = payload.get("shadow_score")
+    v2 = v2 if isinstance(v2, dict) else {}
+    v2_codes = v2.get("reason_codes")
     estimate = payload.get("cost_estimate")
     estimate = estimate if isinstance(estimate, dict) else {}
     challenge_id = payload.get("challenge_id")
@@ -121,6 +124,13 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
         "shadow_policy_version": shadow.get("policy_version"),
         "shadow_outcome": shadow.get("outcome"),
         "shadow_diverges": shadow.get("diverges"),
+        "shadow_scorer_version": v2.get("scorer_version"),
+        "shadow_features_available": v2.get("features_available"),
+        "shadow_score": v2.get("score"),
+        "shadow_score_reason_codes": v2_codes if isinstance(v2_codes, list) else None,
+        "shadow_score_outcome": v2.get("outcome"),
+        "shadow_score_required_assurance": v2.get("required_assurance"),
+        "shadow_score_diverges": v2.get("diverges"),
         "challenge_id": challenge_id if isinstance(challenge_id, str) else None,
         "consumer_version": payload.get("consumer_version"),
         "latency_ms": payload.get("latency_ms"),

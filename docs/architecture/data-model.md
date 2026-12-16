@@ -55,7 +55,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow` and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 
@@ -73,7 +73,7 @@ Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `d
 | `auth_events` | `event_id`, `occurred_at`, `subject_id`, `device_id`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `channel`, `value_brl` (`DECIMAL(12,4)`), device signals (`device_trust_score`, `device_is_emulator`, `device_is_rooted`, `device_age_days`, `device_location_mismatch`), bureau signals (`bureau_kyc_status`, `bureau_fraud_flags`, `bureau_account_age_days`), ground truth (`label_is_fraud`, `label_scenario`, `label_attack_id`) |
 
 | `audit_events` | `sequence`, `audit_id`, `type`, `event_id`, `recorded_at`, `hash_prev`, `hash`, `payload` (JSON) — exported, verified (ADR-0014) |
-| `decisions` | `audit_sequence`, event and context, same signal columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow columns, `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl` |
+| `decisions` | `audit_sequence`, event and context, same signal columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow policy columns, scorer v2 columns (`shadow_scorer_version`, `shadow_features_available`, `shadow_score`, `shadow_score_reason_codes[]`, `shadow_score_outcome`, `shadow_score_required_assurance`, `shadow_score_diverges`), `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl` |
 | `cost_events` | every `cost_event` column plus the `audit_sequence` that recorded it |
 | `factor_attempts` | `audit_sequence`, `event_id`, `challenge_id`, `seq`, `kind`, `factor`, `result`, `occurred_at`, `provider_reference` |
 

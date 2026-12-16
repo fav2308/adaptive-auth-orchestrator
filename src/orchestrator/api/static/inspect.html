@@ -365,6 +365,15 @@ async function loadDecisions() {
       cells[12].append(el("br"), el("span", `${d.shadow_policy_version}: ${shadow} (${d.shadow_diverges ? "DIVERGE" : "igual"})`,
                                      d.shadow_diverges ? "diverge" : "codes"));
     }
+    if (d.shadow_scorer_version) {
+      // Scorer v2 in shadow (ADR-0016): audit only, never decides.
+      const v2 = d.shadow_score == null ? "erro"
+        : `${d.shadow_score} → ${d.shadow_score_outcome}${d.shadow_score_outcome === "step_up" ? " · " + d.shadow_score_required_assurance : ""}`;
+      const span = el("span", `v2: ${v2}${d.shadow_score_diverges ? " DIVERGE" : ""}`,
+                      d.shadow_score_diverges ? "diverge" : "codes");
+      span.title = d.shadow_score_reason_codes.join(", ");
+      cells[5].append(el("br"), span);
+    }
     tr.append(...cells);
     tr.addEventListener("click", () => showDetail(d.event_id, tr));
     body.append(tr);
