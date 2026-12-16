@@ -13,9 +13,10 @@ from pydantic import JsonValue
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
+from orchestrator.domain.challenge import FAIL_SAFE_OUTCOME
 from orchestrator.domain.consumer import validate_context
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome, UseCase
+from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
@@ -31,14 +32,6 @@ from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.price_catalog import PriceCatalog
-
-#: Fail-safe when no factor can satisfy a step-up: never allow (CLAUDE.md rule 7).
-NO_FACTOR_FALLBACK: dict[UseCase, Outcome] = {
-    UseCase.LOGIN: Outcome.DENY,
-    UseCase.PIX: Outcome.DENY,
-    UseCase.CREDIT_REQUEST: Outcome.MANUAL_REVIEW,
-    UseCase.PROFILE_CHANGE: Outcome.DENY,
-}
 
 
 @dataclass
@@ -135,7 +128,7 @@ class DecisionService:
                 choice = select_factor(required, self.factor_catalog, self._unit_costs())
                 factor = choice.spec.factor
             except NoEligibleFactorError:
-                outcome = NO_FACTOR_FALLBACK[event.context.use_case]
+                outcome = FAIL_SAFE_OUTCOME[event.context.use_case]
                 required = AssuranceLevel.NONE
                 reasons = (*reasons, "NO_ELIGIBLE_FACTOR")
 
