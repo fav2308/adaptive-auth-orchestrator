@@ -81,6 +81,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     decisions by outcome, shadow column
   - Migrations 0002–0009; CLI groups `prices`, `consumers`, `apikeys`, `policies`
 ### Changed
+- CI, `Dockerfile` and `docker-compose.yml` pull the official Python, Postgres and Redis
+  images from the AWS public mirror (`public.ecr.aws/docker/library/...`): Docker Hub was
+  rejecting GitHub's shared runner IPs (429, failed sign-ins by others)
 - `consumer_id` in request bodies is optional; when sent it must match the API key (403
   `CONSUMER_MISMATCH`). Requests without a valid key get 401.
 - FR-10 no longer degrades the factor at 100% of the budget (product decision C).
