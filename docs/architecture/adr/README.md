@@ -24,3 +24,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0018 | LLM port, personal-data masking and LLM cost metering | Accepted |
 | 0019 | Agent runtime (LangGraph), per-run limits, append-only runs and proposals | Accepted |
 | 0020 | Decision explainer: faithful, cached, internal only | Accepted |
+| 0021 | Case review with a human in the loop; verdicts as labels | Accepted |

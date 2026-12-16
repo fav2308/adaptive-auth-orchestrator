@@ -11,8 +11,7 @@ from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.llm_anthropic import AnthropicLlm
 from orchestrator.adapters.llm_fake import FakeLlm
-from orchestrator.agents.explainer import template_answer
-from orchestrator.bootstrap import build_runtime, llm_client
+from orchestrator.bootstrap import build_runtime, fake_answer, llm_client
 from orchestrator.config import Settings
 from orchestrator.main import create_app
 from tests.unit.api.test_decisions_api import _auth, _body, _post
@@ -77,7 +76,7 @@ def test_llm_backends() -> None:
     assert llm_client(SETTINGS) is None
     fake = llm_client(SETTINGS.model_copy(update={"llm_backend": "fake"}))
     assert isinstance(fake, FakeLlm)
-    assert fake.script is template_answer
+    assert fake.script is fake_answer
 
 
 def test_anthropic_backend_and_persistent_storage_need_their_parts(

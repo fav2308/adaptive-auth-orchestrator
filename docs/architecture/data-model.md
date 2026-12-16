@@ -113,3 +113,21 @@ Explanations (ADR-0020) are `agent_proposal` rows of kind `explanation` with
 `subject_ref = 'decision:<audit_id>'`. Migration 0011 indexes `(subject_ref, kind, created_at)`
 for the cache lookup.
 
+## Manual review (Phase 3, ADR-0021)
+`review_verdict` is append-only (migration 0012). It holds one row per decision
+(`decision_audit_id` UNIQUE), written with a `review_verdict` audit entry in one transaction.
+
+| Column | Meaning |
+|---|---|
+| `verdict_id` | PK |
+| `event_id`, `decision_audit_id`, `consumer_id` | The decision reviewed (its `manual_review` audit entry) |
+| `verdict` | `fraud` / `legitimate` / `inconclusive` |
+| `reviewer` | Username of the person (no e-mail) |
+| `notes` | Free text, masked |
+| `opinion_proposal_id`, `agent_recommendation` | The case-review opinion the reviewer saw, if any |
+| `decided_at` | When |
+
+The queue is read from `audit_event`, using the partial index `ix_audit_event_manual_review`.
+The lake export writes `review_verdicts`, with the verdict in `label_verdict` (ground truth,
+hidden from agents).
+

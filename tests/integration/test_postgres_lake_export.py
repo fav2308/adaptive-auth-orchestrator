@@ -14,7 +14,13 @@ from orchestrator.adapters.postgres_store import (
 )
 from orchestrator.application.lake_export import LakeExporter
 from orchestrator.infra.lake import ParquetLakeSink, open_lake
-from orchestrator.ports.lake import AUDIT_EVENTS, COST_EVENTS, DECISIONS, FACTOR_ATTEMPTS
+from orchestrator.ports.lake import (
+    AUDIT_EVENTS,
+    COST_EVENTS,
+    DECISIONS,
+    FACTOR_ATTEMPTS,
+    REVIEW_VERDICTS,
+)
 from tests.lake_helpers import history, runtime_with
 
 pytestmark = pytest.mark.integration
@@ -39,7 +45,13 @@ async def test_export_from_postgres(engine: AsyncEngine, tmp_path: Path) -> None
         )
 
     result = await exporter(2).export()
-    assert result.rows == {DECISIONS: 3, COST_EVENTS: 7, FACTOR_ATTEMPTS: 2, AUDIT_EVENTS: 5}
+    assert result.rows == {
+        DECISIONS: 3,
+        COST_EVENTS: 7,
+        FACTOR_ATTEMPTS: 2,
+        REVIEW_VERDICTS: 0,
+        AUDIT_EVENTS: 5,
+    }
 
     await history(runtime, decisions=0)
     second = await exporter(100).export()
