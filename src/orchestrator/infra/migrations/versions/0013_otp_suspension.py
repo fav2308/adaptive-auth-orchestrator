@@ -1,7 +1,8 @@
 """Append-only OTP suspension log (rule fine-tuning block 2, step 3; ADR-0027).
 
-A definitive face failure on a profile change suspends OTP for the subject; a passed face
-restores it. Each change is one row; the latest row per subject is its state.
+A definitive face failure on a profile change suspends OTP for the subject; a passed face, or an
+analyst after a manual analysis, restores it. Each change is one row; the latest row per subject
+is its state.
 
 Revision ID: 0013
 Revises: 0012
@@ -27,11 +28,18 @@ def upgrade() -> None:
             "challenge_id",
             sa.Uuid,
             sa.ForeignKey("challenge.challenge_id"),
-            nullable=False,
+            nullable=True,
         ),
+        sa.Column("reviewer", sa.String(64), nullable=True),
         sa.Column("event_id", sa.Uuid, nullable=False),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("kind IN ('suspended', 'restored')", name="ck_otp_suspension_kind"),
+        # A face challenge or an analyst, never both; an analyst only restores.
+        sa.CheckConstraint(
+            "(challenge_id IS NULL) <> (reviewer IS NULL) "
+            "AND (reviewer IS NULL OR kind = 'restored')",
+            name="ck_otp_suspension_cause",
+        ),
     )
     op.create_index(
         "ix_otp_suspension_subject", "otp_suspension_event", ["subject_id", "occurred_at"]

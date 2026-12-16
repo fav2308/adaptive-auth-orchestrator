@@ -79,6 +79,7 @@ REASON_GLOSSARY: dict[str, str] = {
         "a alteração foi negada e o envio de códigos ficou suspenso."
     ),
     "OTP_RESTORED_BY_FACE": "A validação facial passou: o envio de códigos voltou a valer.",
+    "OTP_RESTORED_BY_ANALYST": ("Um analista liberou o envio de códigos após análise manual."),
 }
 
 _MAX_FACTORS = 32

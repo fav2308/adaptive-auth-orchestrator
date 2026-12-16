@@ -74,7 +74,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Face on profile change and OTP suspension (ADR-0027): in `policy-v4` every profile change
     asks for face 1:1; without an enrolled face it goes to manual review (`FACE_NOT_ENROLLED`,
     port `FaceEnrollmentProvider`); a definitive face failure suspends OTP for the subject in
-    every use case (`OTP_SUSPENDED_FACE_REQUIRED`) until a face passes; append-only
+    every use case (`OTP_SUSPENDED_FACE_REQUIRED`) until a face passes or an analyst lifts it
+    after manual analysis (`otp status`, `otp restore --by`); it never expires; append-only
     `otp_suspension_event` (migration 0013) written by the journal; challenge dispatch never
     sends an OTP to a suspended subject; backtest simulates suspensions (`otp_suspensions`,
     `legit_otp_suspended_events`). Report `docs/backtests/2026-12-16-profile-change-face.md`

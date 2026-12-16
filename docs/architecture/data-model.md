@@ -36,7 +36,7 @@ erDiagram
 | `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
 | `challenge` | `challenge_id`, `event_id` (indexed, not unique: one challenge per decision), consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
 | `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer) |
-| `otp_suspension_event` | `suspension_event_id`, `subject_id`, `kind` (suspended/restored), `challenge_id`, `event_id`, `occurred_at`; the latest row per subject is its OTP state (ADR-0027) |
+| `otp_suspension_event` | `suspension_event_id`, `subject_id`, `kind` (suspended/restored), `challenge_id` (face challenge) or `reviewer` (manual restore, never a suspension), `event_id`, `occurred_at`; the latest row per subject is its OTP state, it never expires (ADR-0027) |
 | `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
 | `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
 | `budget_alert` | `alert_id`, `cost_center`, `period` (YYYY-MM, Brasília), `threshold_pct` (80/100), `budget_brl`, `spent_brl`, `triggered_by_event_id`, `raised_at`; unique per cost center, period and threshold |

@@ -33,9 +33,16 @@ Product-owner strategy (rule fine-tuning, block 2, step 3):
   The SIM check is then not called (no OTP left), so it is not billed. A challenge opened
   before the suspension falls back from OTP to the next factor instead of sending a code.
 - **A passed face restores OTP**, in any use case (`OTP_RESTORED_BY_FACE`).
+- **Or a manual analysis.** A suspension never expires. Besides a passed face, only an analyst
+  can lift it, after a manual analysis: `python -m orchestrator.cli otp restore <subject_id>
+  --by <analyst>` writes a `restored` event naming the analyst and an `otp_restore` audit entry
+  (`OTP_RESTORED_BY_ANALYST`) in one transaction; `otp status <subject_id>` shows the history.
+  An analyst can only restore, never suspend (also a database check).
+- **Only profile change suspends.** No other use case (not even a high-value Pix) suspends OTP
+  on a face failure (product-owner decision).
 - **Append-only state.** Each change is a row of `otp_suspension_event` (migration 0013:
-  subject, `suspended`/`restored`, the challenge and event that caused it, time; triggers
-  forbid update, delete and truncate). The latest row is the subject's state. It is written by
+  subject, `suspended`/`restored`, the challenge that caused it or the analyst who restored it,
+  the event, time; triggers forbid update, delete and truncate). The latest row is the subject's state. It is written by
   the decision journal in the same transaction as the attempt and its audit entry. The
   suspension outlives the policy: rolling back to `policy-v3` stops new suspensions, but
   existing ones are still honored until a face passes.
@@ -66,5 +73,5 @@ Product-owner strategy (rule fine-tuning, block 2, step 3):
   logins and Pix that would use OTP ask for face (friction 3 instead of 2).
 - Customers without an enrolled face cannot change their profile in the app: every change is a
   manual review. Onboarding with a face bureau (ADR-0025, matrix v2) is the long-term fix.
-- Open with the product owner: whether a suspension should expire, and whether other use cases
-  (e.g. a high-value Pix) should also suspend on a face failure.
+- A suspension that the customer cannot clear with face (e.g. a face that no longer matches)
+  needs the support team: the manual restore is the only other way out.

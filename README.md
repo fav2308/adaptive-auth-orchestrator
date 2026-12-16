@@ -93,7 +93,8 @@ previous version again. `policy-v3` (ADR-0024) is registered as a draft: on logi
 bureau-only outage no longer degrades the decision. `policy-v4` (ADR-0026) adds a carrier SIM
 check before any OTP: a SIM change in the last 7 days, or no answer, rules OTP out. It also asks
 for face on every profile change (ADR-0027): no enrolled face goes to manual review, and a face
-that fails all attempts suspends OTP for the customer until they pass a face challenge.
+that fails all attempts suspends OTP for the customer until they pass a face challenge or an
+analyst lifts it (`python -m orchestrator.cli otp restore <subject_id> --by <analyst>`).
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired

@@ -7,7 +7,8 @@ Product-owner strategy:
 - a definitive face failure on a profile change (attempts exhausted) denies the change and
   suspends OTP for the customer: no OTP is chosen for them in any use case, and decisions say
   ``OTP_SUSPENDED_FACE_REQUIRED`` so the app can ask them to validate their face;
-- a passed face challenge (any use case) restores OTP.
+- a passed face challenge (any use case) restores OTP, and so does an analyst after a manual
+  analysis; a suspension never expires on its own, and no other use case suspends.
 
 Suspensions and restorations are append-only events; the latest one is the customer's state.
 Pure: the reads and writes live in the application and the adapters.
@@ -17,7 +18,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, field_validator
+from pydantic import AwareDatetime, BaseModel, field_validator, model_validator
 
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
@@ -70,16 +71,32 @@ class SuspensionKind(StrEnum):
 
 
 class OtpSuspensionEvent(BaseModel):
-    """One append-only change of a subject's OTP state, caused by a face challenge."""
+    """One append-only change of a subject's OTP state.
+
+    Caused either by a face challenge (``challenge_id``) or, for a restoration only, by an
+    analyst after a manual analysis (``reviewer``); exactly one of the two is set.
+    ``event_id`` is the challenge's event, or the audit entry's own id for a manual one.
+    """
 
     model_config = FROZEN
 
     suspension_event_id: UUID
     subject_id: Identifier
     kind: SuspensionKind
-    challenge_id: UUID
+    challenge_id: UUID | None = None
+    reviewer: Identifier | None = None
     event_id: UUID
     occurred_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _one_cause(self) -> "OtpSuspensionEvent":
+        if (self.challenge_id is None) == (self.reviewer is None):
+            msg = "a suspension event has either a challenge_id or a reviewer"
+            raise ValueError(msg)
+        if self.reviewer is not None and self.kind is not SuspensionKind.RESTORED:
+            msg = "an analyst can only restore OTP, never suspend it"
+            raise ValueError(msg)
+        return self
 
 
 def is_suspended(events: Iterable[OtpSuspensionEvent]) -> bool:

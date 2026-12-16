@@ -15,7 +15,13 @@ from orchestrator.adapters.policy_registry_memory import (
     load_policy_file,
 )
 from orchestrator.adapters.simulators import SimulatorConfig
+from orchestrator.application.otp_suspension import (
+    OTP_RESTORE_AUDIT_TYPE,
+    NotSuspendedError,
+    OtpSuspensionService,
+)
 from orchestrator.bootstrap import Runtime, build_runtime
+from orchestrator.cli_otp import format_history
 from orchestrator.config import Settings
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.decision import Decision
@@ -338,3 +344,64 @@ async def test_biometrics_simulator_enrollment() -> None:
     assert await sim.enrolled("subj-z")
     with pytest.raises(ProviderError):
         await sim.enrolled("y")
+
+
+# -- manual restore (product owner: only face or a manual analysis lifts it) ----------------
+def test_an_event_has_one_cause_and_an_analyst_only_restores() -> None:
+    base = {
+        "suspension_event_id": uuid4(),
+        "subject_id": SUBJECT,
+        "event_id": uuid4(),
+        "occurred_at": FIXED_NOW,
+    }
+    manual = OtpSuspensionEvent(kind=SuspensionKind.RESTORED, reviewer="analyst-01", **base)
+    assert manual.challenge_id is None
+    with pytest.raises(ValidationError, match="either"):
+        OtpSuspensionEvent(kind=SuspensionKind.RESTORED, **base)
+    with pytest.raises(ValidationError, match="either"):
+        OtpSuspensionEvent(kind=SuspensionKind.RESTORED, reviewer="a", challenge_id=uuid4(), **base)
+    with pytest.raises(ValidationError, match="only restore"):
+        OtpSuspensionEvent(kind=SuspensionKind.SUSPENDED, reviewer="analyst-01", **base)
+
+
+async def test_an_analyst_lifts_a_suspension_after_manual_analysis() -> None:
+    runtime = _runtime()
+    store = runtime.inspection.challenges
+    service = OtpSuspensionService(suspensions=store, journal=runtime.decisions.journal)
+    with pytest.raises(NotSuspendedError):
+        await service.restore(SUBJECT, reviewer="analyst-01")
+
+    await _fail_face_on_profile_change(runtime)
+    assert (await _decide(runtime, _login()))["selected_factor"] == "face_biometrics"
+    event = await service.restore(SUBJECT, reviewer="analyst-01")
+    assert event.kind is SuspensionKind.RESTORED
+    assert event.reviewer == "analyst-01"
+    assert [e.kind for e in await service.history(SUBJECT)] == [
+        SuspensionKind.SUSPENDED,
+        SuspensionKind.RESTORED,
+    ]
+    (entry,) = await runtime.inspection.audit.for_event(event.event_id)
+    assert entry.type == OTP_RESTORE_AUDIT_TYPE
+    assert entry.payload["reviewer"] == "analyst-01"
+    assert entry.payload["reason_codes"] == ["OTP_RESTORED_BY_ANALYST"]
+    assert (await _decide(runtime, _login()))["selected_factor"] == "otp_whatsapp"
+    with pytest.raises(NotSuspendedError):  # nothing left to restore
+        await service.restore(SUBJECT, reviewer="analyst-01")
+
+
+def test_format_history() -> None:
+    suspended = _suspension(SuspensionKind.SUSPENDED, 1)
+    text = format_history(SUBJECT, [suspended])
+    assert text.splitlines()[0] == f"subject {SUBJECT}: OTP suspended"
+    assert f"challenge {suspended.challenge_id}" in text
+    manual = OtpSuspensionEvent(
+        suspension_event_id=uuid4(),
+        subject_id=SUBJECT,
+        kind=SuspensionKind.RESTORED,
+        reviewer="analyst-01",
+        event_id=uuid4(),
+        occurred_at=FIXED_NOW + timedelta(minutes=2),
+    )
+    text = format_history(SUBJECT, [suspended, manual])
+    assert "OTP active" in text
+    assert "analyst analyst-01" in text

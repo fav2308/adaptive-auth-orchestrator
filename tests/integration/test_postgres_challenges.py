@@ -160,3 +160,35 @@ async def test_otp_suspensions_round_trip_in_order(engine: AsyncEngine) -> None:
     with pytest.raises(DuplicateEntryError):  # same id: nothing else is written either
         await _record(engine, suspension=_suspension(5))
     assert len(await PostgresAuditLog(engine).read()) == 2
+
+
+def test_otp_cli_status_and_manual_restore(
+    engine: AsyncEngine, database_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-0027: only a passed face or an analyst lifts a suspension; the analyst is named."""
+    from orchestrator import cli
+
+    asyncio.run(_record(engine, challenge=CHALLENGE, suspension=_suspension(1)))
+    url = ["--database-url", database_url]
+    capsys.readouterr()
+    assert cli.main([*url, "otp", "status", "subj-1"]) == 0
+    assert "OTP suspended" in capsys.readouterr().out
+    assert cli.main([*url, "otp", "restore", "subj-1", "--by", "analyst-01"]) == 0
+    assert "restored for subject subj-1 by analyst-01" in capsys.readouterr().out
+    assert cli.main([*url, "otp", "status", "subj-1"]) == 0
+    assert "analyst analyst-01" in capsys.readouterr().out
+    assert cli.main([*url, "otp", "restore", "subj-1", "--by", "analyst-01"]) == 1
+    assert "not suspended" in capsys.readouterr().err
+
+
+async def test_database_rejects_a_suspension_by_an_analyst(engine: AsyncEngine) -> None:
+    await _record(engine, challenge=CHALLENGE)
+    with pytest.raises(DBAPIError, match="ck_otp_suspension_cause"):
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO otp_suspension_event VALUES "
+                    "(gen_random_uuid(), 'subj-1', 'suspended', NULL, 'analyst-01', "
+                    "gen_random_uuid(), now())"
+                )
+            )

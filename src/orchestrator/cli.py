@@ -49,8 +49,10 @@ from orchestrator.agents.policy_optimizer import (
 from orchestrator.application.backtest import SCORERS, Backtester, Candidate, render_markdown
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
+from orchestrator.application.otp_suspension import NotSuspendedError
 from orchestrator.bootstrap import llm_client
 from orchestrator.cli_optimize import add_optimize_command, run_optimize
+from orchestrator.cli_otp import add_otp_commands, run_otp
 from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
@@ -531,6 +533,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_feature_commands(groups)
     _add_backtest_command(groups)
     add_review_commands(groups)
+    add_otp_commands(groups)
     return parser
 
 
@@ -551,6 +554,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "review":
         settings = get_settings()
         return await run_review(args, url, settings, llm_client(settings))
+    if args.group == "otp":
+        return await run_otp(args, url)
     if args.group == "features":
         return await _features(args)
     if args.group == "backtest":
@@ -603,6 +608,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         PolicyNotFoundError,
         OptimizationUnavailableError,
         DuplicateEntryError,
+        NotSuspendedError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
