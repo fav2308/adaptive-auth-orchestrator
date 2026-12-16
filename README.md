@@ -50,6 +50,7 @@ make up                    # API + Postgres + Redis
 curl localhost:8000/health
 make install lint type test
 make test-integration      # needs Postgres + Redis (make up)
+make lake                  # SYNTHETIC lake in data/lake (Parquet, ~17 s, git-ignored)
 ```
 
 ### See it on a screen

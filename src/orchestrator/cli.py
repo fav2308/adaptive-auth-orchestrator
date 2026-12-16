@@ -8,8 +8,10 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
+from orchestrator.adapters import lake_generator
 from orchestrator.adapters.api_keys_memory import demo_api_key_records
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository
 from orchestrator.adapters.consumer_registry_memory import (
@@ -36,6 +38,7 @@ from orchestrator.domain.policy_lifecycle import (
 )
 from orchestrator.domain.pricing import PriceCatalogError
 from orchestrator.infra.db import create_engine
+from orchestrator.infra.lake import LakeExistsError, write_lake
 
 
 async def _load_prices(database_url: str, path: Path, approved_by: str) -> str:
@@ -146,6 +149,48 @@ async def _seed_demo_keys(database_url: str, approved_by: str) -> str:
     finally:
         await engine.dispose()
     return "\n".join(lines)
+
+
+def _generate_lake(args: argparse.Namespace) -> str:
+    end_date = args.end_date or utc_now().astimezone(lake_generator.BRASILIA).date()
+    config = lake_generator.LakeConfig(
+        seed=args.seed,
+        subjects=args.subjects,
+        events=args.events,
+        days=args.days,
+        end_date=end_date,
+        fraud_rate=args.fraud_rate,
+    )
+    batch = lake_generator.generate(config)
+    path = write_lake(batch, args.out, overwrite=args.overwrite)
+    manifest = batch.manifest()
+    lines = [
+        f"SYNTHETIC lake written to {path} ({manifest['rows']} events, seed {config.seed})",
+        f"window (UTC): {manifest['window_utc'][0]} .. {manifest['window_utc'][1]}",
+        f"fraud: {manifest['fraud_rows']} events in {manifest['attacks']} attacks",
+        *(f"  {name}: {count}" for name, count in manifest["scenarios"].items()),
+    ]
+    return "\n".join(lines)
+
+
+def _add_lake_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    lake = groups.add_parser("lake", help="local SYNTHETIC lake (Parquet + DuckDB)")
+    commands = lake.add_subparsers(dest="command", required=True)
+    generate = commands.add_parser("generate", help="generate a SYNTHETIC lake (seeded)")
+    generate.add_argument("--out", type=Path, default=Path("data/lake"))
+    generate.add_argument("--seed", type=int, default=42)
+    generate.add_argument("--subjects", type=int, default=50_000)
+    generate.add_argument("--events", type=int, default=500_000)
+    generate.add_argument("--days", type=int, default=90)
+    generate.add_argument(
+        "--end-date",
+        type=date.fromisoformat,
+        help="last day of the window, YYYY-MM-DD (default: today in Brasília)",
+    )
+    generate.add_argument("--fraud-rate", type=float, default=0.005)
+    generate.add_argument(
+        "--overwrite", action="store_true", help="replace a lake previously written here"
+    )
 
 
 def _describe(changes: tuple[PolicyTransition, ...]) -> str:
@@ -270,6 +315,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     k_seed.add_argument("--approved-by", required=True)
     _add_policy_commands(groups)
+    _add_lake_commands(groups)
     return parser
 
 
@@ -287,6 +333,8 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 
 
 async def _run(args: argparse.Namespace, url: str) -> str:
+    if args.group == "lake":
+        return _generate_lake(args)
     if args.group == "apikeys":
         return await _run_keys(args, url)
     if args.group == "policies":
@@ -307,7 +355,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     url: str = args.database_url or get_settings().database_url
     try:
         output = asyncio.run(_run(args, url))
-    except (PriceCatalogError, PolicyLifecycleError, ValueError, OSError, KeyError) as exc:
+    except (
+        PriceCatalogError,
+        PolicyLifecycleError,
+        LakeExistsError,
+        ValueError,
+        OSError,
+        KeyError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(output)

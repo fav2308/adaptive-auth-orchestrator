@@ -271,3 +271,43 @@ def test_policies_errors_exit_with_1(
     broken = tmp_path / "broken.toml"
     broken.write_text('version = "x"\n')
     assert _run(capsys, "policies", "load", str(broken), "--approved-by", "po")[0] == 1
+
+
+def test_lake_generate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    args = [
+        "lake",
+        "generate",
+        "--out",
+        str(tmp_path),
+        "--events",
+        "300",
+        "--subjects",
+        "50",
+        "--days",
+        "3",
+        "--end-date",
+        "2026-12-15",
+        "--fraud-rate",
+        "0.05",
+    ]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "SYNTHETIC lake written" in out
+    assert "300 events, seed 42" in out
+    assert "account_takeover:" in out
+    assert (tmp_path / "_manifest.json").is_file()
+
+    assert cli.main(args) == 1
+    assert "overwrite" in capsys.readouterr().err
+    assert cli.main([*args, "--overwrite", "--seed", "9"]) == 0
+    assert "seed 9" in capsys.readouterr().out
+
+
+def test_lake_generate_defaults_to_today_and_validates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["lake", "generate", "--out", str(tmp_path), "--subjects", "20", "--days", "1"]
+    assert cli.main([*base, "--events", "150"]) == 0
+    assert "SYNTHETIC lake written" in capsys.readouterr().out
+    assert cli.main([*base, "--events", "5", "--overwrite"]) == 1
+    assert "events" in capsys.readouterr().err

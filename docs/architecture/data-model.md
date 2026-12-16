@@ -64,3 +64,12 @@ data (prices, consumers, keys, policies) is read from in-memory snapshots refres
 `AAO_CATALOG_REFRESH_SECONDS` (ADR-0009). Transaction-scoped advisory locks: audit chain, budget
 checks and challenge attempts `0x41554449`; prices `0x50524943`; consumers `0x434F4E53`; policies
 `0x504F4C49`.
+
+## Lake (Phase 3, ADR-0013)
+Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `dt` (UTC date).
+
+| Table | Key fields |
+|---|---|
+| `auth_events` | `event_id`, `occurred_at`, `subject_id`, `device_id`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `channel`, `value_brl` (`DECIMAL(12,4)`), device signals (`device_trust_score`, `device_is_emulator`, `device_is_rooted`, `device_age_days`, `device_location_mismatch`), bureau signals (`bureau_kyc_status`, `bureau_fraud_flags`, `bureau_account_age_days`), ground truth (`label_is_fraud`, `label_scenario`, `label_attack_id`) |
+
+A missing provider shows as `NULL` signals. `label_*` columns are for backtests and evals only.
