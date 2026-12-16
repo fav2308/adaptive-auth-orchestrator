@@ -34,7 +34,7 @@ class SimulatorConfig:
             raise ValueError(msg)
 
 
-async def _simulate_call(
+async def simulate_call(
     config: SimulatorConfig, provider: str, key: str, failing_keys: frozenset[str]
 ) -> None:
     if config.latency_ms:
@@ -59,7 +59,7 @@ class DeviceFingerprintSimulator:
     billable_item: str = "device_lookup"
 
     async def lookup(self, device_id: str) -> DeviceSignals:
-        await _simulate_call(self.config, self.name, device_id, self.failing_keys)
+        await simulate_call(self.config, self.name, device_id, self.failing_keys)
         if device_id in self.overrides:
             return self.overrides[device_id]
         u = stable_unit(self.config.seed, self.name, "profile", device_id)
@@ -82,7 +82,7 @@ class BureauSimulator:
     billable_item: str = "bureau_check"
 
     async def check(self, subject_id: str) -> BureauSignals:
-        await _simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
         if subject_id in self.overrides:
             return self.overrides[subject_id]
         u = stable_unit(self.config.seed, self.name, "profile", subject_id)

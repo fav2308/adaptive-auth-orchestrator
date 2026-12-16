@@ -1,0 +1,101 @@
+"""Deterministic simulators for authentication factor providers (ADR-0004).
+
+SYNTHETIC: the accepted OTP code and transactional password are fixed demo values, documented
+in the README. Outcomes come from ``stable_unit`` hashes, so tests and demos are reproducible.
+"""
+
+import hashlib
+import hmac
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from orchestrator.adapters.simulators import SimulatorConfig, simulate_call, stable_unit
+from orchestrator.domain.enums import FactorType
+from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
+from orchestrator.ports.providers import ProviderError
+
+#: SYNTHETIC demo secrets. Never real credentials.
+DEMO_OTP_CODE = "123456"
+DEMO_TRANSACTIONAL_PASSWORD = "2468"  # noqa: S105 - synthetic demo value
+
+_NO_LATENCY = SimulatorConfig()
+_OTP_CHANNELS = frozenset({FactorType.OTP_SMS, FactorType.OTP_WHATSAPP})
+
+
+def _reference(prefix: str, *parts: object) -> str:
+    digest = hashlib.sha256(":".join(str(p) for p in parts).encode()).hexdigest()
+    return f"{prefix}-{digest[:24]}"
+
+
+@dataclass(frozen=True)
+class OtpSimulator:
+    """Verify-style OTP provider: delivers on SMS/WhatsApp and checks the code itself."""
+
+    config: SimulatorConfig = _NO_LATENCY
+    accepted_code: str = DEMO_OTP_CODE
+    #: Channels in outage: every send fails (demo of the fallback to another channel).
+    unavailable_channels: frozenset[FactorType] = frozenset()
+    name: str = "otp-sim"
+    channels: frozenset[FactorType] = _OTP_CHANNELS
+
+    async def send(
+        self, channel: FactorType, challenge_id: UUID, subject_id: str, seq: int
+    ) -> OtpDispatch:
+        if channel not in self.channels:
+            msg = f"{self.name} does not deliver {channel}"
+            raise ValueError(msg)
+        key = f"send:{channel}:{challenge_id}:{seq}"
+        await simulate_call(self.config, self.name, key, frozenset())
+        if channel in self.unavailable_channels:
+            msg = f"{self.name}: {channel} is unavailable"
+            raise ProviderError(msg)
+        reference = _reference("otp", self.config.seed, channel, challenge_id, subject_id, seq)
+        return OtpDispatch(channel=channel, provider_reference=reference)
+
+    async def verify(self, provider_reference: str, code: str) -> bool:
+        await simulate_call(self.config, self.name, f"verify:{provider_reference}", frozenset())
+        if not provider_reference.startswith("otp-"):
+            return False
+        return hmac.compare_digest(code.encode(), self.accepted_code.encode())
+
+
+@dataclass(frozen=True)
+class BiometricsSimulator:
+    """Face match + liveness. ``overrides`` pin the result for specific capture references."""
+
+    config: SimulatorConfig = _NO_LATENCY
+    pass_rate: float = 0.9
+    overrides: Mapping[str, bool] = field(default_factory=dict)
+    #: Capture references for which the provider always fails.
+    failing_keys: frozenset[str] = frozenset()
+    name: str = "biometrics-sim"
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.pass_rate <= 1.0:
+            msg = "pass_rate must be in [0, 1]"
+            raise ValueError(msg)
+
+    async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
+        await simulate_call(self.config, self.name, capture_reference, self.failing_keys)
+        u = stable_unit(self.config.seed, self.name, "match", subject_id, capture_reference)
+        passed = self.overrides.get(capture_reference, u < self.pass_rate)
+        liveness = 0.85 + 0.15 * u if passed else 0.5 * u
+        return BiometricVerification(
+            passed=passed,
+            provider_reference=_reference("bio", self.config.seed, subject_id, capture_reference),
+            liveness_score=round(liveness, 4),
+        )
+
+
+@dataclass(frozen=True)
+class TransactionalPasswordSimulator:
+    """Checks a synthetic transactional password. Free: not billed (item A)."""
+
+    config: SimulatorConfig = _NO_LATENCY
+    accepted_secret: str = DEMO_TRANSACTIONAL_PASSWORD
+    name: str = "orchestrator"
+
+    async def verify(self, subject_id: str, secret: str) -> bool:
+        await simulate_call(self.config, self.name, f"password:{subject_id}", frozenset())
+        return hmac.compare_digest(secret.encode(), self.accepted_secret.encode())
