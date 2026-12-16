@@ -89,7 +89,8 @@ curl -X POST localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
 Policies are versioned files in `src/orchestrator/catalogs/policies` and are immutable once
 registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on
 every decision, but its result goes only to the audit trail. Rollback means activating the
-previous version again.
+previous version again. `policy-v3` (ADR-0024) is registered as a draft: on login, a
+bureau-only outage no longer degrades the decision.
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -118,7 +119,7 @@ users and cost, overall, per use case and per attack scenario (ADR-0017). Report
 [`rules-v2`](docs/backtests/2026-12-16-rules-v2.md),
 [`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md).
 ```bash
-make backtest                                   # rules-v1, v2 and v3 on policy-v1, last 14 days
+make backtest                     # rules-v1/v2/v3 on policy-v1, and rules-v3 on policy-v3
 python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
   --refresh-hours 1 --json /tmp/report.json
 ```

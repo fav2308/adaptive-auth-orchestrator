@@ -1,0 +1,50 @@
+# Policy v3: policy-v1 with the login fail-safe adjusted (ADR-0024, product-owner decision).
+# Only change versus v1: login min_confidence 0.7 -> 0.5. A bureau-only outage (confidence
+# 0.6) is no longer "degraded" on login; it still adds BUREAU_SIGNAL_UNAVAILABLE points. A
+# device-provider outage (confidence 0.4 or less) still degrades login to step_up:substantial.
+# All other thresholds are SYNTHETIC placeholders pending product-owner calibration.
+# Outcomes: "allow", "deny", "manual_review" or "step_up:<low|substantial|high>".
+# The security floors per use case live in code and are applied after this policy.
+version = "policy-v3"
+
+[use_cases.login]
+min_confidence = 0.5
+on_degraded = "step_up:substantial"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:low" },
+  { max_score = 79, outcome = "step_up:substantial" },
+  { max_score = 100, outcome = "step_up:high" },
+]
+
+[use_cases.pix]
+min_confidence = 0.7
+on_degraded = "step_up:substantial"
+high_value_from_brl = "1000.00"
+high_value_min_assurance = "substantial"
+high_value_on_degraded = "deny"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:substantial" },
+  { max_score = 79, outcome = "step_up:high" },
+  { max_score = 100, outcome = "deny" },
+]
+
+[use_cases.credit_request]
+min_confidence = 0.7
+on_degraded = "manual_review"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:substantial" },
+  { max_score = 79, outcome = "step_up:high" },
+  { max_score = 100, outcome = "manual_review" },
+]
+
+[use_cases.profile_change]
+min_confidence = 0.7
+on_degraded = "step_up:high"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:high" },
+  { max_score = 100, outcome = "manual_review" },
+]

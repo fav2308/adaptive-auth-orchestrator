@@ -53,6 +53,7 @@ async def test_lifecycle_round_trip_and_snapshot(engine: AsyncEngine) -> None:
     assert [(p.version, s) for p, s in await repo.overview()] == [
         ("policy-v1", R),
         ("policy-v2", A),
+        ("policy-v3", D),
     ]
     history = await repo.history()
     assert [(t.version, t.from_status, t.to_status) for t in history][-2:] == [

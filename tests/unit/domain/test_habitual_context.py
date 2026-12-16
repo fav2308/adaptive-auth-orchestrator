@@ -7,9 +7,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from orchestrator.adapters.policy_registry_memory import POLICIES_DIR, load_policy_file
 from orchestrator.domain.enums import UseCase
 from orchestrator.domain.events import CoarseLocation
 from orchestrator.domain.features import DeviceUse
+from orchestrator.domain.policy import POLICY_V1, evaluate
+from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring_v2 import (
     HABITUAL_CONTEXT,
     RULES_V2,
@@ -158,3 +161,33 @@ def test_devices_first_seen_must_be_in_the_past() -> None:
     with pytest.raises(ValidationError, match="devices_first_seen"):
         subject(devices_first_seen=(DeviceUse(device_id="d", first_seen_at=AS_OF),))
     assert subject().first_use("unknown") is None
+
+
+def test_policy_v3_login_tolerates_a_bureau_outage_but_not_a_device_outage() -> None:
+    """ADR-0024: on login, a bureau-only outage (confidence 0.6) is not degraded; a device
+    outage (0.4) still is. Other use cases keep 0.7."""
+    v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
+    for use_case in set(UseCase) - {UseCase.LOGIN}:
+        assert v3.use_cases[use_case] == POLICY_V1.use_cases[use_case]
+    login = make_event()
+
+    def run(confidence: float) -> Any:
+        return evaluate(login, _assessment(confidence), v3)
+
+    bureau_down = run(0.6)
+    assert bureau_down.outcome.value == "allow"
+    assert "DEGRADED_SIGNALS" not in bureau_down.reason_codes
+    device_down = run(0.4)
+    assert device_down.outcome.value == "step_up"
+    assert "DEGRADED_SIGNALS" in device_down.reason_codes
+    assert evaluate(login, _assessment(0.6), POLICY_V1).outcome.value == "step_up"
+
+
+def _assessment(confidence: float) -> RiskAssessment:
+    return RiskAssessment(
+        score=0,
+        confidence=confidence,
+        reason_codes=(),
+        signals_snapshot=_signals(),
+        scorer_version="rules-v3",
+    )

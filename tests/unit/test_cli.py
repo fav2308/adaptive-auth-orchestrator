@@ -224,9 +224,10 @@ def test_policies_seed_activates_v1_once(
     assert code == 0
     assert "policy-v1: registered as draft" in out
     assert "policy-v2: registered as draft" in out
+    assert "policy-v3: registered as draft" in out
     assert "policy-v1: draft -> active" in out
     code, out, _ = _run(capsys, "policies", "seed", "--approved-by", "po")
-    assert out.count("unchanged") == 2
+    assert out.count("unchanged") == 3
     assert "active" not in out
     out = _run(capsys, "policies", "list")[1]
     assert "policy-v1\tactive\tsha256=" in out
@@ -247,9 +248,9 @@ def test_policies_shadow_activate_rollback_and_history(
     assert "policy-v1: retired -> active" in out
 
     history = _run(capsys, "policies", "history")[1].splitlines()
-    assert len(history) == 9  # 2 registrations, seed activation, 6 changes
+    assert len(history) == 10  # 3 registrations, seed activation, 6 changes
     assert history[0].endswith("policy-v1\t- -> draft\tapproved_by=po")
-    assert "approved_by=risk" in history[3]
+    assert "approved_by=risk" in history[4]
 
 
 def test_policies_errors_exit_with_1(
@@ -415,6 +416,7 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "rules-v1+policy-v1",
         "rules-v2+policy-v1",
         "rules-v3+policy-v1",
+        "rules-v3+policy-v3",
     ]
 
     custom = ["backtest", "--lake", str(lake), "--days", "99", "--end-date", "2026-12-14"]

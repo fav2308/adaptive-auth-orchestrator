@@ -191,7 +191,7 @@ async def test_unusable_answers_fail_the_run_and_register_nothing(
         await env.service.optimize(UseCase.LOGIN, requested_by="analyst-01")
     assert caught.value.status is status
     assert await env.store.proposals(caught.value.run_id) == ()
-    assert set(env.repo.statuses()) == {"policy-v1", "policy-v2"}
+    assert set(env.repo.statuses()) == {"policy-v1", "policy-v2", "policy-v3"}
 
 
 async def test_refusal_is_recorded() -> None:

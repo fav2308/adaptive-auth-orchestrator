@@ -57,6 +57,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     not on bureau fraud flags), now the shadow
     scorer; `synthetic-lake-v3` with networks and places; lake columns `network_id`, `geo_lat`,
     `geo_lon`; report `docs/backtests/2026-12-16-rules-v3.md`
+  - Login fail-safe exception (ADR-0024): `policy-v3` = `policy-v1` with login
+    `min_confidence` 0.5, so a bureau-only outage no longer degrades login (it still adds points
+    and `BUREAU_SIGNAL_UNAVAILABLE`); a device outage still does. Registered as a draft by
+    `policies seed`. Backtest: login friction 2.96% with `rules-v3` + `policy-v3`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

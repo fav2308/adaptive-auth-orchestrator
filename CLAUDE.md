@@ -22,7 +22,9 @@ See `docs/product/PRD.md`.
 5. **Audit trail is append-only.** Never update or delete `audit_event` / `cost_event` rows.
 6. **Idempotency** by key on every state-changing endpoint.
 7. **Fail-safe by event type**: provider down → login degrades with more friction; high-value Pix
-   denies; never fail open silently.
+   denies; never fail open silently. Product-owner exception (ADR-0024, from `policy-v3`): on
+   login, a bureau-only outage is not "degraded"; it adds risk points and is recorded as a
+   reason code. A device-provider outage still degrades login.
 8. **Security floor per event type is not overridable by a consumer policy.**
 9. **LGPD**: mask personal data before any LLM call; never store raw biometrics, only result + reference.
 10. **Public repo**: no real credentials, no real personal data, only synthetic data.

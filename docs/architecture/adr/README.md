@@ -27,3 +27,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0021 | Case review with a human in the loop; verdicts as labels | Accepted |
 | 0022 | Policy optimizer: bounded diffs, backtested, submitted as drafts only | Accepted |
 | 0023 | Habitual context lowers login risk (scorer v3, features-v2) | Accepted |
+| 0024 | On login, a bureau-only outage is not "degraded" (policy-v3) | Accepted |

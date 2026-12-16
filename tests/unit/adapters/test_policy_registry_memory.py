@@ -72,7 +72,8 @@ async def test_memory_repository_runs_the_lifecycle() -> None:
     assert [(p.version, s) for p, s in await repo.overview()] == [
         ("policy-v1", PolicyStatus.ACTIVE),
         ("policy-v2", PolicyStatus.SHADOW),
+        ("policy-v3", PolicyStatus.DRAFT),
     ]
-    assert len(await repo.history()) == 4
+    assert len(await repo.history()) == 5
     with pytest.raises(PolicyLifecycleError):
         await repo.transition("policy-v1", PolicyStatus.SHADOW, "po", AT)

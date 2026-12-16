@@ -61,15 +61,15 @@ location.
   are in a habitual context. Login friction is 3.46%, against 4.83% with v2. Interception is
   unchanged.
 - Security-floor denials (`KYC_REJECTED`) **count** toward the 3% goal (product decision).
-- **The 3% goal is not met yet.** What remains:
+- With `policy-v1` the 3% goal is not met. What remains:
   - about 0.8 pp are floor denials;
   - about 1.35 pp are provider outages (fail-safe `on_degraded`), most of them in a habitual
     context; outage rates are SYNTHETIC assumptions (1% device, 0.5% bureau);
   - about 0.8 pp are subjects with 2 fraud flags or flags outside a habitual context;
   - then trips and pending KYC.
-  Not treating a bureau-only outage as degraded on login (login `min_confidence` 0.5) would
-  bring friction to 2.96% with the same interception. That touches fail-safe rule 7, so it
-  waits for the product owner.
+  The product owner approved not treating a bureau-only outage as degraded on login
+  (ADR-0024, `policy-v3`). With `rules-v3` and `policy-v3`, login friction is 2.96% with the
+  same interception, which meets the goal.
 - Production benefits only once `rules-v3` is promoted from shadow, and once consumers send
   `network_id` and `location`.
 - Not modeled yet: a stolen, unlocked phone used on the victim's own Wi-Fi. That scenario is
