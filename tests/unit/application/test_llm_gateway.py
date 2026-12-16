@@ -191,3 +191,12 @@ async def test_without_about_event_the_call_id_links_cost_and_audit() -> None:
     payload: Any = entry.payload
     assert str(entry.event_id) == payload["call_id"]
     assert len(await costs.for_event(entry.event_id)) == 2
+
+
+async def test_complete_metered_returns_the_recorded_cost() -> None:
+    gateway, _, costs = _gateway(FakeLlm(lambda _r: "uma resposta curta"))
+    metered = await gateway.complete_metered(RISK, REQUEST, about_event_id=EVENT_ID)
+    recorded = await costs.for_event(EVENT_ID)
+    assert metered.cost_brl == sum((c.cost_brl for c in recorded), Decimal(0))
+    assert metered.cost_brl > 0
+    assert metered.response.text == "uma resposta curta"

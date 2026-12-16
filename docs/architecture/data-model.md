@@ -95,3 +95,17 @@ No new tables. An LLM call writes, in one journal unit:
 |---|---|
 | Cost | `cost_event` rows with `category = 'llm'`, `item` in `llm_input_mtok` / `llm_output_mtok` / `llm_cache_read_mtok` / `llm_cache_write_mtok`, `provider` = model id, one per token kind and attempt |
 | Audit | `audit_event` of type `llm_call`: purpose, models, effort, prompt SHA-256 and size, masking counts, stop reason, attempts' usage, charges, latency, error. Never the prompt or answer text |
+
+## Agent runs (Phase 3, ADR-0019)
+Two append-only tables (migration 0010, `forbid_mutation` triggers). A run is written once,
+when it ends, together with its proposals and an `audit_event` of type `agent_run`, in one
+transaction. Both tables hold masked data only, and never the prompt or answer text.
+
+| Table | Columns |
+|---|---|
+| `agent_run` | `run_id` (PK), `agent`, `agent_version`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `trigger` (`on_demand` / `scheduled`), `requested_by`, `subject_ref`, `started_at`, `finished_at`, `status` (`completed` / `budget_exceeded` / `refused` / `failed`), `error` (type + masked message, ≤ 300 chars), `budget` (JSONB limits), `usage` (JSONB calls and tokens), `cost_brl` NUMERIC(12,4), `steps` (JSONB: one per LLM or tool call; names, sizes, tokens, cost, stop reason) |
+| `agent_proposal` | `proposal_id` (PK), `run_id` (FK), `agent`, `kind`, `subject_ref`, `summary`, `payload` (JSONB), `created_at`. Only completed runs have proposals; a proposal changes nothing by itself |
+
+The run's LLM costs are `cost_event` rows with `triggered_by_event_id = run_id`, and its
+`llm_call` audit entries use `event_id = run_id`.
+
