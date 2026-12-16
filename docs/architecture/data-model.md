@@ -109,3 +109,7 @@ transaction. Both tables hold masked data only, and never the prompt or answer t
 The run's LLM costs are `cost_event` rows with `triggered_by_event_id = run_id`, and its
 `llm_call` audit entries use `event_id = run_id`.
 
+Explanations (ADR-0020) are `agent_proposal` rows of kind `explanation` with
+`subject_ref = 'decision:<audit_id>'`. Migration 0011 indexes `(subject_ref, kind, created_at)`
+for the cache lookup.
+

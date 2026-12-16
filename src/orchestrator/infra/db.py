@@ -235,6 +235,7 @@ agent_proposal = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Index("ix_agent_proposal_run", "run_id"),
     Index("ix_agent_proposal_kind_created", "kind", "created_at"),
+    Index("ix_agent_proposal_subject", "subject_ref", "kind", "created_at"),
 )
 
 APPEND_ONLY_TABLES: tuple[str, ...] = (

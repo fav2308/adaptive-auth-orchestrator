@@ -3,6 +3,11 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from orchestrator.agents.explainer import (
+    DecisionNotFoundError,
+    ExplainerDisabledError,
+    ExplanationUnavailableError,
+)
 from orchestrator.domain.api_key import AuthenticationError
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
@@ -59,6 +64,25 @@ async def _duplicate_entry(_: Request, exc: Exception) -> JSONResponse:
     return _error(409, "DUPLICATE_ENTRY", "a concurrent request was recorded first; retry")
 
 
+async def _decision_not_found(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, DecisionNotFoundError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(404, exc.code, str(exc))
+
+
+async def _explainer_disabled(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ExplainerDisabledError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(503, exc.code, str(exc))
+
+
+async def _explanation_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    """The explainer run did not complete (recorded with its status); the decision stands."""
+    if not isinstance(exc, ExplanationUnavailableError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(503, exc.code, str(exc))
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
@@ -66,3 +90,6 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ChallengeNotFoundError, _challenge_not_found)
     app.add_exception_handler(ChallengeError, _challenge_error)
     app.add_exception_handler(DuplicateEntryError, _duplicate_entry)
+    app.add_exception_handler(DecisionNotFoundError, _decision_not_found)
+    app.add_exception_handler(ExplanationUnavailableError, _explanation_unavailable)
+    app.add_exception_handler(ExplainerDisabledError, _explainer_disabled)

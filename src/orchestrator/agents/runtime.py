@@ -69,9 +69,16 @@ class UnknownToolError(LookupError):
 
 
 class Agent(Protocol):
-    name: str
-    version: str
-    budget: AgentBudget
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def version(self) -> str: ...
+
+    @property
+    def budget(self) -> AgentBudget:
+        """Default limits of a run (a caller may pass others)."""
+        ...
 
     def build(self, session: "AgentSession") -> CompiledStateGraph[Any, Any, Any, Any]:
         """The run's graph. Its nodes use ``session`` for every LLM and tool call."""

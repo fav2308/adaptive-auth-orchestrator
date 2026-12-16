@@ -129,3 +129,11 @@ async def test_memory_store_rejects_duplicate_proposal_ids() -> None:
     with pytest.raises(Exception, match="duplicate proposal"):
         await store.record(make_run(), [proposal, proposal])
     assert await store.run(RUN_ID) is None
+
+
+async def test_memory_store_latest_proposal() -> None:
+    store = InMemoryAgentStore()
+    proposal = make_proposal(subject_ref="evt-1")
+    await store.record(make_run(), [proposal])
+    assert await store.latest_proposal("test-agent", "review_opinion", "evt-1") == proposal
+    assert await store.latest_proposal("test-agent", "review_opinion", "evt-2") is None

@@ -133,6 +133,27 @@ tokens, cost and tool calls; its tools are read-only and never see the lake's `l
 columns. A run is recorded once, with its proposals, in the append-only tables `agent_run` and
 `agent_proposal`. A proposal changes nothing until a human approves it.
 
+### Decision explanations (internal)
+`GET /v1/decisions/{event_id}/explanation` explains the caller's latest recorded decision for an
+event to analysts and support (ADR-0020). It covers every reason code of the decision and no
+other, and it never re-evaluates or changes the decision. The first request runs the explainer
+agent and is billed to the caller. Later requests return the stored explanation (`cached: true`)
+at no cost. `AAO_LLM_BACKEND` selects the model:
+- `off` (default): the endpoint answers 503.
+- `fake`: a deterministic text from the reason-code glossary, used in the demo and CI.
+- `anthropic`: a real model, using your local credentials.
+
+```bash
+DEMO_KEY=aao_democards_demo-cards-app-synthetic-not-secret   # public, SYNTHETIC
+EVENT=$(uuidgen)
+curl -s localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
+  -H "Idempotency-Key: $EVENT" -H 'Content-Type: application/json' \
+  -d "{\"event_id\":\"$EVENT\",\"cost_center\":\"CC-4120\",\"business_unit\":\"cards\",
+       \"use_case\":\"login\",\"channel\":\"app\",\"subject_id\":\"subj-synthetic-0001\",
+       \"device_id\":\"dev-demo-emulator\",\"timestamp\":\"2026-12-15T12:00:00Z\"}"
+curl -s localhost:8000/v1/decisions/$EVENT/explanation -H "Authorization: Bearer $DEMO_KEY"
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then
