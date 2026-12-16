@@ -1,4 +1,5 @@
-FROM python:3.12-slim AS base
+# Official Docker image via its AWS public mirror: no Docker Hub sign-in, so no shared-IP blocks.
+FROM public.ecr.aws/docker/library/python:3.12-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
