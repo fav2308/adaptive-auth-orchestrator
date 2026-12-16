@@ -53,6 +53,8 @@ DEMO_FAILING_SUBJECTS: frozenset[str] = frozenset({"subj-demo-bureau-offline"})
 DEMO_SIM_SWAPS: Mapping[str, SimSignal] = MappingProxyType(
     {"subj-demo-sim-swap": SimSignal(days_since_change=1)}
 )
+#: No face enrolled: a profile change goes to manual review (ADR-0027).
+DEMO_NO_FACE_SUBJECTS: frozenset[str] = frozenset({"subj-demo-no-face"})
 
 
 #: SYNTHETIC demo API keys, public on purpose: accepted only in memory mode or, once loaded

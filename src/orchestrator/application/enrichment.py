@@ -22,6 +22,7 @@ from orchestrator.ports.price_catalog import PriceCatalog
 from orchestrator.ports.providers import (
     BureauProvider,
     DeviceFingerprintProvider,
+    FaceEnrollmentProvider,
     ProviderError,
     SimSwapProvider,
 )
@@ -53,6 +54,14 @@ class SimCheckResult:
 
 
 @dataclass(frozen=True)
+class FaceEnrollmentResult:
+    """Whether a face is enrolled (``None``: no answer) and how the call ended. Not billed."""
+
+    enrolled: bool | None
+    outcome: ProviderOutcome
+
+
+@dataclass(frozen=True)
 class _Call[R]:
     result: R | None
     outcome: ProviderOutcome
@@ -71,6 +80,8 @@ class Enricher:
     sim: SimSwapProvider | None = None
     #: Its own, short timeout: it runs after enrichment, inside the same decision budget.
     sim_timeout_ms: int = 100
+    #: Face enrollment lookup before a face challenge on profile change (ADR-0027); same timeout.
+    face: FaceEnrollmentProvider | None = None
 
     def __post_init__(self) -> None:
         if self.timeout_ms <= 0 or self.sim_timeout_ms <= 0:
@@ -126,6 +137,18 @@ class Enricher:
             else ()
         )
         return SimCheckResult(signal=call.result, outcome=call.outcome, cost_events=costs)
+
+    async def face_enrollment(self, event: AuthEvent) -> FaceEnrollmentResult:
+        """Ask whether the subject has a face enrolled. Never raises: no answer is ``None``."""
+        if self.face is None:
+            outcome = ProviderOutcome(
+                provider="face-enrollment", status=ProviderStatus.ERROR, latency_ms=0
+            )
+            return FaceEnrollmentResult(enrolled=None, outcome=outcome)
+        call = await self._call(
+            self.face.name, self.face.enrolled(event.subject_id), self.sim_timeout_ms
+        )
+        return FaceEnrollmentResult(enrolled=call.result, outcome=call.outcome)
 
     async def _call(
         self, provider: str, call: Awaitable[T], timeout_ms: int | None = None

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, model_validator
 from orchestrator.domain.consumer import ConsumerPolicyOverride
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.otp_suspension import FaceEnrollmentRule, OtpSuspensionRule
 from orchestrator.domain.primitives import BRL, FROZEN, ReasonCode, UnitInterval, VersionLabel
 from orchestrator.domain.risk import MAX_SCORE, RiskAssessment
 from orchestrator.domain.sim_check import SimCheckRule
@@ -112,6 +113,10 @@ class Policy(BaseModel):
     use_cases: Mapping[UseCase, UseCasePolicy]
     #: Check the SIM before an OTP (ADR-0026); ``None``: no check (policy-v1 to v3).
     sim_check: SimCheckRule | None = None
+    #: A definitive face failure suspends OTP (ADR-0027); ``None``: never (policy-v1 to v3).
+    otp_suspension: OtpSuspensionRule | None = None
+    #: Without an enrolled face, go to manual review (ADR-0027); ``None``: no check.
+    face_enrollment: FaceEnrollmentRule | None = None
 
     @model_validator(mode="after")
     def _covers_all_use_cases(self) -> "Policy":

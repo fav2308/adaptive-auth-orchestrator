@@ -27,6 +27,7 @@ from orchestrator.adapters.demo_profiles import (
     DEMO_DEVICES,
     DEMO_FAILING_DEVICES,
     DEMO_FAILING_SUBJECTS,
+    DEMO_NO_FACE_SUBJECTS,
     DEMO_SIM_SWAPS,
     DEMO_SUBJECTS,
 )
@@ -142,6 +143,14 @@ def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
             overrides=DEMO_SIM_SWAPS,
         ),
         sim_timeout_ms=settings.sim_check_timeout_ms,
+        face=_biometrics(settings),
+    )
+
+
+def _biometrics(settings: Settings) -> BiometricsSimulator:
+    config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
+    return BiometricsSimulator(
+        config=config, overrides=DEMO_BIOMETRIC_CAPTURES, not_enrolled=DEMO_NO_FACE_SUBJECTS
     )
 
 
@@ -153,12 +162,13 @@ def _challenge_service(
     locks: IdempotencyStore,
     prices: PriceCatalog,
     consumers: ConsumerRegistry,
+    policies: PolicyRegistry,
 ) -> ChallengeService:
     config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
     return ChallengeService(
         challenges=store,
         otp=OtpSimulator(config=config),
-        biometrics=BiometricsSimulator(config=config, overrides=DEMO_BIOMETRIC_CAPTURES),
+        biometrics=_biometrics(settings),
         password=TransactionalPasswordSimulator(config=config),
         prices=prices,
         consumers=consumers,
@@ -166,6 +176,8 @@ def _challenge_service(
         idempotency=idem,
         locks=locks,
         timeout_ms=settings.factor_timeout_ms,
+        suspensions=store,
+        policies=policies,
     )
 
 
@@ -204,13 +216,15 @@ def build_runtime(
     idem = idempotency or InMemoryIdempotencyStore()
     prices = prices or synthetic_price_catalog()
     consumers = consumers or synthetic_registry()
+    policies = policies or InMemoryPolicyRegistry()
     decisions = DecisionService(
         consumers=consumers,
         enricher=_enricher(settings, prices),
         prices=prices,
         journal=journal,
         idempotency=idem,
-        policies=policies or InMemoryPolicyRegistry(),
+        policies=policies,
+        suspensions=challenge_store,
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
     )
@@ -224,6 +238,7 @@ def build_runtime(
             challenge_locks or InMemoryIdempotencyStore(ttl=challenge_lock_ttl(settings)),
             prices,
             consumers,
+            policies,
         ),
         inspection=InspectionService(
             audit=audit_log, costs=cost_ledger, challenges=challenge_store, consumers=consumers

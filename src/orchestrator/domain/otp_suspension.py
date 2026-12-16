@@ -1,0 +1,120 @@
+"""Face on profile change and OTP suspension (rule fine-tuning, block 2, step 3; ADR-0027).
+
+Product-owner strategy:
+
+- every profile change is confirmed with face 1:1 (policy-v4 bands);
+- a customer without an enrolled face cannot do that, so the change goes to manual review;
+- a definitive face failure on a profile change (attempts exhausted) denies the change and
+  suspends OTP for the customer: no OTP is chosen for them in any use case, and decisions say
+  ``OTP_SUSPENDED_FACE_REQUIRED`` so the app can ask them to validate their face;
+- a passed face challenge (any use case) restores OTP.
+
+Suspensions and restorations are append-only events; the latest one is the customer's state.
+Pure: the reads and writes live in the application and the adapters.
+"""
+
+from collections.abc import Iterable
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, field_validator
+
+from orchestrator.domain.decision import Decision
+from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
+from orchestrator.domain.primitives import FROZEN, Identifier
+
+#: Reason code of a decision that could not use OTP because it is suspended.
+OTP_SUSPENDED = "OTP_SUSPENDED_FACE_REQUIRED"
+#: Reason code of a decision sent to manual review because there is no face to compare.
+FACE_NOT_ENROLLED = "FACE_NOT_ENROLLED"
+#: Reason code of a challenge whose face failure suspended OTP.
+OTP_SUSPENDED_BY_FACE_FAILURE = "OTP_SUSPENDED_BY_FACE_FAILURE"
+#: Reason code of a challenge whose passed face restored OTP.
+OTP_RESTORED_BY_FACE = "OTP_RESTORED_BY_FACE"
+
+
+def _canonical_use_cases(value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
+    """Sorted and unique, so the policy's content hash does not depend on the file's order."""
+    return tuple(sorted(set(value)))
+
+
+class OtpSuspensionRule(BaseModel):
+    """Part of a policy: a definitive face failure on these use cases suspends OTP."""
+
+    model_config = FROZEN
+
+    on_face_failure: tuple[UseCase, ...]
+
+    @field_validator("on_face_failure")
+    @classmethod
+    def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
+        return _canonical_use_cases(value)
+
+
+class FaceEnrollmentRule(BaseModel):
+    """Part of a policy: without an enrolled face, these use cases go to manual review."""
+
+    model_config = FROZEN
+
+    manual_review_without_face: tuple[UseCase, ...]
+
+    @field_validator("manual_review_without_face")
+    @classmethod
+    def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
+        return _canonical_use_cases(value)
+
+
+class SuspensionKind(StrEnum):
+    SUSPENDED = "suspended"
+    RESTORED = "restored"
+
+
+class OtpSuspensionEvent(BaseModel):
+    """One append-only change of a subject's OTP state, caused by a face challenge."""
+
+    model_config = FROZEN
+
+    suspension_event_id: UUID
+    subject_id: Identifier
+    kind: SuspensionKind
+    challenge_id: UUID
+    event_id: UUID
+    occurred_at: AwareDatetime
+
+
+def is_suspended(events: Iterable[OtpSuspensionEvent]) -> bool:
+    """Whether the latest event (by time) suspends OTP; no events: not suspended."""
+    latest = max(events, key=lambda e: e.occurred_at, default=None)
+    return latest is not None and latest.kind is SuspensionKind.SUSPENDED
+
+
+def suspension_change(
+    *,
+    use_case: UseCase,
+    face_failed: bool,
+    face_passed: bool,
+    suspended: bool,
+    rule: OtpSuspensionRule | None,
+) -> SuspensionKind | None:
+    """What a face challenge that just ended does to the subject's OTP state.
+
+    A failure suspends only on a use case the active policy names (and only if not already
+    suspended); a pass restores only a suspended subject. Anything else changes nothing.
+    """
+    if face_failed and not suspended and rule is not None and use_case in rule.on_face_failure:
+        return SuspensionKind.SUSPENDED
+    if face_passed and suspended:
+        return SuspensionKind.RESTORED
+    return None
+
+
+def manual_review_without_face(decision: Decision) -> Decision:
+    """The decision when the face challenge cannot happen: no enrolled face to compare."""
+    return Decision(
+        event_id=decision.event_id,
+        outcome=Outcome.MANUAL_REVIEW,
+        required_assurance=AssuranceLevel.NONE,
+        selected_factor=None,
+        policy_version=decision.policy_version,
+        reason_codes=(*decision.reason_codes, FACE_NOT_ENROLLED),
+    )

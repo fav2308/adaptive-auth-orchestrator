@@ -1,5 +1,6 @@
-# Policy v4: policy-v3 plus the block 2 decisions of the product owner (ADR-0026).
-# Change versus v3: [sim_check] (carrier SIM check before an OTP).
+# Policy v4: policy-v3 plus the block 2 decisions of the product owner (ADR-0026, ADR-0027).
+# Changes versus v3: [sim_check] (carrier SIM check before an OTP); every profile change asks for
+# face 1:1 ([use_cases.profile_change] first band), [face_enrollment] and [otp_suspension].
 # All other thresholds are SYNTHETIC placeholders pending product-owner calibration.
 # Outcomes: "allow", "deny", "manual_review" or "step_up:<low|substantial|high>".
 # The security floors per use case live in code and are applied after this policy.
@@ -9,6 +10,15 @@ version = "policy-v4"
 # answer, rules OTP out and the next eligible factor is chosen (ADR-0026).
 [sim_check]
 max_days = 7
+
+# A profile change by a customer without an enrolled face goes to manual review (ADR-0027).
+[face_enrollment]
+manual_review_without_face = ["profile_change"]
+
+# A definitive face failure (attempts exhausted) on a profile change suspends OTP for the
+# customer in every use case until they pass a face challenge (ADR-0027).
+[otp_suspension]
+on_face_failure = ["profile_change"]
 
 [use_cases.login]
 min_confidence = 0.5
@@ -43,11 +53,12 @@ bands = [
   { max_score = 100, outcome = "manual_review" },
 ]
 
+# Every profile change is confirmed with face 1:1 (ADR-0027): the first band asks for HIGH too.
 [use_cases.profile_change]
 min_confidence = 0.7
 on_degraded = "step_up:high"
 bands = [
-  { max_score = 29, outcome = "allow" },
+  { max_score = 29, outcome = "step_up:high" },
   { max_score = 59, outcome = "step_up:high" },
   { max_score = 100, outcome = "manual_review" },
 ]

@@ -23,6 +23,7 @@ from orchestrator.domain.challenge import (
     FactorAttempt,
 )
 from orchestrator.domain.enums import AssuranceLevel, FactorType
+from orchestrator.domain.otp_suspension import OtpSuspensionEvent, SuspensionKind
 from orchestrator.ports.challenge_store import ChallengeStore
 from tests.factories import EVENT_ID, FIXED_NOW, make_context
 
@@ -50,6 +51,17 @@ def _attempt(seq: int, challenge_id: UUID = CID) -> FactorAttempt:
         result=AttemptResult.SENT,
         occurred_at=FIXED_NOW + timedelta(seconds=seq),
         provider_reference=f"otp-{seq}",
+    )
+
+
+def _suspension(minute: int, kind: SuspensionKind = SuspensionKind.SUSPENDED) -> OtpSuspensionEvent:
+    return OtpSuspensionEvent(
+        suspension_event_id=UUID(int=minute, version=4),
+        subject_id="subj-1",
+        kind=kind,
+        challenge_id=CID,
+        event_id=EVENT_ID,
+        occurred_at=FIXED_NOW + timedelta(minutes=minute),
     )
 
 
@@ -116,7 +128,12 @@ async def test_concurrent_attempts_with_same_seq_one_wins(engine: AsyncEngine) -
 
 
 @pytest.mark.parametrize(
-    ("table", "column"), [("challenge", "subject_id"), ("factor_attempt", "result")]
+    ("table", "column"),
+    [
+        ("challenge", "subject_id"),
+        ("factor_attempt", "result"),
+        ("otp_suspension_event", "kind"),
+    ],
 )
 @pytest.mark.parametrize(
     "statement", ["UPDATE {t} SET {c} = 'x'", "DELETE FROM {t}", "TRUNCATE {t} CASCADE"]
@@ -124,7 +141,22 @@ async def test_concurrent_attempts_with_same_seq_one_wins(engine: AsyncEngine) -
 async def test_database_enforces_append_only(
     engine: AsyncEngine, table: str, column: str, statement: str
 ) -> None:
-    await _record(engine, challenge=CHALLENGE, attempts=[_attempt(1)])
+    await _record(engine, challenge=CHALLENGE, attempts=[_attempt(1)], suspension=_suspension(1))
     with pytest.raises(DBAPIError, match="append-only"):
         async with engine.begin() as conn:
             await conn.execute(text(statement.format(t=table, c=column)))
+
+
+async def test_otp_suspensions_round_trip_in_order(engine: AsyncEngine) -> None:
+    """ADR-0027: written with the attempt in one unit; read back oldest first."""
+    store = PostgresChallengeStore(engine)
+    await _record(engine, challenge=CHALLENGE, suspension=_suspension(5))
+    await _record(engine, suspension=_suspension(9, SuspensionKind.RESTORED))
+    assert list(await store.otp_suspensions("subj-1")) == [
+        _suspension(5),
+        _suspension(9, SuspensionKind.RESTORED),
+    ]
+    assert await store.otp_suspensions("subj-2") == ()
+    with pytest.raises(DuplicateEntryError):  # same id: nothing else is written either
+        await _record(engine, suspension=_suspension(5))
+    assert len(await PostgresAuditLog(engine).read()) == 2

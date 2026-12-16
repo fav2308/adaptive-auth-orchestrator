@@ -21,6 +21,7 @@ from orchestrator.domain.audit import AuditEntry
 from orchestrator.domain.budget import BudgetAlert, apply_budgets, budget_audit, budget_period
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.cost import CostEvent
+from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 
 
 class InMemoryDecisionJournal:
@@ -47,9 +48,10 @@ class InMemoryDecisionJournal:
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
         budgets: Mapping[str, Decimal | None] | None = None,
+        suspension: OtpSuspensionEvent | None = None,
     ) -> AuditEntry:
         async with self._lock:
-            self.challenges.check_writable(challenge, attempts)
+            self.challenges.check_writable(challenge, attempts, suspension)
             alerts: tuple[BudgetAlert, ...] = ()
             if budgets is not None:
                 spent = {
@@ -64,7 +66,7 @@ class InMemoryDecisionJournal:
                 payload = {**payload, "budget": budget_audit(cost_events, alerts)}
             await self.costs.append(cost_events)
             self.costs.append_alerts(alerts)
-            self.challenges.write(challenge, attempts)
+            self.challenges.write(challenge, attempts, suspension)
             entry = await self.audit.append(
                 audit_id=audit_id,
                 type=audit_type,

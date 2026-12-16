@@ -69,12 +69,19 @@ class BiometricsSimulator:
     overrides: Mapping[str, bool] = field(default_factory=dict)
     #: Capture references for which the provider always fails.
     failing_keys: frozenset[str] = frozenset()
+    #: Subjects without an enrolled face (ADR-0027); everyone else is enrolled.
+    not_enrolled: frozenset[str] = frozenset()
     name: str = "biometrics-sim"
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.pass_rate <= 1.0:
             msg = "pass_rate must be in [0, 1]"
             raise ValueError(msg)
+
+    async def enrolled(self, subject_id: str) -> bool:
+        """Whether a face is enrolled for the subject (``failing_keys`` match subject ids too)."""
+        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        return subject_id not in self.not_enrolled
 
     async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
         await simulate_call(self.config, self.name, capture_reference, self.failing_keys)

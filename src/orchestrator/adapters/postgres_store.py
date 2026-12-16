@@ -30,6 +30,7 @@ from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.enums import AssuranceLevel
+from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 from orchestrator.domain.showback import ShowbackLine
 from orchestrator.infra.db import (
     audit_event,
@@ -37,6 +38,7 @@ from orchestrator.infra.db import (
     budget_spend,
     cost_event,
     factor_attempt,
+    otp_suspension_event,
 )
 from orchestrator.infra.db import challenge as challenge_table
 
@@ -388,6 +390,7 @@ class PostgresDecisionJournal:
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
         budgets: Mapping[str, Decimal | None] | None = None,
+        suspension: OtpSuspensionEvent | None = None,
     ) -> AuditEntry:
         alerts: tuple[BudgetAlert, ...] = ()
         try:
@@ -398,6 +401,10 @@ class PostgresDecisionJournal:
                 if challenge is not None:
                     await _insert_challenge(conn, challenge)
                 await _insert_attempts(conn, attempts)
+                if suspension is not None:
+                    await conn.execute(
+                        insert(otp_suspension_event).values(**suspension.model_dump(mode="python"))
+                    )
                 cost_events, alerts = await _write_costs(conn, cost_events, budgets, timestamp)
                 if budgets is not None:
                     payload = {**payload, "budget": budget_audit(cost_events, alerts)}
@@ -426,6 +433,20 @@ class PostgresChallengeStore:
         async with self._engine.connect() as conn:
             row = (await conn.execute(query)).first()
         return _challenge_from_row(row) if row else None
+
+    async def otp_suspensions(self, subject_id: str) -> tuple[OtpSuspensionEvent, ...]:
+        query = (
+            select(otp_suspension_event)
+            .where(otp_suspension_event.c.subject_id == subject_id)
+            .order_by(
+                otp_suspension_event.c.occurred_at, otp_suspension_event.c.suspension_event_id
+            )
+        )
+        async with self._engine.connect() as conn:
+            return tuple(
+                OtpSuspensionEvent.model_validate(dict(r._mapping))
+                for r in await conn.execute(query)
+            )
 
     async def attempts(self, challenge_id: UUID) -> tuple[FactorAttempt, ...]:
         query = (

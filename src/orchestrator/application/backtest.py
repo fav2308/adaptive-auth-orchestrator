@@ -14,6 +14,7 @@ Two views of fraud (ADR-0025):
   attack x factor matrix. A step-up with a factor the attacker defeats is not a stop.
 """
 
+import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
 
 from orchestrator.application.enrichment import BILLABLE_STATUSES
 from orchestrator.domain.attack_matrix import ATTACK_MATRIX_V1, AttackMatrix
+from orchestrator.domain.challenge import DEFAULT_MAX_ATTEMPTS
 from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, Outcome
@@ -32,6 +34,7 @@ from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factors import FACTOR_CATALOG_V1, FactorChoice, FactorSpec
 from orchestrator.domain.features import FEATURE_SET_VERSION
 from orchestrator.domain.finalize import finalize
+from orchestrator.domain.otp_suspension import OTP_SUSPENDED
 from orchestrator.domain.policy import Policy, evaluate
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.risk import RiskAssessment
@@ -112,6 +115,10 @@ class Metrics(BaseModel):
     attacks_stopped: int = 0
     #: Fraud value allowed plus the value stepped up with a factor the attacker defeats.
     fraud_value_unstopped_brl: Decimal = Decimal(0)
+    #: OTP suspensions after a failed face on a profile change, and legitimate events moved
+    #: off OTP because of one (ADR-0027). Defaults keep older reports loadable.
+    otp_suspensions: int = 0
+    legit_otp_suspended_events: int = 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -234,6 +241,8 @@ class _Tally:
                     "legit_denied",
                     "legit_review",
                     "fraud_stopped",
+                    "otp_suspensions",
+                    "legit_otp_suspended_events",
                 )
             },
             attacks_stopped=len(self.attacks_stopped),
@@ -251,6 +260,16 @@ class _Tally:
 
 
 MAX_FRICTION = 5
+#: Verification attempts of a challenge.
+_FACE_ATTEMPTS = DEFAULT_MAX_ATTEMPTS
+
+
+def _stable_unit(*parts: object) -> float:
+    """A reproducible float in [0, 1) from the parts (the replay must be deterministic)."""
+    digest = hashlib.sha256(":".join(str(p) for p in parts).encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
 _BLOCKING = frozenset({Outcome.DENY, Outcome.MANUAL_REVIEW})
 _OUTCOME_KEY: Mapping[Outcome, str] = {
     Outcome.ALLOW: "allowed",
@@ -288,6 +307,8 @@ class BacktestReport(BaseModel):
 @dataclass
 class _Run:
     candidate: Candidate
+    #: Subjects whose OTP is suspended in this replay (ADR-0027).
+    suspended: set[str] = field(default_factory=set)
     overall: _Tally = field(default_factory=_Tally)
     by_use_case: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
     by_scenario: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
@@ -408,11 +429,25 @@ class Backtester:
         assessment = run.candidate.scorer.run(event, item.signals, view)
         result = evaluate(event, assessment, run.candidate.policy, override=override)
         decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
+        excluded: frozenset[FactorType] = frozenset()
+        reasons: tuple[str, ...] = ()
+        moved_off_otp = False
+        if event.subject_id in run.suspended and decision.selected_factor in OTP_FACTORS:
+            excluded, reasons, moved_off_otp = OTP_FACTORS, (OTP_SUSPENDED,), True
+            decision, choice = finalize(
+                event,
+                assessment,
+                result,
+                self.factor_catalog,
+                factor_costs,
+                excluded=excluded,
+                extra_reasons=reasons,
+            )
         rule = run.candidate.policy.sim_check
         if rule is not None and decision.selected_factor in OTP_FACTORS:
             if item.sim is not None:
                 enrichment += sim_price
-            excluded, reason = sim_check_exclusions(rule, item.sim)
+            sim_excluded, reason = sim_check_exclusions(rule, item.sim)
             if reason is not None:
                 decision, choice = finalize(
                     event,
@@ -420,9 +455,10 @@ class Backtester:
                     result,
                     self.factor_catalog,
                     factor_costs,
-                    excluded=excluded,
-                    extra_reasons=(reason,),
+                    excluded=excluded | sim_excluded,
+                    extra_reasons=(*reasons, reason),
                 )
+        suspended_now = self._face_outcome(run, item, decision)
         for tally in (
             run.overall,
             run.by_use_case[event.context.use_case.value],
@@ -430,6 +466,38 @@ class Backtester:
         ):
             tally.enrichment += enrichment
             tally.add(item, decision, choice, self.attack_matrix)
+            tally.counts["otp_suspensions"] += suspended_now
+            tally.counts["legit_otp_suspended_events"] += moved_off_otp and not item.is_fraud
+
+    def _face_outcome(self, run: _Run, item: LabeledEvent, decision: Decision) -> bool:
+        """Simulate the face challenge's end and its effect on OTP (ADR-0027).
+
+        The attacker fails face when the matrix says face resists the attack; the customer
+        (or an attacker face does not stop) fails it for good only if all attempts fail, with
+        the factor's success rate per attempt, decided by a stable hash of the event. Returns
+        whether this event suspended OTP. Every subject is assumed to have a face enrolled.
+        """
+        if decision.selected_factor is not FactorType.FACE_BIOMETRICS:
+            return False
+        subject = item.event.subject_id
+        if item.is_fraud and self.attack_matrix.resists(item.scenario, FactorType.FACE_BIOMETRICS):
+            passed = False
+        else:
+            spec = next(s for s in self.factor_catalog if s.factor is FactorType.FACE_BIOMETRICS)
+            fail_for_good = (1 - spec.expected_success_rate) ** _FACE_ATTEMPTS
+            passed = _stable_unit(item.event.event_id) >= fail_for_good
+        if passed:
+            run.suspended.discard(subject)
+            return False
+        rule = run.candidate.policy.otp_suspension
+        if (
+            rule is None
+            or subject in run.suspended
+            or item.event.context.use_case not in rule.on_face_failure
+        ):
+            return False
+        run.suspended.add(subject)
+        return True
 
 
 _ROWS: tuple[tuple[str, str, str], ...] = (
@@ -443,6 +511,8 @@ _ROWS: tuple[tuple[str, str, str], ...] = (
     ("legit_mean_friction", "Legit mean friction (0-5)", "number"),
     ("legit_denied", "Legit events denied", "number"),
     ("legit_review", "Legit events sent to review", "number"),
+    ("otp_suspensions", "OTP suspensions (failed face on profile change)", "number"),
+    ("legit_otp_suspended_events", "Legit events moved off OTP by a suspension", "number"),
     ("cost_per_1k_events_brl", "Estimated cost per 1k events (BRL)", "number"),
 )
 

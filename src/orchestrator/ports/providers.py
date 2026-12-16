@@ -46,3 +46,14 @@ class SimSwapProvider(Protocol):
     async def last_change(self, subject_id: str) -> SimSignal:
         """When the SIM behind the subject's number last changed, or raise ``ProviderError``."""
         ...
+
+
+class FaceEnrollmentProvider(Protocol):
+    """Whether the subject has a face enrolled for 1:1 match (ADR-0027). Free lookup."""
+
+    @property
+    def name(self) -> str: ...
+
+    async def enrolled(self, subject_id: str) -> bool:
+        """``True`` if a face is enrolled for the subject, or raise ``ProviderError``."""
+        ...

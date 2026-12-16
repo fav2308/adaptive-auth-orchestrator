@@ -12,6 +12,7 @@ erDiagram
     policy_version ||--o{ decision : applied
     decision ||--o{ challenge : may_create
     challenge ||--o{ factor_attempt : has
+    challenge ||--o{ otp_suspension_event : "may suspend or restore OTP"
     price_catalog ||--o{ cost_event : prices
     consumer ||--o{ cost_event : "pays (triggered)"
     auth_event ||--o{ audit_event : logs
@@ -35,6 +36,7 @@ erDiagram
 | `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
 | `challenge` | `challenge_id`, `event_id` (indexed, not unique: one challenge per decision), consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
 | `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer) |
+| `otp_suspension_event` | `suspension_event_id`, `subject_id`, `kind` (suspended/restored), `challenge_id`, `event_id`, `occurred_at`; the latest row per subject is its OTP state (ADR-0027) |
 | `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
 | `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
 | `budget_alert` | `alert_id`, `cost_center`, `period` (YYYY-MM, Brasília), `threshold_pct` (80/100), `budget_brl`, `spent_brl`, `triggered_by_event_id`, `raised_at`; unique per cost center, period and threshold |
@@ -50,12 +52,13 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `cost_event`, `audit_event` | Postgres `0001`; `over_budget` added in `0007` |
 | `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008); `event_id` no longer unique in `0008` |
 | `price_entry` | Postgres `0003` (ADR-0009) |
+| `otp_suspension_event` | Postgres `0013` (ADR-0027) |
 | `consumer_version` | Postgres `0004` (ADR-0009) |
 | `api_key`, `api_key_revocation` | Postgres `0005` (ADR-0010) |
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 

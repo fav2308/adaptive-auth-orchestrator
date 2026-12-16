@@ -102,13 +102,15 @@ def test_a_top_level_sim_check_is_read_and_unknown_sections_are_refused(tmp_path
         load_policy_file(path)
 
 
-def test_policies_without_a_sim_check_keep_the_hash_they_were_registered_with() -> None:
-    """content_hash leaves the later field out when unset: no stored hash changes."""
+def test_policies_without_the_later_sections_keep_the_hash_they_were_registered_with() -> None:
+    """content_hash leaves the later fields out when unset: no stored hash changes."""
+    later = ("sim_check", "otp_suspension", "face_enrollment")
     for policy in synthetic_policies():
-        if policy.sim_check is not None:
+        if any(getattr(policy, key) is not None for key in later):
             continue
         data = policy.model_dump(mode="json")
-        del data["sim_check"]
+        for key in later:
+            del data[key]
         canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
         assert content_hash(policy) == hashlib.sha256(canonical.encode()).hexdigest()
     # The hash policy-v1 has had since it was first registered.

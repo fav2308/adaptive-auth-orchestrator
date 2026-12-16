@@ -1,9 +1,10 @@
 """Backtest engine on hand-built labeled events (ADR-0017)."""
 
+import dataclasses
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -28,7 +29,7 @@ from orchestrator.domain.signals import (
     ProviderStatus,
     Signals,
 )
-from orchestrator.domain.sim_check import SimSignal
+from orchestrator.domain.sim_check import SimCheckRule, SimSignal
 from orchestrator.ports.backtest import LabeledEvent
 from tests.factories import FIXED_NOW, make_context, make_event
 from tests.unit.domain.test_features import device, subject
@@ -283,9 +284,10 @@ def test_reports_saved_before_the_attack_matrix_still_load() -> None:
 
 
 def test_the_sim_check_moves_a_sim_swap_off_otp() -> None:
-    """ADR-0026: with policy-v4, an OTP after a recent SIM change becomes biometrics."""
+    """ADR-0026: with the SIM check, an OTP after a recent SIM change becomes biometrics."""
     v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
-    v4 = load_policy_file(POLICIES_DIR / "policy-v4.toml")
+    # v3 plus the SIM check only (policy-v4 also asks for face on every profile change).
+    v4 = v3.model_copy(update={"version": "policy-sim-only", "sim_check": SimCheckRule(max_days=7)})
 
     def change(hour: int, sim: SimSignal | None, scenario: str = "sim_swap") -> LabeledEvent:
         item = _item(hour, fraud=scenario != "legitimate", scenario=scenario, attack="s1")
@@ -324,3 +326,40 @@ def test_the_sim_check_moves_a_sim_swap_off_otp() -> None:
     # The legitimate user keeps the OTP; only the answered checks are billed (R$ 0.04 each).
     assert after.legit_step_up_factors == {"otp_whatsapp": 1}
     assert after.enrichment_cost_brl - before.enrichment_cost_brl == Decimal("0.0800")
+
+
+def test_a_failed_face_on_profile_change_suspends_otp_in_the_replay() -> None:
+    """ADR-0027: the attacker fails face on the profile change; OTP is then suspended for
+    the subject, so their next login asks for face too, until the customer passes it."""
+    v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
+    v4 = load_policy_file(POLICIES_DIR / "policy-v4.toml")
+
+    def on(hour: int, item: LabeledEvent) -> LabeledEvent:
+        event = item.event.model_copy(update={"event_id": UUID(int=hour, version=4)})
+        return dataclasses.replace(item, event=event)
+
+    emulator = _signals(emulator=True)
+    ato = {"fraud": True, "scenario": "account_takeover", "attack": "a9", "subject_id": "subj-v"}
+    items = [
+        on(1, _item(1, use_case=UseCase.PROFILE_CHANGE, **ato)),  # type: ignore[arg-type]
+        on(2, _item(2, signals=emulator, **ato)),  # type: ignore[arg-type]
+        on(3, _item(3, signals=emulator, subject_id="subj-v")),  # the customer: face, passes
+        on(4, _item(4, signals=emulator, subject_id="subj-v")),  # restored: OTP again
+    ]
+    report = Backtester(_Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog()).run(
+        [Candidate(SCORERS["rules-v1"], v3), Candidate(SCORERS["rules-v1"], v4)],
+        START,
+        END,
+        priced_at=FIXED_NOW,
+    )
+    before, after = (c.overall for c in report.candidates)
+    assert before.fraud_step_up_factors == {"otp_whatsapp": 2}
+    assert before.fraud_stopped == 0
+    assert (before.otp_suspensions, before.legit_otp_suspended_events) == (0, 0)
+    assert after.fraud_step_up_factors == {"face_biometrics": 2}
+    assert after.fraud_stopped == 2
+    assert after.legit_step_up_factors == {"face_biometrics": 1, "otp_whatsapp": 1}
+    assert (after.otp_suspensions, after.legit_otp_suspended_events) == (1, 1)
+    profile = report.candidates[1].by_use_case["profile_change"]
+    assert profile.otp_suspensions == 1
+    assert "OTP suspensions (failed face on profile change)" in render_markdown(report)
