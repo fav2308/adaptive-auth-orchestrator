@@ -21,11 +21,20 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - `GET /v1/showback` (JSON and CSV), scoped to the caller's cost center (ADR-0012)
   - `/inspect` Phase 2: challenges with one-click answers, budget meters, spend by category,
     decisions by outcome, shadow column
-  - Migrations 0002–0007; CLI groups `prices`, `consumers`, `apikeys`, `policies`
+  - Migrations 0002–0009; CLI groups `prices`, `consumers`, `apikeys`, `policies`
 ### Changed
 - `consumer_id` in request bodies is optional; when sent it must match the API key (403
   `CONSUMER_MISMATCH`). Requests without a valid key get 401.
 - FR-10 no longer degrades the factor at 100% of the budget (product decision C).
+### Fixed (Phase 2 code review)
+- Challenges reject an unknown or inactive consumer (403).
+- One dispatch/verification per challenge at a time (409 `CHALLENGE_BUSY`): concurrent requests
+  no longer bill the provider twice while recording one cost event.
+- Budget check reads an append-only month-to-date total (`budget_spend`) instead of summing the
+  month under the global lock.
+- `prices load` refuses a backdated price for an item that already has one.
+- Deciding an event again with step-up opens a new challenge instead of failing with 500;
+  `DuplicateEntryError` maps to 409 `DUPLICATE_ENTRY`.
 - Local inspection page at `/inspect` (ADR-0007): recent decisions, showback per cost center,
   audit-chain verification and 12 one-click demo scenarios. Disabled unless `AAO_INSPECT_ENABLED=true`.
 - Phase 1 decision core:

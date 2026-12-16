@@ -84,6 +84,7 @@ async def _harness(
     biometrics: Any = None,
     timeout_ms: int = 1000,
     consumers: Any = None,
+    locks: Any = None,
 ) -> _Harness:
     clock = _Clock()
     journal = InMemoryDecisionJournal(InMemoryAuditLog(), InMemoryCostLedger())
@@ -116,6 +117,7 @@ async def _harness(
         consumers=consumers or synthetic_registry(),
         journal=journal,
         idempotency=InMemoryIdempotencyStore(),
+        locks=locks or InMemoryIdempotencyStore(),
         timeout_ms=timeout_ms,
         clock=clock,
         id_factory=_Ids(),
@@ -405,3 +407,81 @@ async def test_factor_cost_counts_against_the_budget_without_changing_the_flow()
     dispatch_entry = (await h.journal.audit.for_event(EVENT_ID))[1]
     payload: Any = dispatch_entry.payload
     assert payload["budget"]["over_budget_cost_event_ids"] == [str(cost.cost_event_id)]
+
+
+# --- review fixes: registered consumer, one provider call per challenge at a time ----------
+
+
+async def test_inactive_or_unknown_consumer_cannot_use_its_challenges() -> None:
+    from orchestrator.adapters.consumer_registry_memory import (
+        SYNTHETIC_CONSUMERS,
+        InMemoryConsumerRegistry,
+    )
+    from orchestrator.domain.errors import ConsumerRejectedError
+
+    cards = SYNTHETIC_CONSUMERS[0]
+    registry = InMemoryConsumerRegistry([cards.model_copy(update={"active": False})])
+    h = await _harness(consumers=registry)
+    for call in (
+        lambda: h.service.view("cards-app", CID),
+        lambda: h.dispatch(),
+        lambda: h.verify(F.OTP_WHATSAPP, DEMO_OTP_CODE),
+    ):
+        with pytest.raises(ConsumerRejectedError) as exc:
+            await call()
+        assert exc.value.code == "CONSUMER_INACTIVE"
+    assert await h.costs() == []
+    assert await h.journal.challenges.attempts(CID) == ()
+
+    unknown = await _harness(consumers=InMemoryConsumerRegistry([]))
+    with pytest.raises(ConsumerRejectedError) as exc:
+        await unknown.dispatch()
+    assert exc.value.code == "UNKNOWN_CONSUMER"
+
+
+class _GatedBiometrics:
+    """Counts provider calls; each one waits until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.release = asyncio.Event()
+
+    async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
+        self.calls += 1
+        await self.release.wait()
+        return BiometricVerification(passed=False, provider_reference="bio-1", liveness_score=0.1)
+
+
+async def test_concurrent_verification_calls_the_provider_once() -> None:
+    bio = _GatedBiometrics()
+    h = await _harness(factor=F.FACE_BIOMETRICS, assurance=AssuranceLevel.HIGH, biometrics=bio)
+    first = asyncio.create_task(h.verify(F.FACE_BIOMETRICS, "cap-a"))
+    await asyncio.sleep(0)  # the first request now holds the lock, inside the provider call
+    with pytest.raises(ChallengeError) as exc:
+        await h.verify(F.FACE_BIOMETRICS, "cap-b")
+    assert exc.value.code == "CHALLENGE_BUSY"
+    bio.release.set()
+    assert (await first)["last_attempt"]["result"] == "rejected"
+    assert bio.calls == 1  # the provider billed once, and the ledger holds exactly that charge
+    assert len(await h.costs()) == 1
+
+
+async def test_lock_is_released_after_success_and_failure() -> None:
+    locks = InMemoryIdempotencyStore()
+    h = await _harness(locks=locks)
+    await h.dispatch()
+    with pytest.raises(ChallengeError):  # wrong factor: the step fails inside the lock
+        await h.verify(F.OTP_SMS, DEMO_OTP_CODE)
+    assert (await h.verify(F.OTP_WHATSAPP, DEMO_OTP_CODE))["final_outcome"] == "allow"
+    assert await locks.reserve("challenge:lock", str(CID), "lock") is None  # free again
+
+
+async def test_busy_request_releases_its_idempotency_key_for_a_retry() -> None:
+    locks = InMemoryIdempotencyStore()
+    h = await _harness(locks=locks)
+    await locks.reserve("challenge:lock", str(CID), "lock")  # another worker holds it
+    with pytest.raises(ChallengeError) as exc:
+        await h.service.dispatch("cards-app", CID, "retry-me")
+    assert exc.value.code == "CHALLENGE_BUSY"
+    await locks.release("challenge:lock", str(CID))
+    assert (await h.service.dispatch("cards-app", CID, "retry-me")).response["dispatched"]

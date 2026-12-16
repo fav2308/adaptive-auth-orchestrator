@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Protocol
 
 from redis.asyncio import Redis
@@ -55,7 +56,7 @@ from orchestrator.adapters.simulators import (
     SimulatorConfig,
 )
 from orchestrator.application.auth import Authenticator
-from orchestrator.application.challenge_service import ChallengeService
+from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
@@ -118,6 +119,7 @@ def _challenge_service(
     journal: DecisionJournal,
     store: ChallengeStore,
     idem: IdempotencyStore,
+    locks: IdempotencyStore,
     prices: PriceCatalog,
     consumers: ConsumerRegistry,
 ) -> ChallengeService:
@@ -131,8 +133,14 @@ def _challenge_service(
         consumers=consumers,
         journal=journal,
         idempotency=idem,
+        locks=locks,
         timeout_ms=settings.factor_timeout_ms,
     )
+
+
+def challenge_lock_ttl(settings: Settings) -> timedelta:
+    """Long enough for the slowest dispatch (two sends at the factor timeout, plus margin)."""
+    return max(LOCK_TTL, timedelta(milliseconds=settings.factor_timeout_ms * 5))
 
 
 def build_runtime(
@@ -140,6 +148,7 @@ def build_runtime(
     *,
     stores: Stores | None = None,
     idempotency: IdempotencyStore | None = None,
+    challenge_locks: IdempotencyStore | None = None,
     prices: PriceCatalog | None = None,
     consumers: ConsumerRegistry | None = None,
     api_keys: ApiKeyStore | None = None,
@@ -167,7 +176,15 @@ def build_runtime(
     )
     return Runtime(
         decisions=decisions,
-        challenges=_challenge_service(settings, journal, challenge_store, idem, prices, consumers),
+        challenges=_challenge_service(
+            settings,
+            journal,
+            challenge_store,
+            idem,
+            challenge_locks or InMemoryIdempotencyStore(ttl=challenge_lock_ttl(settings)),
+            prices,
+            consumers,
+        ),
         inspection=InspectionService(
             audit=audit_log, costs=cost_ledger, challenges=challenge_store, consumers=consumers
         ),
@@ -203,6 +220,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
     async with AsyncExitStack() as stack:
         stores: Stores | None = None
         idempotency: IdempotencyStore | None = None
+        challenge_locks: IdempotencyStore | None = None
         prices: PriceCatalog | None = None
         consumers: ConsumerRegistry | None = None
         api_keys: ApiKeyStore | None = None
@@ -228,10 +246,15 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
             idempotency = RedisIdempotencyStore(client)
+            # Shared across processes: one dispatch/verification per challenge at a time.
+            challenge_locks = RedisIdempotencyStore(
+                client, ttl=challenge_lock_ttl(settings), prefix="aao:challenge-lock"
+            )
         yield build_runtime(
             settings,
             stores=stores,
             idempotency=idempotency,
+            challenge_locks=challenge_locks,
             prices=prices,
             consumers=consumers,
             api_keys=api_keys,

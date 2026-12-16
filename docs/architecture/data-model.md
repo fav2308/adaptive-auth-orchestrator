@@ -33,11 +33,12 @@ erDiagram
 | `policy_version` | `version`, `document` (JSONB), `content_sha256`, `registered_by`, `registered_at` (immutable) |
 | `policy_transition` | `seq`, `version`, `from_status`, `to_status` (draft/shadow/active/retired), `approved_by`, `changed_at` |
 | `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
-| `challenge` | `challenge_id`, `event_id`, consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
+| `challenge` | `challenge_id`, `event_id` (indexed, not unique: one challenge per decision), consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
 | `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer) |
 | `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
 | `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
 | `budget_alert` | `alert_id`, `cost_center`, `period` (YYYY-MM, Brasília), `threshold_pct` (80/100), `budget_brl`, `spent_brl`, `triggered_by_event_id`, `raised_at`; unique per cost center, period and threshold |
+| `budget_spend` | `seq`, `cost_center`, `period`, `spent_brl` (month-to-date after a write), `recorded_at`; the latest row per cost center and period is current |
 | `audit_event` | `sequence`, `audit_id`, `event_id`, `type`, `payload` (JSONB), `hash_prev`, `hash` (hash chain, ADR-0006), `timestamp` |
 
 Rules: money is `NUMERIC(12,4)` BRL; prices frozen in `cost_event`; `cost_event` for shared
@@ -47,12 +48,13 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | Table | Where |
 |---|---|
 | `cost_event`, `audit_event` | Postgres `0001`; `over_budget` added in `0007` |
-| `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008) |
+| `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008); `event_id` no longer unique in `0008` |
 | `price_entry` | Postgres `0003` (ADR-0009) |
 | `consumer_version` | Postgres `0004` (ADR-0009) |
 | `api_key`, `api_key_revocation` | Postgres `0005` (ADR-0010) |
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
+| `budget_spend` | Postgres `0009` (ADR-0012) |
 | `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow` and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |

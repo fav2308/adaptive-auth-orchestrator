@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from orchestrator.adapters.budget_log import log_alerts
-from orchestrator.application.clock import new_id
+from orchestrator.application.clock import new_id, utc_now
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
 from orchestrator.domain.budget import (
     BudgetAlert,
@@ -31,7 +31,13 @@ from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.enums import AssuranceLevel
 from orchestrator.domain.showback import ShowbackLine
-from orchestrator.infra.db import audit_event, budget_alert, cost_event, factor_attempt
+from orchestrator.infra.db import (
+    audit_event,
+    budget_alert,
+    budget_spend,
+    cost_event,
+    factor_attempt,
+)
 from orchestrator.infra.db import challenge as challenge_table
 
 #: Arbitrary constant identifying the audit-chain lock ("AUDI").
@@ -65,6 +71,20 @@ async def _insert_costs(conn: AsyncConnection, events: Sequence[CostEvent]) -> N
 
 
 async def _spent(conn: AsyncConnection, cost_center: str, period: str) -> Decimal:
+    """Month-to-date spend before this write. Runs under the chain lock.
+
+    Reads the latest ``budget_spend`` total through its index. Only when the cost center has
+    no total for the month yet (first write of the month, or spend recorded before migration
+    0009) does it sum that month's cost events, once.
+    """
+    latest = await conn.scalar(
+        select(budget_spend.c.spent_brl)
+        .where(budget_spend.c.cost_center == cost_center, budget_spend.c.period == period)
+        .order_by(budget_spend.c.seq.desc())
+        .limit(1)
+    )
+    if latest is not None:
+        return Decimal(latest)
     start, end = period_bounds(period)
     total = (
         await conn.execute(
@@ -89,20 +109,40 @@ async def _raised(conn: AsyncConnection, keys: set[SpendKey]) -> frozenset[tuple
     return frozenset((r.cost_center, r.period, r.threshold_pct) for r in rows)
 
 
-async def _check_budgets(
+async def _write_costs(
     conn: AsyncConnection,
     events: Sequence[CostEvent],
-    budgets: Mapping[str, Decimal | None],
+    budgets: Mapping[str, Decimal | None] | None,
     at: datetime,
 ) -> tuple[tuple[CostEvent, ...], tuple[BudgetAlert, ...]]:
-    """Runs under the chain lock, so the month-to-date spend cannot change underneath."""
-    keys = {
-        (e.context.cost_center, budget_period(e.timestamp))
-        for e in events
-        if budgets.get(e.context.cost_center) is not None
-    }
+    """Insert cost events, keeping the month-to-date totals and the budget flags/alerts.
+
+    Must run under the chain lock: the totals read here cannot change underneath, and every
+    cost event goes through here so the ``budget_spend`` totals never drift.
+    """
+    if not events:
+        return (), ()
+    keys = {(e.context.cost_center, budget_period(e.timestamp)) for e in events}
     spent = {key: await _spent(conn, *key) for key in sorted(keys)}
-    flagged, alerts = apply_budgets(events, budgets, spent, await _raised(conn, keys), new_id, at)
+    flagged: tuple[CostEvent, ...] = tuple(events)
+    alerts: tuple[BudgetAlert, ...] = ()
+    if budgets is not None:
+        tracked = {k for k in keys if budgets.get(k[0]) is not None}
+        flagged, alerts = apply_budgets(
+            events, budgets, spent, await _raised(conn, tracked), new_id, at
+        )
+    await _insert_costs(conn, flagged)
+    totals = dict(spent)
+    for e in flagged:
+        key = (e.context.cost_center, budget_period(e.timestamp))
+        totals[key] += e.cost_brl
+    await conn.execute(
+        insert(budget_spend),
+        [
+            {"cost_center": cc, "period": period, "spent_brl": total, "recorded_at": at}
+            for (cc, period), total in sorted(totals.items())
+        ],
+    )
     if alerts:
         await conn.execute(insert(budget_alert), [a.model_dump() for a in alerts])
     return flagged, alerts
@@ -238,9 +278,13 @@ class PostgresCostLedger:
         self._engine = engine
 
     async def append(self, events: Sequence[CostEvent]) -> None:
+        """Standalone write (no budget flags); still keeps the month-to-date totals."""
         try:
             async with self._engine.begin() as conn:
-                await _insert_costs(conn, events)
+                await _lock_chain(conn)
+                await _write_costs(
+                    conn, events, None, max((e.timestamp for e in events), default=utc_now())
+                )
         except IntegrityError as exc:
             raise DuplicateEntryError(str(exc.orig)) from exc
 
@@ -340,12 +384,9 @@ class PostgresDecisionJournal:
                 if challenge is not None:
                     await _insert_challenge(conn, challenge)
                 await _insert_attempts(conn, attempts)
+                cost_events, alerts = await _write_costs(conn, cost_events, budgets, timestamp)
                 if budgets is not None:
-                    cost_events, alerts = await _check_budgets(
-                        conn, cost_events, budgets, timestamp
-                    )
                     payload = {**payload, "budget": budget_audit(cost_events, alerts)}
-                await _insert_costs(conn, cost_events)
                 entry = await _append_audit(
                     conn,
                     audit_id=audit_id,
