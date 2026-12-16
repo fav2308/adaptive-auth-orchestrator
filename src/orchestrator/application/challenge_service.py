@@ -6,12 +6,16 @@ effective results) and one audit entry linked to the decision's event.
 
 Answers (OTP code, password, biometric capture reference) are never stored, logged or
 included in the idempotency fingerprint.
+
+Only one dispatch or verification runs per challenge at a time (``locks``, shared across
+processes when Redis is configured). Without it, two concurrent requests would both call the
+provider, which bills both, while only one attempt and cost event could be recorded.
 """
 
 import asyncio
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TypeVar
 from uuid import UUID
@@ -36,14 +40,17 @@ from orchestrator.domain.challenge import (
     ensure_can_verify,
     final_outcome,
 )
+from orchestrator.domain.consumer import ConsumerRejection
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.enums import CostCategory, FactorType
+from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
     FactorSpec,
     NoEligibleFactorError,
     select_factor,
 )
+from orchestrator.domain.idempotency import IdempotencyConflictError
 from orchestrator.ports.challenge_store import ChallengeStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
@@ -58,6 +65,10 @@ from orchestrator.ports.providers import ProviderError
 
 T = TypeVar("T")
 _ZERO = Decimal("0.0000")
+#: Lock scope in the lock store; ``:`` cannot appear in a consumer_id (Identifier).
+_LOCK_SCOPE = "challenge:lock"
+#: A held lock expires after this, so a crashed worker cannot block a challenge for long.
+LOCK_TTL = timedelta(seconds=30)
 
 
 class _ProviderUnavailableError(Exception):
@@ -74,6 +85,9 @@ class ChallengeService:
     consumers: ConsumerRegistry
     journal: DecisionJournal
     idempotency: IdempotencyStore
+    #: Per-challenge mutex: an idempotency store (TTL ``LOCK_TTL``) used only for
+    #: reserve/release, never complete.
+    locks: IdempotencyStore
     factor_catalog: tuple[FactorSpec, ...] = field(default=FACTOR_CATALOG_V1)
     timeout_ms: int = 2000
     clock: Clock = utc_now
@@ -96,7 +110,7 @@ class ChallengeService:
             scope=consumer_id,
             key=idempotency_key,
             request={"op": "dispatch", "challenge_id": str(challenge_id)},
-            operation=lambda: self._dispatch(challenge),
+            operation=lambda: self._locked(challenge, lambda: self._dispatch(challenge)),
         )
 
     async def verify(
@@ -115,7 +129,9 @@ class ChallengeService:
             key=idempotency_key,
             # The answer is deliberately left out: it must not be persisted, even hashed.
             request={"op": "verify", "challenge_id": str(challenge_id), "factor": factor.value},
-            operation=lambda: self._verify(challenge, factor, answer),
+            operation=lambda: self._locked(
+                challenge, lambda: self._verify(challenge, factor, answer)
+            ),
         )
 
     # --- steps ----------------------------------------------------------------------------
@@ -196,11 +212,34 @@ class ChallengeService:
     # --- helpers --------------------------------------------------------------------------
 
     async def _load(self, consumer_id: str, challenge_id: UUID) -> Challenge:
+        """The caller's challenge; the caller must still be a registered, active consumer."""
+        consumer = await self.consumers.get(consumer_id)
+        if consumer is None:
+            raise ConsumerRejectedError(
+                ConsumerRejection.UNKNOWN_CONSUMER, "consumer is not registered"
+            )
+        if not consumer.active:
+            raise ConsumerRejectedError(ConsumerRejection.CONSUMER_INACTIVE, "consumer is inactive")
         challenge = await self.challenges.get(challenge_id)
         if challenge is None or challenge.context.consumer_id != consumer_id:
             msg = f"challenge {challenge_id} not found"
             raise ChallengeNotFoundError(msg)
         return challenge
+
+    async def _locked(
+        self, challenge: Challenge, step: Callable[[], Awaitable[dict[str, JsonValue]]]
+    ) -> dict[str, JsonValue]:
+        """Run ``step`` holding the challenge's lock; a concurrent request gets 409 BUSY."""
+        key = str(challenge.challenge_id)
+        try:
+            await self.locks.reserve(_LOCK_SCOPE, key, "lock")
+        except IdempotencyConflictError as exc:
+            msg = "another request is in progress for this challenge; retry shortly"
+            raise ChallengeError("CHALLENGE_BUSY", msg) from exc
+        try:
+            return await step()
+        finally:
+            await self.locks.release(_LOCK_SCOPE, key)
 
     async def _state(self, challenge: Challenge, now: datetime) -> ChallengeState:
         attempts = await self.challenges.attempts(challenge.challenge_id)
