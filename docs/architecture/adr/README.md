@@ -11,3 +11,8 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0005 | Decision core design (scorer, policy, floors, factor selection) | Accepted |
 | 0006 | Append-only persistence and idempotency | Accepted |
 | 0007 | Local inspection page before the Phase 4 dashboard | Accepted |
+| 0008 | Step-up challenges as append-only attempts | Accepted |
+| 0009 | Versioned catalogs as reviewed files, served from memory | Accepted |
+| 0010 | Per-consumer API keys; the credential decides the consumer | Accepted |
+| 0011 | Policy lifecycle (draft → shadow → active) and shadow evaluation | Accepted |
+| 0012 | Monthly budgets per cost center and showback | Accepted |

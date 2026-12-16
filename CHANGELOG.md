@@ -3,6 +3,29 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- Phase 2: factors, policy and FinOps:
+  - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
+    (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
+    5-minute TTL, 3 sends; fallback to the next cheapest factor; fail-safe deny (manual review for
+    credit); billing of effective results only. `GET /v1/challenges/{id}`, `POST …/dispatch`,
+    `POST …/attempts`
+  - Versioned price catalog and consumer registry in Postgres, loaded from reviewed files with a
+    CLI and `approved_by`, served from refreshed snapshots (ADR-0009); stricter-only consumer
+    policy overrides
+  - Per-consumer API keys; the credential decides the consumer; hash-only storage; revocation;
+    public SYNTHETIC demo keys for local use (ADR-0010)
+  - Policy lifecycle draft → shadow → active with rollback; shadow results in the audit trail only
+    (ADR-0011)
+  - Monthly budgets per cost center with alerts at 80% and 100%, `over_budget` cost events;
+    decisions unchanged (ADR-0012)
+  - `GET /v1/showback` (JSON and CSV), scoped to the caller's cost center (ADR-0012)
+  - `/inspect` Phase 2: challenges with one-click answers, budget meters, spend by category,
+    decisions by outcome, shadow column
+  - Migrations 0002–0007; CLI groups `prices`, `consumers`, `apikeys`, `policies`
+### Changed
+- `consumer_id` in request bodies is optional; when sent it must match the API key (403
+  `CONSUMER_MISMATCH`). Requests without a valid key get 401.
+- FR-10 no longer degrades the factor at 100% of the budget (product decision C).
 - Local inspection page at `/inspect` (ADR-0007): recent decisions, showback per cost center,
   audit-chain verification and 12 one-click demo scenarios. Disabled unless `AAO_INSPECT_ENABLED=true`.
 - Phase 1 decision core:
