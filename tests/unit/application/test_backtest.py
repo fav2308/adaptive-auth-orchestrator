@@ -1,0 +1,213 @@
+"""Backtest engine on hand-built labeled events (ADR-0017)."""
+
+from collections.abc import Collection, Sequence
+from datetime import datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+
+from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
+from orchestrator.adapters.policy_registry_memory import POLICIES_DIR, load_policy_file
+from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
+from orchestrator.application.backtest import (
+    SCORERS,
+    Backtester,
+    BacktestReport,
+    Candidate,
+    render_markdown,
+)
+from orchestrator.domain.enums import UseCase
+from orchestrator.domain.features import FeatureSnapshot
+from orchestrator.domain.signals import (
+    BureauSignals,
+    DeviceSignals,
+    KycStatus,
+    ProviderOutcome,
+    ProviderStatus,
+    Signals,
+)
+from orchestrator.ports.backtest import LabeledEvent
+from tests.factories import FIXED_NOW, make_context, make_event
+from tests.unit.domain.test_features import device, subject
+
+POLICY = load_policy_file(POLICIES_DIR / "policy-v1.toml")
+V1 = Candidate(SCORERS["rules-v1"], POLICY)
+V2 = Candidate(SCORERS["rules-v2"], POLICY)
+START = FIXED_NOW.replace(hour=0)
+END = START + timedelta(days=1)
+
+
+def _signals(*, emulator: bool = False, kyc: KycStatus = KycStatus.VERIFIED) -> Signals:
+    return Signals(
+        device=DeviceSignals(
+            device_id="d", trust_score=0.9, device_age_days=400, is_emulator=emulator
+        ),
+        bureau=BureauSignals(kyc_status=kyc, fraud_flags=0, account_age_days=900),
+        providers=(
+            ProviderOutcome(provider="device-sim", status=ProviderStatus.OK, latency_ms=0),
+            ProviderOutcome(provider="bureau-sim", status=ProviderStatus.OK, latency_ms=0),
+        ),
+        confidence=1.0,
+    )
+
+
+def _item(
+    hour: int,
+    *,
+    fraud: bool = False,
+    scenario: str = "legitimate",
+    use_case: UseCase = UseCase.LOGIN,
+    value: str | None = None,
+    signals: Signals | None = None,
+    subject_id: str = "subj-a",
+    device_id: str = "dev-a",
+    attack: str | None = None,
+) -> LabeledEvent:
+    context = (
+        make_context(
+            consumer_id="pix-app",
+            cost_center="CC-3300",
+            business_unit="payments",
+            use_case=use_case,
+        )
+        if use_case is UseCase.PIX
+        else make_context(use_case=use_case)
+    )
+    event = make_event(
+        use_case=use_case,
+        value_brl=Decimal(value) if value else None,
+        event_id=uuid4(),
+        context=context,
+        subject_id=subject_id,
+        device_id=device_id,
+        timestamp=START + timedelta(hours=hour),
+    )
+    return LabeledEvent(
+        event=event,
+        signals=signals or _signals(),
+        is_fraud=fraud,
+        scenario=scenario,
+        attack_id=attack,
+    )
+
+
+ITEMS = [
+    _item(1),  # clean legit login: allow
+    _item(2, fraud=True, scenario="account_takeover", signals=_signals(emulator=True), attack="a1"),
+    # Clean signals, but the device is a farm: only v2 sees it.
+    _item(3, fraud=True, scenario="credit_abuse", device_id="dev-farm", attack="a2"),
+    _item(13, use_case=UseCase.PIX, value="100.00"),  # Pix floor: password
+    _item(14, signals=_signals(kyc=KycStatus.REJECTED)),  # security floor: deny
+]
+
+
+class _Source:
+    def __init__(self, items: Sequence[LabeledEvent]) -> None:
+        self.items = items
+        self.calls: list[tuple[datetime, set[str], set[str]]] = []
+
+    def events(self, start: datetime, end: datetime) -> list[LabeledEvent]:
+        return [i for i in self.items if start <= i.event.timestamp < end]
+
+    def features(
+        self, as_of: datetime, subject_ids: Collection[str], device_ids: Collection[str]
+    ) -> FeatureSnapshot:
+        self.calls.append((as_of, set(subject_ids), set(device_ids)))
+        seen = as_of - timedelta(days=3)
+        farm = device(
+            device_id="dev-farm", as_of=as_of, first_seen_at=seen, distinct_subjects_30d=9
+        )
+        known = (device(device_id="dev-a", as_of=as_of, first_seen_at=seen), farm)
+        return FeatureSnapshot(
+            as_of=as_of,
+            subjects=(subject(subject_id="subj-a", as_of=as_of, last_event_at=seen),),
+            devices=tuple(d for d in known if d.device_id in device_ids),
+        )
+
+
+def _run(
+    candidates: list[Candidate], refresh: timedelta = timedelta(days=1)
+) -> tuple[BacktestReport, _Source]:
+    source = _Source(ITEMS)
+    backtester = Backtester(source, SYNTHETIC_CONSUMERS, synthetic_price_catalog())
+    report = backtester.run(candidates, START, END, refresh=refresh, priced_at=FIXED_NOW)
+    return report, source
+
+
+def test_counts_outcomes_attacks_friction_and_cost() -> None:
+    report, source = _run([V1])
+    assert source.calls == []  # v1 needs no features
+    (v1,) = report.candidates
+    o = v1.overall
+    assert (report.events, o.fraud_events, o.legit_events) == (5, 2, 3)
+    assert (o.fraud_allowed, o.fraud_step_up) == (1, 1)
+    assert (o.legit_allowed, o.legit_step_up, o.legit_denied) == (1, 1, 1)
+    assert (o.attacks, o.attacks_intercepted) == (2, 1)
+    assert o.fraud_intercept_rate == 0.5
+    assert o.legit_friction_rate == round(2 / 3, 4)
+    assert o.legit_step_up_factors == {"transactional_password": 1}
+    # Password (1) for the Pix, deny (5) for the rejected KYC.
+    assert o.legit_friction_points == 6
+    assert o.legit_mean_friction == 2.0
+    # Every event called both providers: 0.08 + 0.35.
+    assert o.enrichment_cost_brl == Decimal("2.1500")
+    assert o.factor_cost_brl > 0
+    assert o.cost_per_1k_events_brl == ((o.enrichment_cost_brl + o.factor_cost_brl) * 200).quantize(
+        Decimal("0.0001")
+    )
+    assert set(v1.by_use_case) == {"login", "pix"}
+    assert v1.by_scenario["account_takeover"].fraud_step_up_factors
+    assert v1.by_scenario["legitimate"].fraud_events == 0
+    assert report.price_version == "synthetic-2026-12"
+    assert (v1.scorer_version, v1.policy_version, v1.name) == (
+        "rules-v1",
+        "policy-v1",
+        "rules-v1+policy-v1",
+    )
+
+
+def test_v2_reads_point_in_time_features_once_per_window() -> None:
+    report, source = _run([V1, V2], refresh=timedelta(hours=12))
+    # Two windows; each asks only for the ids of its own events, as of the window start.
+    assert [call[0] for call in source.calls] == [START, START + timedelta(hours=12)]
+    assert source.calls[0][1:] == ({"subj-a"}, {"dev-a", "dev-farm"})
+    assert source.calls[1][1:] == ({"subj-a"}, {"dev-a"})
+    v1, v2 = report.candidates
+    assert v1.by_scenario["credit_abuse"].fraud_allowed == 1
+    assert v2.by_scenario["credit_abuse"].fraud_allowed == 0
+    assert v2.overall.attacks_intercepted == 2
+    assert report.refresh_hours == 12
+
+
+def test_validation() -> None:
+    backtester = Backtester(_Source(ITEMS), SYNTHETIC_CONSUMERS, synthetic_price_catalog())
+    with pytest.raises(ValueError, match="candidate"):
+        backtester.run([], START, END, priced_at=FIXED_NOW)
+    with pytest.raises(ValueError, match="refresh"):
+        backtester.run([V1], START, END, refresh=timedelta(0), priced_at=FIXED_NOW)
+    with pytest.raises(ValueError, match="refresh"):
+        backtester.run([V1], END, START, priced_at=FIXED_NOW)
+
+
+def test_empty_window_has_no_rates() -> None:
+    backtester = Backtester(_Source([]), SYNTHETIC_CONSUMERS, synthetic_price_catalog())
+    report = backtester.run([V1, V2], START, END, priced_at=FIXED_NOW)
+    overall = report.candidates[0].overall
+    assert report.events == 0
+    assert overall.fraud_intercept_rate is None
+    assert overall.cost_per_1k_events_brl is None
+    assert "| Fraud events intercepted | - | - |" in render_markdown(report)
+
+
+def test_markdown_compares_with_the_baseline_and_json_round_trips() -> None:
+    report, _ = _run([V1, V2])
+    text = render_markdown(report)
+    assert text.startswith("# Backtest (SYNTHETIC data)")
+    assert "Baseline for deltas: rules-v1+policy-v1" in text
+    assert "| Fraud events intercepted | 50.00% | 100.00% (+50.00 pp) |" in text
+    assert "| Legit events denied | 1 | 1 (=) |" in text
+    assert "## By scenario: credit_abuse" in text
+    assert "## By use case: pix" in text
+    again = BacktestReport.model_validate_json(report.model_dump_json())
+    assert again == report

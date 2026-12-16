@@ -1,0 +1,440 @@
+"""Backtest: replay labeled history through scorer + policy candidates (Phase 3, ADR-0017).
+
+Every candidate sees the same events and signals and is decided by the same code as the API
+(``evaluate`` with the consumer's override, then ``finalize``). Features are recomputed point in
+time at the start of each refresh window (default daily), like a batch materialization, so a
+candidate never sees events after its feature ``as_of``. Labels are only used to count.
+
+Costs are estimates at one price instant (default: now) for every candidate: enrichment for
+each provider call with a result, plus the expected cost of the chosen factor. Attackers who
+pass a step-up are not modelled: an intercepted fraud is one that was not simply allowed.
+"""
+
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
+
+from orchestrator.application.enrichment import BILLABLE_STATUSES
+from orchestrator.domain.consumer import Consumer
+from orchestrator.domain.decision import Decision
+from orchestrator.domain.enums import FactorType, Outcome
+from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.factors import FACTOR_CATALOG_V1, FactorChoice, FactorSpec
+from orchestrator.domain.features import FEATURE_SET_VERSION
+from orchestrator.domain.finalize import finalize
+from orchestrator.domain.policy import Policy, evaluate
+from orchestrator.domain.primitives import FROZEN
+from orchestrator.domain.risk import RiskAssessment
+from orchestrator.domain.scoring import RULES_V1, score
+from orchestrator.domain.scoring_v2 import RULES_V2, FeatureView, score_v2
+from orchestrator.domain.signals import Signals
+from orchestrator.ports.backtest import BacktestSource, LabeledEvent
+from orchestrator.ports.price_catalog import PriceCatalog
+
+_CENTS = Decimal("0.0001")
+#: Billable item of each enrichment provider (the simulators of ADR-0004).
+ENRICHMENT_ITEMS: Mapping[str, str] = {"device-sim": "device_lookup", "bureau-sim": "bureau_check"}
+
+
+@dataclass(frozen=True)
+class Scorer:
+    version: str
+    uses_features: bool
+    run: Callable[[AuthEvent, Signals, FeatureView], RiskAssessment]
+
+
+SCORERS: Mapping[str, Scorer] = {
+    "rules-v1": Scorer("rules-v1", False, lambda e, s, _f: score(e, s, RULES_V1)),
+    "rules-v2": Scorer("rules-v2", True, lambda e, s, f: score_v2(e, s, f, RULES_V2)),
+}
+
+
+@dataclass(frozen=True)
+class Candidate:
+    scorer: Scorer
+    policy: Policy
+
+    @property
+    def name(self) -> str:
+        return f"{self.scorer.version}+{self.policy.version}"
+
+
+class Metrics(BaseModel):
+    """Counts for one segment; rates are derived.
+
+    Derived values are written to JSON and ignored when it is read back, so a saved report
+    loads again (later agents and evals read them).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    events: int
+    fraud_events: int
+    legit_events: int
+    fraud_allowed: int
+    fraud_step_up: int
+    fraud_denied: int
+    fraud_review: int
+    legit_allowed: int
+    legit_step_up: int
+    legit_denied: int
+    legit_review: int
+    attacks: int
+    attacks_intercepted: int
+    fraud_value_brl: Decimal
+    fraud_value_allowed_brl: Decimal
+    enrichment_cost_brl: Decimal
+    factor_cost_brl: Decimal
+    #: Factor chosen when a fraud was stepped up (a SIM swap defeats SMS OTP, for example).
+    fraud_step_up_factors: dict[str, int]
+    #: Factor asked of legitimate users (the Pix security floor asks at least a password).
+    legit_step_up_factors: dict[str, int]
+    #: Sum of the friction legitimate users felt: the factor's friction (0-5), 5 for a deny or
+    #: a manual review.
+    legit_friction_points: int
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def fraud_intercept_rate(self) -> float | None:
+        return _rate(self.fraud_events - self.fraud_allowed, self.fraud_events)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def attack_intercept_rate(self) -> float | None:
+        return _rate(self.attacks_intercepted, self.attacks)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def legit_friction_rate(self) -> float | None:
+        return _rate(self.legit_events - self.legit_allowed, self.legit_events)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def legit_mean_friction(self) -> float | None:
+        """Average friction per legitimate event, 0 (invisible) to 5."""
+        return _rate(self.legit_friction_points, self.legit_events)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def cost_per_1k_events_brl(self) -> Decimal | None:
+        if not self.events:
+            return None
+        total = self.enrichment_cost_brl + self.factor_cost_brl
+        return (total * 1000 / self.events).quantize(_CENTS)
+
+
+def _rate(part: int, whole: int) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+@dataclass
+class _Tally:
+    counts: Counter[str] = field(default_factory=Counter)
+    factors: Counter[str] = field(default_factory=Counter)
+    legit_factors: Counter[str] = field(default_factory=Counter)
+    legit_friction: int = 0
+    attacks: set[str] = field(default_factory=set)
+    attacks_hit: set[str] = field(default_factory=set)
+    fraud_value: Decimal = Decimal(0)
+    fraud_value_allowed: Decimal = Decimal(0)
+    enrichment: Decimal = Decimal(0)
+    factor_cost: Decimal = Decimal(0)
+
+    def add(self, item: LabeledEvent, decision: Decision, choice: FactorChoice | None) -> None:
+        outcome = decision.outcome
+        kind = "fraud" if item.is_fraud else "legit"
+        self.counts["events"] += 1
+        self.counts[f"{kind}_events"] += 1
+        self.counts[f"{kind}_{_OUTCOME_KEY[outcome]}"] += 1
+        self.factor_cost += choice.expected_cost_brl if choice else Decimal(0)
+        factor = decision.selected_factor
+        if not item.is_fraud:
+            if factor is not None:
+                self.legit_factors[factor.value] += 1
+            if choice is not None:
+                self.legit_friction += choice.spec.friction
+            elif outcome in _BLOCKING:
+                self.legit_friction += MAX_FRICTION
+            return
+        value = item.event.value_brl or Decimal(0)
+        self.fraud_value += value
+        if outcome is Outcome.ALLOW:
+            self.fraud_value_allowed += value
+        if factor is not None:
+            self.factors[factor.value] += 1
+        if item.attack_id is not None:
+            self.attacks.add(item.attack_id)
+            if outcome is not Outcome.ALLOW:
+                self.attacks_hit.add(item.attack_id)
+
+    def metrics(self) -> Metrics:
+        c = self.counts
+        return Metrics(
+            **{
+                key: c[key]
+                for key in (
+                    "events",
+                    "fraud_events",
+                    "legit_events",
+                    "fraud_allowed",
+                    "fraud_step_up",
+                    "fraud_denied",
+                    "fraud_review",
+                    "legit_allowed",
+                    "legit_step_up",
+                    "legit_denied",
+                    "legit_review",
+                )
+            },
+            attacks=len(self.attacks),
+            attacks_intercepted=len(self.attacks_hit),
+            fraud_value_brl=self.fraud_value.quantize(_CENTS),
+            fraud_value_allowed_brl=self.fraud_value_allowed.quantize(_CENTS),
+            enrichment_cost_brl=self.enrichment.quantize(_CENTS),
+            factor_cost_brl=self.factor_cost.quantize(_CENTS),
+            fraud_step_up_factors=dict(sorted(self.factors.items())),
+            legit_step_up_factors=dict(sorted(self.legit_factors.items())),
+            legit_friction_points=self.legit_friction,
+        )
+
+
+MAX_FRICTION = 5
+_BLOCKING = frozenset({Outcome.DENY, Outcome.MANUAL_REVIEW})
+_OUTCOME_KEY: Mapping[Outcome, str] = {
+    Outcome.ALLOW: "allowed",
+    Outcome.STEP_UP: "step_up",
+    Outcome.DENY: "denied",
+    Outcome.MANUAL_REVIEW: "review",
+}
+
+
+class CandidateReport(BaseModel):
+    model_config = FROZEN
+
+    name: str
+    scorer_version: str
+    policy_version: str
+    overall: Metrics
+    by_use_case: dict[str, Metrics]
+    by_scenario: dict[str, Metrics]
+
+
+class BacktestReport(BaseModel):
+    model_config = FROZEN
+
+    start: AwareDatetime
+    end: AwareDatetime
+    refresh_hours: int
+    feature_set_version: str
+    price_version: str
+    events: int
+    candidates: list[CandidateReport]
+
+
+@dataclass
+class _Run:
+    candidate: Candidate
+    overall: _Tally = field(default_factory=_Tally)
+    by_use_case: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
+    by_scenario: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
+
+    def report(self) -> CandidateReport:
+        return CandidateReport(
+            name=self.candidate.name,
+            scorer_version=self.candidate.scorer.version,
+            policy_version=self.candidate.policy.version,
+            overall=self.overall.metrics(),
+            by_use_case={k: t.metrics() for k, t in sorted(self.by_use_case.items())},
+            by_scenario={k: t.metrics() for k, t in sorted(self.by_scenario.items())},
+        )
+
+
+@dataclass(frozen=True)
+class Backtester:
+    source: BacktestSource
+    consumers: Iterable[Consumer]
+    prices: PriceCatalog
+    factor_catalog: tuple[FactorSpec, ...] = FACTOR_CATALOG_V1
+    enrichment_items: Mapping[str, str] = field(default_factory=lambda: dict(ENRICHMENT_ITEMS))
+
+    def run(
+        self,
+        candidates: Iterable[Candidate],
+        start: datetime,
+        end: datetime,
+        *,
+        refresh: timedelta = timedelta(days=1),
+        priced_at: datetime,
+    ) -> BacktestReport:
+        """Replay ``[start, end)``; features are recomputed at each ``refresh`` boundary."""
+        runs = [_Run(c) for c in candidates]
+        if not runs:
+            msg = "at least one candidate is required"
+            raise ValueError(msg)
+        if refresh <= timedelta(0) or end <= start:
+            msg = "refresh must be positive and end after start"
+            raise ValueError(msg)
+        consumers = {c.consumer_id: c for c in self.consumers}
+        unit_costs = {
+            spec.factor: self.prices.price_for(spec.factor, spec.provider, priced_at)
+            for spec in self.factor_catalog
+        }
+        factor_costs = {factor: entry.unit_cost_brl for factor, entry in unit_costs.items()}
+        enrichment_prices = {
+            provider: self.prices.price_for(item, provider, priced_at).unit_cost_brl
+            for provider, item in self.enrichment_items.items()
+        }
+        needs_features = any(r.candidate.scorer.uses_features for r in runs)
+        total = 0
+        window = start
+        while window < end:
+            window_end = min(window + refresh, end)
+            items = self.source.events(window, window_end)
+            total += len(items)
+            views = self._views(window, items) if needs_features and items else {}
+            for item in items:
+                enrichment = self._enrichment_cost(item.signals, enrichment_prices)
+                view = views.get(item.event.event_id, FeatureView(available=True))
+                for run in runs:
+                    self._decide(run, item, view, consumers, factor_costs, enrichment)
+            window = window_end
+        prices_used = {entry.price_version for entry in unit_costs.values()}
+        return BacktestReport(
+            start=start,
+            end=end,
+            refresh_hours=int(refresh.total_seconds() // 3600),
+            feature_set_version=FEATURE_SET_VERSION,
+            price_version=",".join(sorted(prices_used)),
+            events=total,
+            candidates=[r.report() for r in runs],
+        )
+
+    def _views(self, as_of: datetime, items: Iterable[LabeledEvent]) -> dict[UUID, FeatureView]:
+        items = list(items)
+        snapshot = self.source.features(
+            as_of, {i.event.subject_id for i in items}, {i.event.device_id for i in items}
+        )
+        subjects = {s.subject_id: s for s in snapshot.subjects}
+        devices = {d.device_id: d for d in snapshot.devices}
+        return {
+            i.event.event_id: FeatureView(
+                available=True,
+                subject=subjects.get(i.event.subject_id),
+                device=devices.get(i.event.device_id),
+            )
+            for i in items
+        }
+
+    def _enrichment_cost(self, signals: Signals, prices: Mapping[str, Decimal]) -> Decimal:
+        return sum(
+            (prices[o.provider] for o in signals.providers if o.status in BILLABLE_STATUSES),
+            Decimal(0),
+        )
+
+    def _decide(
+        self,
+        run: _Run,
+        item: LabeledEvent,
+        view: FeatureView,
+        consumers: Mapping[str, Consumer],
+        factor_costs: Mapping[FactorType, Decimal],
+        enrichment: Decimal,
+    ) -> None:
+        event = item.event
+        consumer = consumers.get(event.context.consumer_id)
+        override = consumer.override_for(event.context.use_case) if consumer else None
+        assessment = run.candidate.scorer.run(event, item.signals, view)
+        result = evaluate(event, assessment, run.candidate.policy, override=override)
+        decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
+        for tally in (
+            run.overall,
+            run.by_use_case[event.context.use_case.value],
+            run.by_scenario[item.scenario],
+        ):
+            tally.enrichment += enrichment
+            tally.add(item, decision, choice)
+
+
+_ROWS: tuple[tuple[str, str, str], ...] = (
+    ("fraud_intercept_rate", "Fraud events intercepted", "rate"),
+    ("attack_intercept_rate", "Attacks intercepted (any event)", "rate"),
+    ("fraud_value_allowed_brl", "Fraud value allowed (BRL)", "number"),
+    ("legit_friction_rate", "Legit events with friction", "rate"),
+    ("legit_mean_friction", "Legit mean friction (0-5)", "number"),
+    ("legit_denied", "Legit events denied", "number"),
+    ("legit_review", "Legit events sent to review", "number"),
+    ("cost_per_1k_events_brl", "Estimated cost per 1k events (BRL)", "number"),
+)
+
+
+def _cell(value: object, kind: str, base: object = None, *, compare: bool = False) -> str:
+    if value is None:
+        return "-"
+    text = f"{float(str(value)):.2%}" if kind == "rate" else str(value)
+    if not compare or base is None:
+        return text
+    diff = Decimal(str(value)) - Decimal(str(base))
+    if diff == 0:
+        return f"{text} (=)"
+    sign = "+" if diff > 0 else ""
+    if kind == "rate":
+        return f"{text} ({sign}{diff * 100:.2f} pp)"
+    return f"{text} ({sign}{diff.normalize():f})"
+
+
+def _table(
+    reports: list[CandidateReport], pick: Callable[[CandidateReport], Metrics | None]
+) -> list[str]:
+    lines = [
+        "| Metric | " + " | ".join(r.name for r in reports) + " |",
+        "|---|" + "---|" * len(reports),
+    ]
+    data = [pick(r) for r in reports]
+    for key, label, kind in _ROWS:
+        values = [getattr(m, key) if m else None for m in data]
+        cells = [_cell(values[0], kind)]
+        cells += [_cell(v, kind, values[0], compare=True) for v in values[1:]]
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _segment(attr: str, key: str) -> Callable[[CandidateReport], Metrics | None]:
+    def pick(report: CandidateReport) -> Metrics | None:
+        segments: dict[str, Metrics] = getattr(report, attr)
+        return segments.get(key)
+
+    return pick
+
+
+def render_markdown(report: BacktestReport) -> str:
+    """Human-readable comparison; the first candidate is the baseline for the deltas."""
+    reports = report.candidates
+    base = reports[0].overall
+    lines = [
+        "# Backtest (SYNTHETIC data)",
+        "",
+        f"- Window (UTC): {report.start.isoformat()} .. {report.end.isoformat()}",
+        f"- Events: {report.events} ({base.fraud_events} fraud in {base.attacks} attacks)",
+        f"- Features: {report.feature_set_version}, recomputed every {report.refresh_hours} h",
+        f"- Prices: {report.price_version} (same instant for every candidate)",
+        f"- Baseline for deltas: {reports[0].name}",
+        "",
+        "## Overall",
+        "",
+        *_table(reports, lambda r: r.overall),
+    ]
+    for title, attr in (("By use case", "by_use_case"), ("By scenario", "by_scenario")):
+        keys = sorted({k for r in reports for k in getattr(r, attr)})
+        for key in keys:
+            lines += ["", f"## {title}: {key}", ""]
+            lines += _table(reports, _segment(attr, key))
+    lines += ["", "## Factors asked when a fraud was stepped up", ""]
+    lines += [f"- {r.name}: {r.overall.fraud_step_up_factors}" for r in reports]
+    lines += ["", "## Factors asked of legitimate users", ""]
+    lines += [f"- {r.name}: {r.overall.legit_step_up_factors}" for r in reports]
+    return "\n".join(lines) + "\n"

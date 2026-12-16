@@ -89,6 +89,18 @@ def test_subject_features_match_the_reference(batch: LakeBatch, lake: Path) -> N
         assert got == expected[features.subject_id], features.subject_id
 
 
+def test_restricting_ids_gives_the_same_values(lake: Path) -> None:
+    connection = open_lake(lake)
+    full = compute_snapshot(connection, AS_OF)
+    subjects = {s.subject_id for s in full.subjects[::7]} | {"subj-unknown"}
+    devices = {d.device_id for d in full.devices[::5]}
+    part = compute_snapshot(connection, AS_OF, subject_ids=subjects, device_ids=devices)
+    assert part.subjects == tuple(s for s in full.subjects if s.subject_id in subjects)
+    assert part.devices == tuple(d for d in full.devices if d.device_id in devices)
+    empty = compute_snapshot(connection, AS_OF, subject_ids=(), device_ids=())
+    assert empty.subjects == empty.devices == ()
+
+
 def test_device_features_match_the_reference(batch: LakeBatch, lake: Path) -> None:
     snapshot = compute_snapshot(open_lake(lake), AS_OF)
     window = [r for r in _rows(batch) if AS_OF - timedelta(days=90) <= r["occurred_at"] < AS_OF]

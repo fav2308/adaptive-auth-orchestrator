@@ -8,7 +8,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import duckdb
@@ -20,20 +20,28 @@ from orchestrator.adapters.api_keys_memory import demo_api_key_records
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository
 from orchestrator.adapters.consumer_registry_memory import (
     SYNTHETIC_CONSUMER_FILE,
+    SYNTHETIC_CONSUMERS,
     load_consumer_file,
 )
 from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRepository
 from orchestrator.adapters.feature_store_redis import RedisFeatureStore
+from orchestrator.adapters.lake_backtest import LakeBacktestSource
 from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.policy_registry_memory import (
     DEFAULT_ACTIVE_VERSION,
+    POLICIES_DIR,
     SYNTHETIC_POLICY_FILES,
     load_policy_file,
 )
 from orchestrator.adapters.policy_registry_postgres import PostgresPolicyRepository
 from orchestrator.adapters.postgres_store import PostgresAuditLog, PostgresCostLedger
-from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE, load_price_file
+from orchestrator.adapters.price_catalog_memory import (
+    SYNTHETIC_PRICE_FILE,
+    load_price_file,
+    synthetic_price_catalog,
+)
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
+from orchestrator.application.backtest import SCORERS, Backtester, Candidate, render_markdown
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.config import get_settings
@@ -257,6 +265,84 @@ async def _features(args: argparse.Namespace) -> str:
     return found.model_dump_json(indent=2)
 
 
+DEFAULT_CANDIDATES = ("rules-v1:policy-v1", "rules-v2:policy-v1")
+
+
+def _candidates(specs: Sequence[str]) -> list[Candidate]:
+    candidates = []
+    for spec in specs:
+        scorer, _, policy = spec.partition(":")
+        if scorer not in SCORERS:
+            msg = f"unknown scorer {scorer!r} (known: {', '.join(SCORERS)})"
+            raise ValueError(msg)
+        path = POLICIES_DIR / f"{policy}.toml"
+        if not policy or not path.is_file():
+            msg = f"unknown policy {policy!r} in {spec!r} (files in {POLICIES_DIR})"
+            raise ValueError(msg)
+        candidates.append(Candidate(SCORERS[scorer], load_policy_file(path)))
+    return candidates
+
+
+def _backtest(args: argparse.Namespace) -> str:
+    candidates = _candidates(args.candidate or DEFAULT_CANDIDATES)
+    if args.days < 1 or not 1 <= args.refresh_hours <= 24 or 24 % args.refresh_hours:
+        msg = "--days must be at least 1 and --refresh-hours divide 24"
+        raise ValueError(msg)
+    connection = open_lake(args.lake)
+    try:
+        source = LakeBacktestSource(connection)
+        span = source.span()
+        if span is None:
+            msg = f"no labeled events (auth_events) in {args.lake}"
+            raise ValueError(msg)
+        last_day = args.end_date or span[1].date()
+        end = datetime.combine(last_day + timedelta(days=1), time(), tzinfo=UTC)
+        start = max(end - timedelta(days=args.days), _day_start(span[0]))
+        report = Backtester(
+            source=source, consumers=SYNTHETIC_CONSUMERS, prices=synthetic_price_catalog()
+        ).run(
+            candidates,
+            start,
+            end,
+            refresh=timedelta(hours=args.refresh_hours),
+            priced_at=utc_now(),
+        )
+    finally:
+        connection.close()
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2) + "\n")
+    return render_markdown(report)
+
+
+def _day_start(at: datetime) -> datetime:
+    return datetime.combine(at.astimezone(UTC).date(), time(), tzinfo=UTC)
+
+
+def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    backtest = groups.add_parser(
+        "backtest", help="replay the SYNTHETIC lake through scorer+policy candidates"
+    )
+    backtest.add_argument("--lake", type=Path, default=Path("data/lake"))
+    backtest.add_argument("--days", type=int, default=14, help="last N days of the lake")
+    backtest.add_argument(
+        "--end-date", type=date.fromisoformat, help="last UTC day replayed (default: last in lake)"
+    )
+    backtest.add_argument(
+        "--refresh-hours",
+        type=int,
+        default=24,
+        help="features are recomputed every N hours, like a batch materialization",
+    )
+    backtest.add_argument(
+        "--candidate",
+        action="append",
+        metavar="SCORER:POLICY",
+        help="e.g. rules-v2:policy-v1; repeat; the first is the baseline "
+        f"(default: {' '.join(DEFAULT_CANDIDATES)})",
+    )
+    backtest.add_argument("--json", type=Path, help="also write the full report as JSON")
+
+
 def _add_feature_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     features = groups.add_parser("features", help="behavioral features (lake → Redis)")
     features.add_argument("--redis-url", help="defaults to AAO_REDIS_URL")
@@ -427,6 +513,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_policy_commands(groups)
     _add_lake_commands(groups)
     _add_feature_commands(groups)
+    _add_backtest_command(groups)
     return parser
 
 
@@ -446,6 +533,8 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "features":
         return await _features(args)
+    if args.group == "backtest":
+        return _backtest(args)
     if args.group == "lake":
         if args.command == "export":
             if args.batch_size < 1:
