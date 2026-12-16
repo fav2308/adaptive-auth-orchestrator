@@ -273,7 +273,7 @@ def score_v2(
 
 #: v2 plus the habitual-context trust rule (ADR-0023). Values approved by the product owner:
 #: device bound for 30+ days, network seen in 90 days, within 50 km of a habitual place;
-#: login only; -20 points, off with strong risk signals.
+#: login only; -20 points, off with device tampering or a rejected KYC.
 RULES_V3 = ScoringRulesV2(
     version="rules-v3",
     base=RULES_V2.base,
@@ -283,6 +283,8 @@ RULES_V3 = ScoringRulesV2(
         bound_device_min_days=30,
         max_distance_km=50.0,
         use_cases=frozenset({UseCase.LOGIN}),
-        blocked_by=frozenset({"DEVICE_EMULATOR", "DEVICE_ROOTED", "FRAUD_FLAGS", "KYC_REJECTED"}),
+        # Product decision: a bureau fraud flag does not cancel the reduction (it still adds
+        # its own points); device tampering and a rejected KYC do.
+        blocked_by=frozenset({"DEVICE_EMULATOR", "DEVICE_ROOTED", "KYC_REJECTED"}),
     ),
 )

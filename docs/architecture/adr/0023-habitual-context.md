@@ -40,8 +40,9 @@ location.
    - It **subtracts 20 points** when all three conditions in C hold.
    - It applies to **login only**.
    - It is off when the event or the features miss any piece: unknown is never habitual.
-   - It is off when a strong signal fired: `DEVICE_EMULATOR`, `DEVICE_ROOTED`, `FRAUD_FLAGS`,
-     `KYC_REJECTED`.
+   - It is off when a strong signal fired: `DEVICE_EMULATOR`, `DEVICE_ROOTED` or
+     `KYC_REJECTED`. A bureau fraud flag does **not** switch it off: the flag keeps its own
+     points (product decision).
    - The score never goes below 0. The code is in the explainer glossary.
 4. **Shadow.** `rules-v3` replaces `rules-v2` as the shadow scorer. Phase 3 decision 6 still
    holds: shadow only, never the decision. `rules-v2` stays in the backtest for comparison, and
@@ -57,16 +58,18 @@ location.
 
 ## Consequences
 - In the 14-day backtest (`docs/backtests/2026-12-16-rules-v3.md`), 79% of legitimate logins
-  are in a habitual context, and none of them is challenged unless a strong signal blocks the
-  reduction. Login friction is 4.67%, against 4.83% with v2. Interception is unchanged.
+  are in a habitual context. Login friction is 3.46%, against 4.83% with v2. Interception is
+  unchanged.
+- Security-floor denials (`KYC_REJECTED`) **count** toward the 3% goal (product decision).
 - **The 3% goal is not met yet.** What remains:
-  - 0.84 pp are security-floor denials (`KYC_REJECTED`);
-  - most of the rest are subjects with bureau fraud flags (strong signal by our choice);
-  - then provider outages, trips and pending KYC.
-  If a fraud flag did not switch the reduction off, friction would be 3.46% with the same
-  interception on this data. **Open questions for the product owner:**
-  - Is a bureau fraud flag strong enough to cancel the trust?
-  - Do floor denials count toward the 3%?
+  - about 0.8 pp are floor denials;
+  - about 1.35 pp are provider outages (fail-safe `on_degraded`), most of them in a habitual
+    context; outage rates are SYNTHETIC assumptions (1% device, 0.5% bureau);
+  - about 0.8 pp are subjects with 2 fraud flags or flags outside a habitual context;
+  - then trips and pending KYC.
+  Not treating a bureau-only outage as degraded on login (login `min_confidence` 0.5) would
+  bring friction to 2.96% with the same interception. That touches fail-safe rule 7, so it
+  waits for the product owner.
 - Production benefits only once `rules-v3` is promoted from shadow, and once consumers send
   `network_id` and `location`.
 - Not modeled yet: a stolen, unlocked phone used on the victim's own Wi-Fi. That scenario is

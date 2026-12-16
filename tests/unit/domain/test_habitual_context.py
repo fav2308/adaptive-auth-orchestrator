@@ -127,11 +127,11 @@ def test_unknowns_are_never_habitual() -> None:
             Signals(
                 device=_signals().device,
                 bureau=BureauSignals(
-                    kyc_status=KycStatus.VERIFIED, fraud_flags=1, account_age_days=900
+                    kyc_status=KycStatus.REJECTED, fraud_flags=0, account_age_days=900
                 ),
                 confidence=1.0,
             ),
-            "FRAUD_FLAGS",
+            "KYC_REJECTED",
         ),
     ],
 )
@@ -140,6 +140,18 @@ def test_strong_signals_switch_the_reduction_off(signals: Signals, code: str) ->
     assert code in result.reason_codes
     assert HABITUAL_CONTEXT not in result.reason_codes
     assert result.score == score_v2(_event(), signals, _view(), RULES_V2).score
+
+
+def test_a_bureau_fraud_flag_does_not_cancel_the_reduction() -> None:
+    """Product decision: the flag keeps its own points, the habitual context still counts."""
+    signals = Signals(
+        device=_signals().device,
+        bureau=BureauSignals(kyc_status=KycStatus.VERIFIED, fraud_flags=1, account_age_days=900),
+        confidence=1.0,
+    )
+    result = score_v2(_event(), signals, _view(), RULES_V3)
+    assert result.reason_codes == ("FRAUD_FLAGS", HABITUAL_CONTEXT)
+    assert result.score == 30 - 20
 
 
 def test_devices_first_seen_must_be_in_the_past() -> None:
