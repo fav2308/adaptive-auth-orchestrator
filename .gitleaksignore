@@ -1,0 +1,4 @@
+# Known false positives, one fingerprint each (commit:file:rule:line). Review before adding.
+# Public SYNTHETIC demo key in a README curl example (src/orchestrator/adapters/demo_profiles.py);
+# fixed in a later commit by passing the key through a variable.
+99b55d6429d675d22e02bab481873b799e3c862b:README.md:curl-auth-header:106

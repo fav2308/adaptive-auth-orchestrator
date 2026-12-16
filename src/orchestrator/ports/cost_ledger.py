@@ -7,6 +7,7 @@ from uuid import UUID
 
 from orchestrator.domain.budget import BudgetAlert
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.showback import ShowbackLine
 
 
 class CostLedger(Protocol):
@@ -24,6 +25,10 @@ class CostLedger(Protocol):
 
     async def spend_by_cost_center(self, period: str) -> dict[str, Decimal]:
         """Spend of each cost center in a budget month (``YYYY-MM``)."""
+        ...
+
+    async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
+        """Lines of one cost center in a budget month, ordered by consumer, use case, item."""
         ...
 
     async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:

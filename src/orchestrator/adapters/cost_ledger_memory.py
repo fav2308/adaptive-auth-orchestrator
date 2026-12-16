@@ -8,6 +8,7 @@ from uuid import UUID
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.budget import BudgetAlert, budget_period
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.showback import ShowbackLine
 
 
 class InMemoryCostLedger:
@@ -57,6 +58,37 @@ class InMemoryCostLedger:
                 cc = e.context.cost_center
                 totals[cc] = totals.get(cc, Decimal(0)) + e.cost_brl
         return dict(sorted(totals.items()))
+
+    async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
+        groups: dict[tuple[str, ...], list[CostEvent]] = {}
+        for e in self._events:
+            if e.context.cost_center != cost_center or budget_period(e.timestamp) != period:
+                continue
+            key = (
+                e.context.consumer_id,
+                e.context.use_case.value,
+                e.category.value,
+                e.item,
+                e.provider,
+                e.price_version,
+            )
+            groups.setdefault(key, []).append(e)
+        return tuple(
+            ShowbackLine(
+                consumer_id=consumer,
+                use_case=use_case,
+                category=category,
+                item=item,
+                provider=provider,
+                price_version=version,
+                events=len(events),
+                total_brl=sum((e.cost_brl for e in events), Decimal(0)),
+                over_budget_brl=sum((e.cost_brl for e in events if e.over_budget), Decimal(0)),
+            )
+            for (consumer, use_case, category, item, provider, version), events in sorted(
+                groups.items()
+            )
+        )
 
     async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
         return tuple(a for a in self._alerts if period is None or a.period == period)

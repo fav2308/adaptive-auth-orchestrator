@@ -59,6 +59,7 @@ from orchestrator.application.challenge_service import ChallengeService
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
+from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.infra.db import create_engine
 from orchestrator.ports.api_keys import ApiKeyStore
@@ -80,6 +81,7 @@ class Runtime:
     challenges: ChallengeService
     inspection: InspectionService
     authenticator: Authenticator
+    showback: ShowbackService
 
 
 #: Storage handles: audit log, cost ledger, journal (atomic writer) and challenge reads.
@@ -169,6 +171,7 @@ def build_runtime(
         inspection=InspectionService(audit=audit_log, costs=cost_ledger),
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
+        showback=ShowbackService(costs=cost_ledger, consumers=consumers),
     )
 
 
