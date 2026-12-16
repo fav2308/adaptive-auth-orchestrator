@@ -247,6 +247,7 @@ def open_lake(root: Path) -> duckdb.DuckDBPyConnection:
         msg = f"no lake at {root} (no Parquet files under {', '.join(LAKE_TABLES)})"
         raise FileNotFoundError(msg)
     connection = duckdb.connect()
+    connection.execute("SET TimeZone = 'UTC'")
     for table in tables:
         pattern = str(root / table / "**" / "*.parquet").replace("'", "''")
         connection.execute(

@@ -79,3 +79,11 @@ Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `d
 
 A missing provider shows as `NULL` signals. `label_*` columns are for backtests and evals only.
 The export cursor is `_export_state.json` (last audit sequence and hash).
+
+## Feature store (Phase 3, ADR-0015)
+Redis, one JSON value per key, TTL `AAO_FEATURE_TTL_HOURS` (72 h). Missing = unknown.
+
+| Key | Value |
+|---|---|
+| `aao:features:features-v1:subject:<subject_id>` | `as_of`, `events_24h`, `events_7d`, `events_30d`, `distinct_devices_30d`, `new_devices_7d`, `pix_count_24h`, `pix_total_24h_brl`, `pix_count_90d`, `pix_p95_90d_brl`, `profile_changes_7d`, `credit_requests_7d`, `last_event_at` |
+| `aao:features:features-v1:device:<device_id>` | `as_of`, `events_24h`, `distinct_subjects_30d`, `credit_requests_7d`, `first_seen_at` |

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # at this interval; a deactivated consumer is rejected within one interval.
     catalog_refresh_seconds: float = 30.0
 
+    # Online feature store (ADR-0015): values older than this expire and become "unknown".
+    feature_ttl_hours: int = 72
+
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20
     sim_bureau_latency_ms: int = 40
