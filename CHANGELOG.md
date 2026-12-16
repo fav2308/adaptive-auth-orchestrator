@@ -42,6 +42,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     append-only `review_verdict` (one per decision, reviewer, masked notes, agreement with the
     agent; migration 0012); CLI `review queue | suggest | decide`; lake table
     `review_verdicts` with `label_verdict` (hidden from agents); per-agent fake templates
+  - Policy optimizer (ADR-0022): `policy-optimizer` agent proposes new score bands for one use
+    case (bounded: at most 20 scores, 2 strictness ranks, never weaker than the security floor;
+    one retry with the violations), backtests base vs candidate with a read-only `backtest`
+    tool, and registers a candidate without security regression as a **draft**
+    (`<base>-opt-<hash>`, by `policy-optimizer`); never shadows or activates; billed to
+    `risk-platform`; CLI `policies optimize`; `PolicyDrafts` port
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
