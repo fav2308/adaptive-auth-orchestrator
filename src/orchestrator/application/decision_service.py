@@ -2,8 +2,13 @@
 
 validate consumer -> idempotency -> enrich -> score -> policy -> factor selection
 -> append cost events + audit entry -> response.
+
+The active policy decides. A shadow policy, if one is set, is evaluated on the same inputs and
+its result is written to the audit entry only: it never changes the response, the cost
+ledger or the challenge, and an error in it never fails the decision.
 """
 
+import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -15,7 +20,7 @@ from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
 from orchestrator.domain.challenge import DEFAULT_TTL, FAIL_SAFE_OUTCOME, Challenge
-from orchestrator.domain.consumer import Consumer, validate_context
+from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
 from orchestrator.domain.events import AuthEvent
@@ -26,13 +31,17 @@ from orchestrator.domain.factors import (
     NoEligibleFactorError,
     select_factor,
 )
-from orchestrator.domain.policy import POLICY_V1, Policy, PolicyResult, evaluate
+from orchestrator.domain.policy import PolicyResult, evaluate
+from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -42,7 +51,7 @@ class DecisionService:
     prices: PriceCatalog
     journal: DecisionJournal
     idempotency: IdempotencyStore
-    policy: Policy = POLICY_V1
+    policies: PolicyRegistry
     scoring_rules: ScoringRules = RULES_V1
     factor_catalog: tuple[FactorSpec, ...] = field(default=FACTOR_CATALOG_V1)
     challenge_ttl: timedelta = DEFAULT_TTL
@@ -66,12 +75,10 @@ class DecisionService:
         started = time.perf_counter()
         enrichment = await self.enricher.enrich(event)
         assessment = score(event, enrichment.signals, self.scoring_rules)
-        policy_result = evaluate(
-            event,
-            assessment,
-            self.policy,
-            override=consumer.override_for(event.context.use_case),
-        )
+        policies = self.policies.current()
+        override = consumer.override_for(event.context.use_case)
+        policy_result = evaluate(event, assessment, policies.active, override=override)
+        shadow = _shadow(event, assessment, policies, override, policy_result)
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
         enrichment_cost = sum((c.cost_brl for c in enrichment.cost_events), Decimal(0)).quantize(
@@ -111,6 +118,7 @@ class DecisionService:
                 "event": event.model_dump(mode="json"),
                 "assessment": assessment.model_dump(mode="json"),
                 "policy_result": policy_result.model_dump(mode="json"),
+                "shadow": shadow,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {
@@ -177,3 +185,29 @@ class DecisionService:
             spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
             for spec in self.factor_catalog
         }
+
+
+def _shadow(
+    event: AuthEvent,
+    assessment: RiskAssessment,
+    policies: PolicySet,
+    override: ConsumerPolicyOverride | None,
+    active: PolicyResult,
+) -> dict[str, JsonValue] | None:
+    """Evaluate the shadow policy for the audit trail; never raises."""
+    if policies.shadow is None:
+        return None
+    version = policies.shadow.version
+    try:
+        result = evaluate(event, assessment, policies.shadow, override=override)
+    except Exception as exc:
+        logger.exception("shadow policy %s failed; the decision is unaffected", version)
+        return {"policy_version": version, "error": type(exc).__name__}
+    return {
+        "policy_version": version,
+        "outcome": result.outcome.value,
+        "required_assurance": result.required_assurance.name.lower(),
+        "reason_codes": list(result.reason_codes),
+        "diverges": (result.outcome, result.required_assurance)
+        != (active.outcome, active.required_assurance),
+    }

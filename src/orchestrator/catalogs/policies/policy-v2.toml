@@ -1,0 +1,48 @@
+# Policy v2: SYNTHETIC candidate used to demonstrate shadow mode; not calibrated.
+# Versus v1: login scores 20-29 need a LOW factor; Pix is high value from R$ 500.
+# Outcomes: "allow", "deny", "manual_review" or "step_up:<low|substantial|high>".
+# The security floors per use case live in code and are applied after this policy.
+version = "policy-v2"
+
+[use_cases.login]
+min_confidence = 0.7
+on_degraded = "step_up:substantial"
+bands = [
+  { max_score = 19, outcome = "allow" },
+  { max_score = 29, outcome = "step_up:low" },
+  { max_score = 59, outcome = "step_up:low" },
+  { max_score = 79, outcome = "step_up:substantial" },
+  { max_score = 100, outcome = "step_up:high" },
+]
+
+[use_cases.pix]
+min_confidence = 0.7
+on_degraded = "step_up:substantial"
+high_value_from_brl = "500.00"
+high_value_min_assurance = "substantial"
+high_value_on_degraded = "deny"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:substantial" },
+  { max_score = 79, outcome = "step_up:high" },
+  { max_score = 100, outcome = "deny" },
+]
+
+[use_cases.credit_request]
+min_confidence = 0.7
+on_degraded = "manual_review"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:substantial" },
+  { max_score = 79, outcome = "step_up:high" },
+  { max_score = 100, outcome = "manual_review" },
+]
+
+[use_cases.profile_change]
+min_confidence = 0.7
+on_degraded = "step_up:high"
+bands = [
+  { max_score = 29, outcome = "allow" },
+  { max_score = 59, outcome = "step_up:high" },
+  { max_score = 100, outcome = "manual_review" },
+]

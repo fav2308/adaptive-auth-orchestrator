@@ -8,6 +8,7 @@ from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
+from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
 from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.adapters.simulators import (
     BureauSimulator,
@@ -47,6 +48,7 @@ def _service(
 ) -> _Service:
     prices = synthetic_price_catalog()
     cfg = SimulatorConfig(failure_rate=failure_rate)
+    kw.setdefault("policies", InMemoryPolicyRegistry())
     return _Service(
         consumers=synthetic_registry(),
         enricher=Enricher(
@@ -231,3 +233,93 @@ async def test_consumer_override_tightens_decision_and_version_is_audited() -> N
     (entry,) = await service.audit.for_event(event.event_id)
     payload: Any = entry.payload
     assert payload["consumer_version"] == 3
+
+
+def _strict_login(version: str) -> Any:
+    from orchestrator.domain.policy import POLICY_V1, ScoreBand, UseCasePolicy, step_up
+
+    login = UseCasePolicy(
+        bands=(ScoreBand(max_score=100, spec=step_up(AssuranceLevel.HIGH)),),
+        min_confidence=0.7,
+        on_degraded=step_up(AssuranceLevel.HIGH),
+    )
+    return POLICY_V1.model_copy(
+        update={"version": version, "use_cases": {**POLICY_V1.use_cases, UseCase.LOGIN: login}}
+    )
+
+
+def _with_shadow(shadow: Any) -> _Service:
+    from orchestrator.domain.policy import POLICY_V1
+    from orchestrator.domain.policy_lifecycle import PolicySet
+
+    return _service(policies=InMemoryPolicyRegistry(PolicySet(active=POLICY_V1, shadow=shadow)))
+
+
+async def test_without_shadow_the_audit_records_none() -> None:
+    service = _service()
+    event = make_event()
+    result = await service.decide(event)
+    assert "shadow" not in result.response
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["shadow"] is None
+
+
+async def test_shadow_result_goes_to_audit_only() -> None:
+    baseline = _service()
+    shadowed = _with_shadow(_strict_login("policy-strict"))
+    event = make_event()
+    base = await baseline.decide(event)
+    result = await shadowed.decide(event)
+
+    # The response, the bill and the challenge come from the active policy only.
+    assert result.response == base.response
+    assert result.response["outcome"] == "allow"
+    assert result.response["policy_version"] == "policy-v1"
+    assert result.response["challenge_id"] is None
+    assert len(await shadowed.costs.for_event(event.event_id)) == len(
+        await baseline.costs.for_event(event.event_id)
+    )
+
+    (entry,) = await shadowed.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["shadow"] == {
+        "policy_version": "policy-strict",
+        "outcome": "step_up",
+        "required_assurance": "high",
+        "reason_codes": [],
+        "diverges": True,
+    }
+    assert verify_chain(await shadowed.audit.read())
+
+
+async def test_identical_shadow_does_not_diverge() -> None:
+    from orchestrator.domain.policy import POLICY_V1
+
+    service = _with_shadow(POLICY_V1.model_copy(update={"version": "policy-v1-copy"}))
+    event = make_event()
+    await service.decide(event)
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["shadow"]["diverges"] is False
+    assert payload["shadow"]["outcome"] == "allow"
+
+
+async def test_failing_shadow_never_fails_the_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+    from orchestrator.application import decision_service
+    from orchestrator.domain.policy import evaluate as real
+
+    def flaky(event: Any, assessment: Any, policy: Any, **kw: Any) -> Any:
+        if policy.version == "policy-broken":
+            msg = "boom"
+            raise RuntimeError(msg)
+        return real(event, assessment, policy, **kw)
+
+    monkeypatch.setattr(decision_service, "evaluate", flaky)
+    service = _with_shadow(_strict_login("policy-broken"))
+    event = make_event()
+    result = await service.decide(event)
+    assert result.response["outcome"] == "allow"
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["shadow"] == {"policy_version": "policy-broken", "error": "RuntimeError"}
