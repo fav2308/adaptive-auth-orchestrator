@@ -128,6 +128,11 @@ from the Anthropic CLI or an API key in your environment, never in the repositor
 ant auth login        # or: export ANTHROPIC_API_KEY=...
 ```
 
+Agents (ADR-0019) are LangGraph graphs run by `AgentRunner`. Each run has limits on LLM calls,
+tokens, cost and tool calls; its tools are read-only and never see the lake's `label_*`
+columns. A run is recorded once, with its proposals, in the append-only tables `agent_run` and
+`agent_proposal`. A proposal changes nothing until a human approves it.
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

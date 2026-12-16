@@ -50,6 +50,14 @@ logger = logging.getLogger(__name__)
 AUDIT_TYPE = "llm_call"
 
 
+@dataclass(frozen=True, slots=True)
+class MeteredResponse:
+    """An answer and the BRL it cost (all attempts), as recorded in the cost events."""
+
+    response: LlmResponse
+    cost_brl: Decimal
+
+
 @dataclass
 class LlmGateway:
     client: LlmClient
@@ -67,8 +75,21 @@ class LlmGateway:
         *,
         about_event_id: UUID | None = None,
     ) -> LlmResponse:
-        """Call the model for ``context``. Raises ``ConsumerRejectedError`` before any call,
-        and ``LlmUnavailableError`` (audited, not billed) when there is no answer.
+        """Call the model for ``context``; see :meth:`complete_metered`."""
+        metered = await self.complete_metered(context, request, about_event_id=about_event_id)
+        return metered.response
+
+    async def complete_metered(
+        self,
+        context: ConsumptionContext,
+        request: LlmRequest,
+        *,
+        about_event_id: UUID | None = None,
+    ) -> "MeteredResponse":
+        """Call the model for ``context`` and return the answer with what it cost.
+
+        Raises ``ConsumerRejectedError`` before any call, and ``LlmUnavailableError``
+        (audited, not billed) when there is no answer.
 
         The requested model must have prices in the catalog (``UnknownPriceError`` before any
         call), so an answered call can always be billed.
@@ -89,8 +110,8 @@ class LlmGateway:
                 raise
             msg = f"LLM call failed: {type(exc).__name__}"
             raise LlmUnavailableError(msg) from exc
-        await self._record(context, request, call_id, event_id, started, response=response)
-        return response
+        cost = await self._record(context, request, call_id, event_id, started, response=response)
+        return MeteredResponse(response=response, cost_brl=cost)
 
     async def _record(
         self,
@@ -102,13 +123,14 @@ class LlmGateway:
         *,
         response: LlmResponse | None = None,
         error: Exception | None = None,
-    ) -> None:
+    ) -> Decimal:
         now = self.clock()
         charges = llm_charges(response, request.model, self._price_at(now)) if response else []
         costs = [self._cost_event(context, charge, event_id, now) for charge in charges]
         unpriced = sorted({c.model for c in charges if c.priced_as})
         if unpriced:
             logger.warning("no price for %s; priced as %s", ", ".join(unpriced), request.model)
+        total = sum((c.cost_brl for c in costs), Decimal("0.0000"))
         payload: dict[str, JsonValue] = {
             "call_id": str(call_id),
             "context": context.model_dump(mode="json"),
@@ -133,7 +155,7 @@ class LlmGateway:
             ),
             "charges": [c.model_dump(mode="json") for c in charges],
             "cost_event_ids": [str(c.cost_event_id) for c in costs],
-            "total_cost_brl": str(sum((c.cost_brl for c in costs), Decimal("0.0000"))),
+            "total_cost_brl": str(total),
         }
         await self.journal.record(
             cost_events=costs,
@@ -144,6 +166,7 @@ class LlmGateway:
             timestamp=now,
             budgets=await budgets_for(self.consumers, costs),
         )
+        return total
 
     def _price_at(self, at: datetime) -> "_Lookup":
         return _Lookup(self.prices, at)

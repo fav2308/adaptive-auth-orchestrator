@@ -195,6 +195,48 @@ budget_spend = Table(
     Index("ix_budget_spend_latest", "cost_center", "period", "seq"),
 )
 
+#: A finished agent run, written once (ADR-0019). Masked data only; no prompt or answer text.
+agent_run = Table(
+    "agent_run",
+    metadata,
+    Column("run_id", Uuid, primary_key=True),
+    Column("agent", String(64), nullable=False),
+    Column("agent_version", String(32), nullable=False),
+    Column("consumer_id", String(64), nullable=False),
+    Column("cost_center", String(64), nullable=False),
+    Column("business_unit", String(64), nullable=False),
+    Column("use_case", String(32), nullable=False),
+    Column("trigger", String(16), nullable=False),
+    Column("requested_by", String(64), nullable=False),
+    Column("subject_ref", String(128), nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("error", String(300), nullable=True),
+    Column("budget", JSONB, nullable=False),
+    Column("usage", JSONB, nullable=False),
+    Column("cost_brl", _MONEY, nullable=False),
+    Column("steps", JSONB, nullable=False),
+    Index("ix_agent_run_agent_finished", "agent", "finished_at"),
+    Index("ix_agent_run_finished", "finished_at"),
+)
+
+#: What an agent suggests; acting on it is a separate, human-approved fact (later steps).
+agent_proposal = Table(
+    "agent_proposal",
+    metadata,
+    Column("proposal_id", Uuid, primary_key=True),
+    Column("run_id", Uuid, ForeignKey("agent_run.run_id"), nullable=False),
+    Column("agent", String(64), nullable=False),
+    Column("kind", String(64), nullable=False),
+    Column("subject_ref", String(128), nullable=True),
+    Column("summary", String(4000), nullable=False),
+    Column("payload", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("ix_agent_proposal_run", "run_id"),
+    Index("ix_agent_proposal_kind_created", "kind", "created_at"),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -208,6 +250,8 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "policy_transition",
     "budget_alert",
     "budget_spend",
+    "agent_run",
+    "agent_proposal",
 )
 
 

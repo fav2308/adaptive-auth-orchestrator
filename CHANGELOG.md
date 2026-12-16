@@ -26,6 +26,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     and long numbers; adapters `AnthropicLlm` (official SDK, adaptive thinking, refusal
     fallback) and `FakeLlm`; cost category `llm`; SYNTHETIC LLM prices
     `synthetic-llm-2026-12`; internal consumer `risk-platform` (CC-9100); `anthropic` dependency
+  - Agent runtime (ADR-0019): LangGraph graphs around an `AgentSession` (LLM via the gateway,
+    read-only tools, proposals); per-run limits (LLM calls, tokens, cost, tool calls, graph
+    steps); append-only `agent_run` and `agent_proposal` written once with an `agent_run` audit
+    entry (migration 0010); read-only lake tools that never see `label_*` columns;
+    `LlmGateway.complete_metered`; `langgraph` dependency
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
