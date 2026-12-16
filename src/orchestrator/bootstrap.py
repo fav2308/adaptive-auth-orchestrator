@@ -4,13 +4,17 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import Protocol
 
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.adapters.consumer_registry_memory import synthetic_registry
+from orchestrator.adapters.consumer_registry_postgres import (
+    PostgresConsumerRegistry,
+    PostgresConsumerRepository,
+)
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.demo_profiles import (
@@ -51,6 +55,7 @@ from orchestrator.config import Settings
 from orchestrator.infra.db import create_engine
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.challenge_store import ChallengeStore
+from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.idempotency import IdempotencyStore
@@ -121,6 +126,7 @@ def build_runtime(
     stores: Stores | None = None,
     idempotency: IdempotencyStore | None = None,
     prices: PriceCatalog | None = None,
+    consumers: ConsumerRegistry | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services."""
     if stores is None:
@@ -134,7 +140,7 @@ def build_runtime(
     idem = idempotency or InMemoryIdempotencyStore()
     prices = prices or synthetic_price_catalog()
     decisions = DecisionService(
-        consumers=synthetic_registry(),
+        consumers=consumers or synthetic_registry(),
         enricher=_enricher(settings, prices),
         prices=prices,
         journal=journal,
@@ -173,6 +179,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         stores: Stores | None = None
         idempotency: IdempotencyStore | None = None
         prices: PriceCatalog | None = None
+        consumers: ConsumerRegistry | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -182,25 +189,33 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
                 PostgresDecisionJournal(engine),
                 PostgresChallengeStore(engine),
             )
-            prices = await _postgres_prices(engine, settings, stack)
+            prices = PostgresPriceCatalog(PostgresPriceRepository(engine))
+            await _serve_refreshed(prices, "prices catalog", settings, stack)
+            consumers = PostgresConsumerRegistry(PostgresConsumerRepository(engine))
+            await _serve_refreshed(consumers, "consumers registry", settings, stack)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
             idempotency = RedisIdempotencyStore(client)
-        yield build_runtime(settings, stores=stores, idempotency=idempotency, prices=prices)
-
-
-async def _postgres_prices(
-    engine: AsyncEngine, settings: Settings, stack: AsyncExitStack
-) -> PostgresPriceCatalog:
-    """Load the catalog before serving (fail fast if empty) and keep it refreshed."""
-    catalog = PostgresPriceCatalog(PostgresPriceRepository(engine))
-    if await catalog.refresh() == 0:
-        msg = (
-            "price catalog is empty: run `python -m orchestrator.cli prices seed --approved-by ...`"
+        yield build_runtime(
+            settings, stores=stores, idempotency=idempotency, prices=prices, consumers=consumers
         )
+
+
+class _Refreshable(Protocol):
+    async def refresh(self) -> int: ...
+
+    async def refresh_forever(self, interval_seconds: float) -> None: ...
+
+
+async def _serve_refreshed(
+    catalog: _Refreshable, name: str, settings: Settings, stack: AsyncExitStack
+) -> None:
+    """Load a catalog before serving (fail fast if empty) and keep it refreshed."""
+    if await catalog.refresh() == 0:
+        msg = f"{name} is empty: run `python -m orchestrator.cli {name.split()[0]} seed ...`"
         raise RuntimeError(msg)
-    task = asyncio.create_task(catalog.refresh_forever(settings.price_refresh_seconds))
+    task = asyncio.create_task(catalog.refresh_forever(settings.catalog_refresh_seconds))
 
     async def _stop() -> None:
         task.cancel()
@@ -208,4 +223,3 @@ async def _postgres_prices(
             await task
 
     stack.push_async_callback(_stop)
-    return catalog

@@ -5,7 +5,9 @@ from typing import Any, ClassVar
 import pytest
 
 from orchestrator import cli
+from orchestrator.adapters.consumer_registry_memory import InMemoryConsumerRegistry
 from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE
+from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.pricing import PriceVersion, check_new_version
 
 
@@ -32,11 +34,26 @@ class _Repo:
         return True
 
 
+class _ConsumerRepo:
+    store: ClassVar[InMemoryConsumerRegistry] = InMemoryConsumerRegistry()
+
+    def __init__(self, engine: Any) -> None:
+        pass
+
+    async def latest(self) -> list[Consumer]:
+        return list(self.store.consumers)
+
+    async def add(self, proposed: Consumer, loaded_at: datetime) -> Consumer | None:
+        return self.store.add(proposed)
+
+
 @pytest.fixture(autouse=True)
 def _fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     _Repo.store = []
+    _ConsumerRepo.store = InMemoryConsumerRegistry()
     monkeypatch.setattr(cli, "create_engine", lambda url: _Engine())
     monkeypatch.setattr(cli, "PostgresPriceRepository", _Repo)
+    monkeypatch.setattr(cli, "PostgresConsumerRepository", _ConsumerRepo)
 
 
 def test_seed_list_and_idempotent_reload(capsys: pytest.CaptureFixture[str]) -> None:
@@ -72,3 +89,34 @@ def test_rule_violation_exits_with_error(
 def test_approver_is_required() -> None:
     with pytest.raises(SystemExit):
         cli.main(["prices", "seed"])
+
+
+def test_consumers_seed_list_and_new_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["consumers", "list"]) == 0
+    assert "no consumers loaded" in capsys.readouterr().out
+    assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
+    assert capsys.readouterr().out.count("version 1 loaded") == 3
+    assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
+    assert capsys.readouterr().out.count("unchanged") == 3
+
+    changed = tmp_path / "c.toml"
+    changed.write_text(
+        '[[consumers]]\nconsumer_id = "pix-app"\ncost_center = "CC-3300"\n'
+        'business_unit = "payments"\nallowed_use_cases = ["login", "pix"]\n'
+        'monthly_budget_brl = "80000.00"\n[consumers.policy_overrides.pix]\n'
+        "deny_from_score = 80\n"
+    )
+    assert cli.main(["consumers", "load", str(changed), "--approved-by", "risk-team"]) == 0
+    assert "pix-app: version 2 loaded" in capsys.readouterr().out
+    assert cli.main(["consumers", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "pix-app\tv2" in out
+    assert "overrides=pix" in out
+    assert "approved_by=risk-team" in out
+
+    empty = tmp_path / "empty.toml"
+    empty.write_text("")
+    assert cli.main(["consumers", "load", str(empty), "--approved-by", "po"]) == 0
+    assert "no consumers in file" in capsys.readouterr().out

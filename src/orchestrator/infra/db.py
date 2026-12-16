@@ -2,6 +2,7 @@
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -105,12 +106,29 @@ price_entry = Table(
     UniqueConstraint("item", "provider", "valid_from", name="uq_price_entry_item_start"),
 )
 
+#: Versioned consumer registry: every change is a new version; the latest one is current.
+consumer_version = Table(
+    "consumer_version",
+    metadata,
+    Column("consumer_id", String(64), primary_key=True),
+    Column("version", Integer, primary_key=True, autoincrement=False),
+    Column("cost_center", String(64), nullable=False),
+    Column("business_unit", String(64), nullable=False),
+    Column("allowed_use_cases", JSONB, nullable=False),
+    Column("monthly_budget_brl", _MONEY, nullable=False),
+    Column("active", Boolean, nullable=False),
+    Column("policy_overrides", JSONB, nullable=False),
+    Column("approved_by", String(64), nullable=False),
+    Column("loaded_at", DateTime(timezone=True), nullable=False),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
     "challenge",
     "factor_attempt",
     "price_entry",
+    "consumer_version",
 )
 
 

@@ -204,3 +204,30 @@ async def test_allow_opens_no_challenge() -> None:
     result = await _service().decide(make_event())
     assert result.response["challenge_id"] is None
     assert result.response["challenge_expires_at"] is None
+
+
+async def test_consumer_override_tightens_decision_and_version_is_audited() -> None:
+    from orchestrator.adapters.consumer_registry_memory import (
+        SYNTHETIC_CONSUMERS,
+        InMemoryConsumerRegistry,
+    )
+    from orchestrator.domain.consumer import ConsumerPolicyOverride
+
+    cards = SYNTHETIC_CONSUMERS[0].model_copy(
+        update={
+            "version": 3,
+            "policy_overrides": {
+                UseCase.LOGIN: ConsumerPolicyOverride(min_assurance=AssuranceLevel.SUBSTANTIAL)
+            },
+        }
+    )
+    service = _service()
+    service.consumers = InMemoryConsumerRegistry([cards])
+    event = make_event()
+    result = await service.decide(event)
+    assert result.response["outcome"] == "step_up"
+    assert result.response["required_assurance"] == "substantial"
+    assert "CONSUMER_POLICY_APPLIED" in result.response["reason_codes"]  # type: ignore[operator]
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["consumer_version"] == 3

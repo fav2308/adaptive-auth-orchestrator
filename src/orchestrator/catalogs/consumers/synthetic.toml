@@ -1,0 +1,30 @@
+# SYNTHETIC consumer registry: fictitious journeys and cost centers, no real data.
+# Reviewed like code. Load into Postgres with:
+#   python -m orchestrator.cli consumers load <file> --approved-by <name>
+# A consumer whose data changed gets a new registry version; unchanged ones are skipped.
+#
+# policy_overrides can only make decisions STRICTER (FR-11). Example:
+#   [consumers.policy_overrides.credit_request]
+#   min_assurance = "substantial"   # none | low | substantial | high
+#   deny_from_score = 90
+
+[[consumers]]
+consumer_id = "cards-app"
+cost_center = "CC-4120"
+business_unit = "cards"
+allowed_use_cases = ["login", "credit_request"]
+monthly_budget_brl = "50000.00"
+
+[[consumers]]
+consumer_id = "pix-app"
+cost_center = "CC-3300"
+business_unit = "payments"
+allowed_use_cases = ["login", "pix"]
+monthly_budget_brl = "80000.00"
+
+[[consumers]]
+consumer_id = "registry-app"
+cost_center = "CC-2210"
+business_unit = "registry"
+allowed_use_cases = ["profile_change"]
+monthly_budget_brl = "20000.00"

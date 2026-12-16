@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRegistry
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
@@ -37,6 +38,7 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
         return 1
 
     monkeypatch.setattr(PostgresPriceCatalog, "refresh", _loaded)
+    monkeypatch.setattr(PostgresConsumerRegistry, "refresh", _loaded)
     async with app_runtime(_PG_SETTINGS) as runtime:
         assert isinstance(runtime.decisions.journal, PostgresDecisionJournal)
         assert isinstance(runtime.decisions.idempotency, RedisIdempotencyStore)
@@ -44,16 +46,19 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
         assert isinstance(runtime.inspection.costs, PostgresCostLedger)
         assert isinstance(runtime.decisions.prices, PostgresPriceCatalog)
         assert runtime.challenges.prices is runtime.decisions.prices
+        assert isinstance(runtime.decisions.consumers, PostgresConsumerRegistry)
 
 
-async def test_postgres_runtime_refuses_to_start_without_prices(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("empty", ["prices catalog", "consumers registry"])
+async def test_postgres_runtime_refuses_to_start_with_an_empty_catalog(
+    monkeypatch: pytest.MonkeyPatch, empty: str
 ) -> None:
-    async def _empty(self: PostgresPriceCatalog) -> int:
-        return 0
+    async def _count(self: object) -> int:
+        return 0 if (isinstance(self, PostgresPriceCatalog)) == (empty == "prices catalog") else 1
 
-    monkeypatch.setattr(PostgresPriceCatalog, "refresh", _empty)
-    with pytest.raises(RuntimeError, match="price catalog is empty"):
+    monkeypatch.setattr(PostgresPriceCatalog, "refresh", _count)
+    monkeypatch.setattr(PostgresConsumerRegistry, "refresh", _count)
+    with pytest.raises(RuntimeError, match=f"{empty} is empty"):
         async with app_runtime(_PG_SETTINGS):
             pass  # pragma: no cover
 
