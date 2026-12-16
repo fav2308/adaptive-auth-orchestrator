@@ -1,10 +1,9 @@
-"""Postgres adapters for the append-only facts: audit log, cost ledger, decision journal.
+"""Postgres adapters for the append-only facts: audit, costs, challenges, decision journal.
 
 The audit hash chain is extended under a transaction-scoped advisory lock, so concurrent
 writers (even across processes) append one at a time and the chain stays valid.
 """
 
-import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -15,12 +14,13 @@ from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
-from orchestrator.infra.db import audit_event, cost_event
+from orchestrator.domain.enums import AssuranceLevel
+from orchestrator.infra.db import audit_event, cost_event, factor_attempt
+from orchestrator.infra.db import challenge as challenge_table
 
 #: Arbitrary constant identifying the audit-chain lock ("AUDI").
 AUDIT_CHAIN_LOCK_KEY = 0x41554449
@@ -60,7 +60,7 @@ async def _append_audit(
     payload: dict[str, JsonValue],
     timestamp: datetime,
 ) -> AuditEntry:
-    await conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": AUDIT_CHAIN_LOCK_KEY})
+    await _lock_chain(conn)
     last = (
         await conn.execute(
             select(audit_event.c.sequence, audit_event.c.hash)
@@ -130,8 +130,6 @@ class PostgresAuditLog:
         event_id: UUID,
         payload: dict[str, JsonValue],
         timestamp: datetime,
-        challenge: Challenge | None = None,
-        attempts: Sequence[FactorAttempt] = (),
     ) -> AuditEntry:
         try:
             async with self._engine.begin() as conn:
@@ -204,18 +202,10 @@ class PostgresCostLedger:
 
 
 class PostgresDecisionJournal:
-    """Writes a decision's cost events and audit entry in one database transaction.
+    """Writes every fact of a decision or challenge step in one database transaction."""
 
-    Challenges are not in Postgres yet (Phase 2 step 4): until then they are kept in the
-    given in-memory store, written right after the transaction commits.
-    """
-
-    def __init__(
-        self, engine: AsyncEngine, challenges: InMemoryChallengeStore | None = None
-    ) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-        self._challenges = challenges or InMemoryChallengeStore()
-        self._lock = asyncio.Lock()
 
     async def record(
         self,
@@ -229,27 +219,132 @@ class PostgresDecisionJournal:
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
     ) -> AuditEntry:
-        async with self._lock:
-            self._challenges.check_writable(challenge, attempts)
-            try:
-                async with self._engine.begin() as conn:
-                    await _insert_costs(conn, cost_events)
-                    entry = await _append_audit(
-                        conn,
-                        audit_id=audit_id,
-                        audit_type=audit_type,
-                        event_id=event_id,
-                        payload=payload,
-                        timestamp=timestamp,
-                    )
-            except IntegrityError as exc:
-                raise DuplicateEntryError(str(exc.orig)) from exc
-            self._challenges.write(challenge, attempts)
-            return entry
+        try:
+            async with self._engine.begin() as conn:
+                # One lock for the whole unit: the audit chain and the attempt seq checks
+                # below see a stable view (writers append one at a time).
+                await _lock_chain(conn)
+                if challenge is not None:
+                    await _insert_challenge(conn, challenge)
+                await _insert_attempts(conn, attempts)
+                await _insert_costs(conn, cost_events)
+                return await _append_audit(
+                    conn,
+                    audit_id=audit_id,
+                    audit_type=audit_type,
+                    event_id=event_id,
+                    payload=payload,
+                    timestamp=timestamp,
+                )
+        except IntegrityError as exc:
+            raise DuplicateEntryError(str(exc.orig)) from exc
 
-    @property
-    def challenges(self) -> InMemoryChallengeStore:
-        return self._challenges
+
+class PostgresChallengeStore:
+    """Read side of challenges and attempts (writes go through the journal)."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def get(self, challenge_id: UUID) -> Challenge | None:
+        query = select(challenge_table).where(challenge_table.c.challenge_id == challenge_id)
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return _challenge_from_row(row) if row else None
+
+    async def attempts(self, challenge_id: UUID) -> tuple[FactorAttempt, ...]:
+        query = (
+            select(factor_attempt)
+            .where(factor_attempt.c.challenge_id == challenge_id)
+            .order_by(factor_attempt.c.seq)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(
+                FactorAttempt.model_validate(dict(r._mapping)) for r in await conn.execute(query)
+            )
+
+
+async def _lock_chain(conn: AsyncConnection) -> None:
+    await conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": AUDIT_CHAIN_LOCK_KEY})
+
+
+async def _insert_challenge(conn: AsyncConnection, challenge: Challenge) -> None:
+    ctx = challenge.context
+    await conn.execute(
+        insert(challenge_table).values(
+            challenge_id=challenge.challenge_id,
+            event_id=challenge.event_id,
+            consumer_id=ctx.consumer_id,
+            cost_center=ctx.cost_center,
+            business_unit=ctx.business_unit,
+            use_case=ctx.use_case.value,
+            subject_id=challenge.subject_id,
+            required_assurance=int(challenge.required_assurance),
+            initial_factor=challenge.initial_factor.value,
+            created_at=challenge.created_at,
+            expires_at=challenge.expires_at,
+            max_attempts=challenge.max_attempts,
+            max_dispatches=challenge.max_dispatches,
+        )
+    )
+
+
+async def _insert_attempts(conn: AsyncConnection, attempts: Sequence[FactorAttempt]) -> None:
+    """Insert attempts whose ``seq`` continues each challenge's log without gaps.
+
+    The primary key rejects a taken ``seq``; the gap check below rejects the rest.
+    """
+    if not attempts:
+        return
+    next_seq: dict[UUID, int] = {}
+    for attempt in attempts:
+        cid = attempt.challenge_id
+        if cid not in next_seq:
+            last = await conn.scalar(
+                select(func.coalesce(func.max(factor_attempt.c.seq), 0)).where(
+                    factor_attempt.c.challenge_id == cid
+                )
+            )
+            next_seq[cid] = int(last or 0) + 1
+        if attempt.seq != next_seq[cid]:
+            msg = f"attempt seq {attempt.seq} of challenge {cid} is taken or out of order"
+            raise DuplicateEntryError(msg)
+        next_seq[cid] += 1
+    await conn.execute(
+        insert(factor_attempt),
+        [
+            {
+                "challenge_id": a.challenge_id,
+                "seq": a.seq,
+                "kind": a.kind.value,
+                "factor": a.factor.value,
+                "result": a.result.value,
+                "occurred_at": a.occurred_at,
+                "provider_reference": a.provider_reference,
+            }
+            for a in attempts
+        ],
+    )
+
+
+def _challenge_from_row(row: Any) -> Challenge:
+    return Challenge(
+        challenge_id=row.challenge_id,
+        event_id=row.event_id,
+        context=ConsumptionContext(
+            consumer_id=row.consumer_id,
+            cost_center=row.cost_center,
+            business_unit=row.business_unit,
+            use_case=row.use_case,
+        ),
+        subject_id=row.subject_id,
+        required_assurance=AssuranceLevel(row.required_assurance),
+        initial_factor=row.initial_factor,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        max_attempts=row.max_attempts,
+        max_dispatches=row.max_dispatches,
+    )
 
 
 async def _cost_summary(engine: AsyncEngine) -> tuple[CostSummaryRow, ...]:

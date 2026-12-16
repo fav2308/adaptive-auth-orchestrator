@@ -4,10 +4,12 @@ from sqlalchemy import (
     BigInteger,
     Column,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Table,
     Uuid,
@@ -55,7 +57,40 @@ audit_event = Table(
     Index("ix_audit_event_event_id", "event_id"),
 )
 
-APPEND_ONLY_TABLES: tuple[str, ...] = ("cost_event", "audit_event")
+#: A step-up challenge: immutable once created; its state is derived from factor_attempt.
+challenge = Table(
+    "challenge",
+    metadata,
+    Column("challenge_id", Uuid, primary_key=True),
+    Column("event_id", Uuid, nullable=False, unique=True),
+    Column("consumer_id", String(64), nullable=False),
+    Column("cost_center", String(64), nullable=False),
+    Column("business_unit", String(64), nullable=False),
+    Column("use_case", String(32), nullable=False),
+    Column("subject_id", String(64), nullable=False),
+    Column("required_assurance", SmallInteger, nullable=False),
+    Column("initial_factor", String(32), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("max_attempts", SmallInteger, nullable=False),
+    Column("max_dispatches", SmallInteger, nullable=False),
+    Index("ix_challenge_consumer_created", "consumer_id", "created_at"),
+)
+
+#: Append-only log of what happened in a challenge. Never the user's answer.
+factor_attempt = Table(
+    "factor_attempt",
+    metadata,
+    Column("challenge_id", Uuid, ForeignKey("challenge.challenge_id"), primary_key=True),
+    Column("seq", Integer, primary_key=True, autoincrement=False),
+    Column("kind", String(16), nullable=False),
+    Column("factor", String(32), nullable=False),
+    Column("result", String(32), nullable=False),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("provider_reference", String(64), nullable=True),
+)
+
+APPEND_ONLY_TABLES: tuple[str, ...] = ("cost_event", "audit_event", "challenge", "factor_attempt")
 
 
 def async_url(url: str) -> str:

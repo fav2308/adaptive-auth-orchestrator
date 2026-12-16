@@ -7,11 +7,11 @@ import pytest
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.adapters.factor_simulators import DEMO_OTP_CODE
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.postgres_store import (
     PostgresAuditLog,
+    PostgresChallengeStore,
     PostgresCostLedger,
     PostgresDecisionJournal,
 )
@@ -41,17 +41,16 @@ async def test_decision_persists_and_replays(engine: AsyncEngine, redis_client: 
     assert verify_chain(audit)
 
 
-async def test_challenge_flow_bills_factor_in_postgres(
+async def test_challenge_flow_persists_in_postgres(
     engine: AsyncEngine, redis_client: Redis
 ) -> None:
-    challenges = InMemoryChallengeStore()
     runtime = build_runtime(
         Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0),
         stores=(
             PostgresAuditLog(engine),
             PostgresCostLedger(engine),
-            PostgresDecisionJournal(engine, challenges),
-            challenges,
+            PostgresDecisionJournal(engine),
+            PostgresChallengeStore(engine),
         ),
         idempotency=RedisIdempotencyStore(redis_client),
     )
@@ -68,3 +67,12 @@ async def test_challenge_flow_bills_factor_in_postgres(
     audit = await PostgresAuditLog(engine).read()
     assert [e.type for e in audit] == ["decision", "challenge_dispatch", "challenge_verify"]
     assert verify_chain(audit)
+    store = PostgresChallengeStore(engine)
+    stored = await store.get(cid)
+    assert stored is not None
+    assert stored.event_id == event.event_id
+    assert stored.context == event.context
+    assert [(a.kind.value, a.result.value) for a in await store.attempts(cid)] == [
+        ("dispatch", "sent"),
+        ("verify", "passed"),
+    ]
