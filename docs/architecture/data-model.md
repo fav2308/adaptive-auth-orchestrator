@@ -113,6 +113,12 @@ Explanations (ADR-0020) are `agent_proposal` rows of kind `explanation` with
 `subject_ref = 'decision:<audit_id>'`. Migration 0011 indexes `(subject_ref, kind, created_at)`
 for the cache lookup.
 
+Policy optimizer drafts (ADR-0022) are `agent_proposal` rows of kind `policy_draft` with
+`subject_ref = 'policy:<base_version>:<use_case>'`. The payload holds the diff, the baseline and
+candidate backtest aggregates, the gate result and the candidate policy. A candidate that passes
+the gate is also registered in `policy_version` / `policy_transition` as a draft, with
+`registered_by` / `approved_by` = `policy-optimizer`; it changes status only by a person.
+
 ## Manual review (Phase 3, ADR-0021)
 `review_verdict` is append-only (migration 0012). It holds one row per decision
 (`decision_audit_id` UNIQUE), written with a `review_verdict` audit entry in one transaction.

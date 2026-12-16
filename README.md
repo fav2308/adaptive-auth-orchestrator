@@ -165,6 +165,16 @@ python -m orchestrator.cli review suggest <event_id> --by analyst-01 --lake data
 python -m orchestrator.cli review decide <event_id> --verdict fraud --by analyst-01 --notes "..."
 ```
 
+### Policy optimizer (drafts only)
+The policy optimizer agent proposes new score bands for one use case, backtests them against
+the current policy and, if fraud interception does not drop, registers the candidate as a
+**draft** (ADR-0022). The change is bounded and never weaker than the security floor. The
+agent never shadows or activates a policy: a person reviews the draft and promotes it.
+```bash
+python -m orchestrator.cli policies optimize --use-case login --by analyst-01 --lake data/lake
+python -m orchestrator.cli policies shadow <draft-version> --approved-by analyst-01
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

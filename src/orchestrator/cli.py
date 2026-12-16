@@ -42,10 +42,15 @@ from orchestrator.adapters.price_catalog_memory import (
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
+from orchestrator.agents.policy_optimizer import (
+    OptimizationUnavailableError,
+    PolicyNotFoundError,
+)
 from orchestrator.application.backtest import SCORERS, Backtester, Candidate, render_markdown
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.bootstrap import llm_client
+from orchestrator.cli_optimize import add_optimize_command, run_optimize
 from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
@@ -473,6 +478,7 @@ def _add_policy_commands(groups: "argparse._SubParsersAction[argparse.ArgumentPa
         command.add_argument("--approved-by", required=True)
     commands.add_parser("list", help="list versions and their status")
     commands.add_parser("history", help="list every status change")
+    add_optimize_command(commands)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -555,6 +561,9 @@ async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "apikeys":
         return await _run_keys(args, url)
     if args.group == "policies":
+        if args.command == "optimize":
+            settings = get_settings()
+            return await run_optimize(args, url, settings, llm_client(settings))
         return await _policies(args, url)
     prices = args.group == "prices"
     if args.command == "list":
@@ -585,6 +594,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         KeyError,
         CaseNotFoundError,
         OpinionUnavailableError,
+        PolicyNotFoundError,
+        OptimizationUnavailableError,
         DuplicateEntryError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)

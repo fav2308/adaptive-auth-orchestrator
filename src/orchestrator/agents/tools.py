@@ -1,16 +1,20 @@
 """Read-only tools an agent's graph can call (ADR-0019).
 
 A tool is built only from read ports, so no tool can change a decision, a policy or a fact.
-Lake tools never see ``label_*`` columns (the reader hides them).
+Lake tools never see ``label_*`` columns (the reader hides them). The backtest tool replays
+labeled history through a candidate policy and returns aggregate metrics only.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import JsonValue
 
+from orchestrator.application.backtest import Backtester, Candidate, Metrics, Scorer
+from orchestrator.domain.policy import Policy
 from orchestrator.ports.lake_reader import LakeReader, LakeReadError
 
 ToolFn = Callable[..., Awaitable[JsonValue]]
@@ -86,4 +90,79 @@ def lake_tools(reader: LakeReader) -> dict[str, AgentTool]:
     return {tool.name: tool for tool in tools}
 
 
-__all__ = ["AgentTool", "LakeReadError", "lake_tools"]
+#: The metrics a backtest tool returns per segment (aggregates only, no event or id).
+BACKTEST_METRICS = (
+    "events",
+    "fraud_events",
+    "legit_events",
+    "fraud_allowed",
+    "attacks",
+    "attacks_intercepted",
+    "fraud_intercept_rate",
+    "attack_intercept_rate",
+    "legit_friction_rate",
+    "legit_mean_friction",
+    "legit_denied",
+    "legit_review",
+    "fraud_value_allowed_brl",
+    "cost_per_1k_events_brl",
+)
+
+
+def metrics_view(metrics: Metrics) -> dict[str, JsonValue]:
+    data = metrics.model_dump(mode="json")
+    return {key: data[key] for key in BACKTEST_METRICS}
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestWindow:
+    start: datetime
+    end: datetime
+    priced_at: datetime
+    refresh: timedelta = timedelta(days=1)
+
+
+def backtest_tools(
+    backtester: Backtester, scorer: Scorer, window: BacktestWindow
+) -> dict[str, AgentTool]:
+    """``backtest``: one policy over a fixed window with a fixed scorer, as aggregates."""
+
+    async def backtest(policy: Mapping[str, Any], use_case: str) -> JsonValue:
+        candidate = Candidate(scorer, Policy.model_validate(policy))
+        report = await asyncio.to_thread(
+            backtester.run,
+            (candidate,),
+            window.start,
+            window.end,
+            refresh=window.refresh,
+            priced_at=window.priced_at,
+        )
+        (result,) = report.candidates
+        segment = result.by_use_case.get(use_case)
+        return {
+            "policy_version": result.policy_version,
+            "scorer_version": result.scorer_version,
+            "start": report.start.isoformat(),
+            "end": report.end.isoformat(),
+            "overall": metrics_view(result.overall),
+            "use_case": metrics_view(segment) if segment is not None else None,
+        }
+
+    tool = AgentTool(
+        "backtest",
+        "Replay the labeled history window through a policy; aggregate metrics only.",
+        backtest,
+        {"policy": "a full policy document", "use_case": "the use case to slice"},
+    )
+    return {tool.name: tool}
+
+
+__all__ = [
+    "BACKTEST_METRICS",
+    "AgentTool",
+    "BacktestWindow",
+    "LakeReadError",
+    "backtest_tools",
+    "lake_tools",
+    "metrics_view",
+]
