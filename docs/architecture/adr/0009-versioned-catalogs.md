@@ -14,8 +14,10 @@ reference data (p95 ≤ 300 ms).
    --approved-by <name>`. Numbers are parsed as `Decimal`.
 2. **Postgres keeps every version, append-only** (migrations 0003–0006):
    - **Prices** (`price_entry`): `price_for(item, provider, at)` uses the latest `valid_from ≤ at`.
-     A new version must start later than the current one. A version label is immutable, and an
-     identical reload is a no-op.
+     A new version must start later than the current one, and **not before the moment it is
+     loaded** for an item that already has a price: instants already billed never get a new
+     price. An item priced for the first time may start in the past. A version label is
+     immutable, and an identical reload is a no-op.
    - **Consumers** (`consumer_version`): a changed consumer gets version n+1. Policy overrides are
      **stricter only** (`min_assurance`, `deny_from_score`), applied after the policy and before
      the security floor, with reason `CONSUMER_POLICY_APPLIED`. The audit entry records

@@ -28,6 +28,15 @@ factor that meets the assurance; failure is fail-safe. CLAUDE.md rules 5, 6, 7 a
    `manual_review` for credit (`FAIL_SAFE_OUTCOME` in the domain). Never `allow`.
 7. **Billing** is a `cost_event` of category `factor`, written with the attempt and its audit
    entry in one transaction, frozen at the price in force (ADR-0003).
+8. **One provider call per challenge at a time.** Dispatch and verify hold a per-challenge lock
+   (Redis when configured, shared across processes; 30 s expiry) around the provider call. A
+   concurrent request gets 409 `CHALLENGE_BUSY` before calling the provider, so the provider
+   never bills a call that cannot be recorded. The `(challenge_id, seq)` key stays as a backstop.
+9. **Only a registered, active consumer** may read or act on its challenges (403 otherwise), as
+   for decisions (ADR-0003).
+10. **One challenge per decision, not per event.** Deciding an event again with a new idempotency
+    key records a new decision, as in Phase 1, and its `step_up` opens a new challenge
+    (`challenge.event_id` is indexed, not unique; migration 0008).
 
 ## Consequences
 + Every step is auditable and reproducible from the attempt log. Concurrent answers to the same
