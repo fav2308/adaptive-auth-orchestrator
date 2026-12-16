@@ -21,7 +21,13 @@ from orchestrator.infra.lake import (
     lake_tables,
     open_lake,
 )
-from orchestrator.ports.lake import AUDIT_EVENTS, COST_EVENTS, DECISIONS, FACTOR_ATTEMPTS
+from orchestrator.ports.lake import (
+    AUDIT_EVENTS,
+    COST_EVENTS,
+    DECISIONS,
+    FACTOR_ATTEMPTS,
+    REVIEW_VERDICTS,
+)
 from tests.lake_helpers import history, runtime_with
 
 
@@ -44,7 +50,13 @@ async def test_full_export(tmp_path: Path) -> None:
 
     entries = await audit.read()
     assert (result.before, result.after) == (None, len(entries))
-    assert result.rows == {DECISIONS: 3, COST_EVENTS: 7, FACTOR_ATTEMPTS: 2, AUDIT_EVENTS: 5}
+    assert result.rows == {
+        DECISIONS: 3,
+        COST_EVENTS: 7,
+        FACTOR_ATTEMPTS: 2,
+        REVIEW_VERDICTS: 0,
+        AUDIT_EVENTS: 5,
+    }
     assert set(lake_tables(tmp_path)) == {DECISIONS, COST_EVENTS, FACTOR_ATTEMPTS, AUDIT_EVENTS}
 
     lake = open_lake(tmp_path)

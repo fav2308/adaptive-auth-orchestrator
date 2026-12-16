@@ -1,7 +1,7 @@
 """Composition root: wires ports to adapters from settings."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
@@ -61,6 +61,9 @@ from orchestrator.adapters.simulators import (
     DeviceFingerprintSimulator,
     SimulatorConfig,
 )
+from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
+from orchestrator.agents.case_review import template_opinion
+from orchestrator.agents.explainer import AGENT as EXPLAINER
 from orchestrator.agents.explainer import ExplanationService, template_answer
 from orchestrator.agents.runtime import AgentRunner
 from orchestrator.application.auth import Authenticator
@@ -71,6 +74,7 @@ from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
+from orchestrator.domain.llm import LlmRequest
 from orchestrator.infra.db import create_engine
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.api_keys import ApiKeyStore
@@ -81,7 +85,7 @@ from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
-from orchestrator.ports.llm import LlmClient
+from orchestrator.ports.llm import LlmClient, LlmUnavailableError
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
 
@@ -220,10 +224,25 @@ def build_runtime(
     )
 
 
+#: Deterministic answers of the ``fake`` backend, per agent (demos, CI).
+FAKE_TEMPLATES: dict[str, Callable[[LlmRequest], str]] = {
+    EXPLAINER: template_answer,
+    CASE_REVIEWER: template_opinion,
+}
+
+
+def fake_answer(request: LlmRequest) -> str:
+    template = FAKE_TEMPLATES.get(request.purpose)
+    if template is None:
+        msg = f"the fake LLM has no template for {request.purpose!r}"
+        raise LlmUnavailableError(msg)
+    return template(request)
+
+
 def llm_client(settings: Settings) -> LlmClient | None:
     """The configured model client: none, the template fake, or the real API."""
     if settings.llm_backend == "fake":
-        return FakeLlm(template_answer)
+        return FakeLlm(fake_answer)
     if settings.llm_backend == "anthropic":
         return AnthropicLlm(timeout_s=settings.llm_timeout_s)
     return None

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -58,6 +59,14 @@ audit_event = Table(
     Column("hash_prev", String(64), nullable=False),
     Column("hash", String(64), nullable=False, unique=True),
     Index("ix_audit_event_event_id", "event_id"),
+    # Manual-review queue (migration 0012).
+    Index(
+        "ix_audit_event_manual_review",
+        "sequence",
+        postgresql_where=text(
+            "type = 'decision' AND payload -> 'decision' ->> 'outcome' = 'manual_review'"
+        ),
+    ),
 )
 
 #: A step-up challenge: immutable once created; its state is derived from factor_attempt.
@@ -238,6 +247,23 @@ agent_proposal = Table(
     Index("ix_agent_proposal_subject", "subject_ref", "kind", "created_at"),
 )
 
+#: A reviewer's verdict on a manual_review decision: one per decision, never changed (ADR-0021).
+review_verdict = Table(
+    "review_verdict",
+    metadata,
+    Column("verdict_id", Uuid, primary_key=True),
+    Column("event_id", Uuid, nullable=False),
+    Column("decision_audit_id", Uuid, nullable=False, unique=True),
+    Column("consumer_id", String(64), nullable=False),
+    Column("verdict", String(16), nullable=False),
+    Column("reviewer", String(64), nullable=False),
+    Column("notes", String(1000), nullable=True),
+    Column("opinion_proposal_id", Uuid, ForeignKey("agent_proposal.proposal_id"), nullable=True),
+    Column("agent_recommendation", String(16), nullable=True),
+    Column("decided_at", DateTime(timezone=True), nullable=False),
+    Index("ix_review_verdict_event", "event_id"),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -253,6 +279,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "budget_spend",
     "agent_run",
     "agent_proposal",
+    "review_verdict",
 )
 
 

@@ -154,6 +154,17 @@ curl -s localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
 curl -s localhost:8000/v1/decisions/$EVENT/explanation -H "Authorization: Bearer $DEMO_KEY"
 ```
 
+### Manual review (human in the loop)
+Decisions that end in `manual_review` wait in a queue until a person records a verdict
+(ADR-0021). The case-review agent only suggests an opinion with evidence. Its cost goes to the
+internal `risk-platform` cost center. The verdict is final and append-only, and it becomes a
+label (`label_verdict` in the lake, never visible to agents).
+```bash
+python -m orchestrator.cli review queue
+python -m orchestrator.cli review suggest <event_id> --by analyst-01 --lake data/lake
+python -m orchestrator.cli review decide <event_id> --verdict fraud --by analyst-01 --notes "..."
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

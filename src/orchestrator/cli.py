@@ -41,11 +41,15 @@ from orchestrator.adapters.price_catalog_memory import (
     synthetic_price_catalog,
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
+from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
 from orchestrator.application.backtest import SCORERS, Backtester, Candidate, render_markdown
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
+from orchestrator.bootstrap import llm_client
+from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
+from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.policy_lifecycle import (
     PolicyLifecycleError,
     PolicyStatus,
@@ -514,6 +518,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_lake_commands(groups)
     _add_feature_commands(groups)
     _add_backtest_command(groups)
+    add_review_commands(groups)
     return parser
 
 
@@ -531,6 +536,9 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 
 
 async def _run(args: argparse.Namespace, url: str) -> str:
+    if args.group == "review":
+        settings = get_settings()
+        return await run_review(args, url, settings, llm_client(settings))
     if args.group == "features":
         return await _features(args)
     if args.group == "backtest":
@@ -575,6 +583,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ValueError,
         OSError,
         KeyError,
+        CaseNotFoundError,
+        OpinionUnavailableError,
+        DuplicateEntryError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

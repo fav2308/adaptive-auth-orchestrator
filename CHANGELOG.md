@@ -36,6 +36,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     one LLM call at low effort, checked for faithfulness (every reason code once, none
     invented), cached per decision and explainer version; billed to the caller;
     `AAO_LLM_BACKEND` (`off` / `fake` / `anthropic`), `AAO_LLM_TIMEOUT_S`; migration 0011
+  - Case review with a human in the loop (ADR-0021): queue of `manual_review` decisions without
+    a verdict; `case-reviewer` agent (decision facts + lake aggregates, counts only, high effort)
+    suggests `fraud` / `legitimate` / `inconclusive` with evidence, billed to `risk-platform`;
+    append-only `review_verdict` (one per decision, reviewer, masked notes, agreement with the
+    agent; migration 0012); CLI `review queue | suggest | decide`; lake table
+    `review_verdicts` with `label_verdict` (hidden from agents); per-agent fake templates
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

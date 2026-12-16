@@ -23,6 +23,7 @@ from orchestrator.domain.challenge import FactorAttempt
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.review import ReviewVerdict
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.cost_ledger import CostLedger
@@ -32,12 +33,14 @@ from orchestrator.ports.lake import (
     DECISIONS,
     EXPORT_TABLES,
     FACTOR_ATTEMPTS,
+    REVIEW_VERDICTS,
     ExportChunk,
     LakeSink,
 )
 
 DECISION = "decision"
 CHALLENGE_TYPES = frozenset({"challenge_dispatch", "challenge_verify"})
+REVIEW_VERDICT = "review_verdict"
 
 
 class LakeDivergedError(Exception):
@@ -160,6 +163,24 @@ def attempt_rows(entry: AuditEntry) -> list[dict[str, Any]]:
     return rows
 
 
+def verdict_row(entry: AuditEntry) -> dict[str, Any]:
+    verdict = ReviewVerdict.model_validate(
+        {k: v for k, v in entry.payload.items() if k != "agreed_with_agent"}
+    )
+    return {
+        "audit_sequence": entry.sequence,
+        "event_id": str(verdict.event_id),
+        "decision_audit_id": str(verdict.decision_audit_id),
+        "consumer_id": verdict.consumer_id,
+        "reviewer": verdict.reviewer,
+        "decided_at": _utc(verdict.decided_at),
+        "agent_recommendation": (
+            verdict.agent_recommendation.value if verdict.agent_recommendation else None
+        ),
+        "label_verdict": verdict.verdict.value,
+    }
+
+
 def cost_row(event: CostEvent, audit_sequence: int) -> dict[str, Any]:
     return {
         "audit_sequence": audit_sequence,
@@ -233,12 +254,15 @@ class LakeExporter:
     async def _chunk(self, entries: Sequence[AuditEntry]) -> ExportChunk:
         decisions: list[dict[str, Any]] = []
         attempts: list[dict[str, Any]] = []
+        verdicts: list[dict[str, Any]] = []
         cost_owner: dict[UUID, int] = {}
         for entry in entries:
             if entry.type == DECISION:
                 decisions.append(decision_row(entry))
             elif entry.type in CHALLENGE_TYPES:
                 attempts.extend(attempt_rows(entry))
+            elif entry.type == REVIEW_VERDICT:
+                verdicts.append(verdict_row(entry))
             for cost_id in _cost_ids(entry):
                 cost_owner.setdefault(cost_id, entry.sequence)
         found = await self.costs.by_ids(list(cost_owner))
@@ -258,6 +282,7 @@ class LakeExporter:
                 DECISIONS: decisions,
                 COST_EVENTS: costs,
                 FACTOR_ATTEMPTS: attempts,
+                REVIEW_VERDICTS: verdicts,
                 AUDIT_EVENTS: [audit_row(e) for e in entries],
             },
         )

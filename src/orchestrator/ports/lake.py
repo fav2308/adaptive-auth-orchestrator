@@ -8,8 +8,16 @@ AUDIT_EVENTS = "audit_events"
 DECISIONS = "decisions"
 COST_EVENTS = "cost_events"
 FACTOR_ATTEMPTS = "factor_attempts"
+#: Human verdicts of manual reviews: ground truth, in ``label_verdict`` (ADR-0021).
+REVIEW_VERDICTS = "review_verdicts"
 #: Tables filled by the export from the orchestrator's own store, in write order.
-EXPORT_TABLES: tuple[str, ...] = (DECISIONS, COST_EVENTS, FACTOR_ATTEMPTS, AUDIT_EVENTS)
+EXPORT_TABLES: tuple[str, ...] = (
+    DECISIONS,
+    COST_EVENTS,
+    FACTOR_ATTEMPTS,
+    REVIEW_VERDICTS,
+    AUDIT_EVENTS,
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,6 +33,7 @@ from orchestrator.ports.lake import (
     DECISIONS,
     EXPORT_TABLES,
     FACTOR_ATTEMPTS,
+    REVIEW_VERDICTS,
     ExportChunk,
     ExportCursor,
 )
@@ -184,6 +185,22 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
             ]
         ),
         "occurred_at",
+    ),
+    REVIEW_VERDICTS: (
+        pa.schema(
+            [
+                pa.field("audit_sequence", pa.int64(), nullable=False),
+                pa.field("event_id", pa.string(), nullable=False),
+                pa.field("decision_audit_id", pa.string(), nullable=False),
+                pa.field("consumer_id", pa.string(), nullable=False),
+                pa.field("reviewer", pa.string(), nullable=False),
+                pa.field("decided_at", _TIME, nullable=False),
+                pa.field("agent_recommendation", pa.string()),
+                # Ground truth: hidden from agents like every ``label_*`` column.
+                pa.field("label_verdict", pa.string(), nullable=False),
+            ]
+        ),
+        "decided_at",
     ),
 }
 #: Every table a lake directory may hold.
