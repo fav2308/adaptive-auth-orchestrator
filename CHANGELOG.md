@@ -21,6 +21,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     the API's decision code and point-in-time features; fraud/attack interception, friction and
     cost per use case and scenario; Markdown + JSON; `backtest`, `make backtest`; first report
     in `docs/backtests/`. Factor selection and fail-safe moved to `domain/finalize.py`
+  - LLM port (ADR-0018): `LlmGateway` (consumer check, timeout, metering per attempt, `llm_call`
+    audit without prompt text), `MaskedText`/`mask()` for CPF, CNPJ, e-mail, card, phone, CEP
+    and long numbers; adapters `AnthropicLlm` (official SDK, adaptive thinking, refusal
+    fallback) and `FakeLlm`; cost category `llm`; SYNTHETIC LLM prices
+    `synthetic-llm-2026-12`; internal consumer `risk-platform` (CC-9100); `anthropic` dependency
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

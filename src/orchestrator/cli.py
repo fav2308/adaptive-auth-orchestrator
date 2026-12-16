@@ -36,7 +36,7 @@ from orchestrator.adapters.policy_registry_memory import (
 from orchestrator.adapters.policy_registry_postgres import PostgresPolicyRepository
 from orchestrator.adapters.postgres_store import PostgresAuditLog, PostgresCostLedger
 from orchestrator.adapters.price_catalog_memory import (
-    SYNTHETIC_PRICE_FILE,
+    SYNTHETIC_PRICE_FILES,
     load_price_file,
     synthetic_price_catalog,
 )
@@ -551,10 +551,10 @@ async def _run(args: argparse.Namespace, url: str) -> str:
     prices = args.group == "prices"
     if args.command == "list":
         return await (_list_prices(url) if prices else _list_consumers(url))
-    if args.command == "seed":
-        path = SYNTHETIC_PRICE_FILE if prices else SYNTHETIC_CONSUMER_FILE
-    else:
-        path = args.path
+    if args.command == "seed" and prices:
+        outputs = [await _load_prices(url, p, args.approved_by) for p in SYNTHETIC_PRICE_FILES]
+        return "\n".join(outputs)
+    path = SYNTHETIC_CONSUMER_FILE if args.command == "seed" else args.path
     loader = _load_prices if prices else _load_consumers
     return await loader(url, path, args.approved_by)
 
