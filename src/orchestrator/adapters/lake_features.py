@@ -1,10 +1,11 @@
-"""Materialize ``features-v1`` from the lake with DuckDB (ADR-0015).
+"""Materialize the feature set from the lake with DuckDB (ADR-0015, ADR-0023).
 
 The source is every event table of the lake that exists: the SYNTHETIC history
 (``auth_events``) and the decisions exported from the orchestrator (``decisions``). Only
 behavioral columns are read; ground-truth ``label_*`` columns never feed a feature.
 """
 
+import re
 from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
@@ -14,6 +15,8 @@ import duckdb
 from orchestrator.domain.features import (
     FEATURE_SET_VERSION,
     LOOKBACK,
+    MAX_CONTEXT_ITEMS,
+    MIN_PLACE_EVENTS,
     DeviceFeatures,
     FeatureSnapshot,
     SubjectFeatures,
@@ -21,7 +24,31 @@ from orchestrator.domain.features import (
 
 #: Lake tables that hold events, with the columns features may read.
 EVENT_SOURCES: tuple[str, ...] = ("auth_events", "decisions")
-_EVENT_COLUMNS = "subject_id, device_id, use_case, value_brl, occurred_at"
+_EVENT_COLUMNS = ("subject_id", "device_id", "use_case", "value_brl", "occurred_at")
+#: Context columns (ADR-0023); read as NULL from lakes written before they existed.
+_CONTEXT_COLUMNS = ("network_id", "geo_lat", "geo_lon")
+
+_SUBJECT_DEVICES = """
+WITH ev AS ({events})
+SELECT subject_id, device_id, min(occurred_at) AS first_at, max(occurred_at) AS last_at
+FROM ev GROUP BY 1, 2
+ORDER BY subject_id, last_at DESC, device_id
+"""
+
+_SUBJECT_NETWORKS = """
+WITH ev AS ({events})
+SELECT subject_id, network_id, count(*) AS n
+FROM ev WHERE network_id IS NOT NULL GROUP BY 1, 2
+ORDER BY subject_id, n DESC, network_id
+"""
+
+_SUBJECT_PLACES = """
+WITH ev AS ({events})
+SELECT subject_id, round(geo_lat, 1) AS lat, round(geo_lon, 1) AS lon, count(*) AS n
+FROM ev WHERE geo_lat IS NOT NULL AND geo_lon IS NOT NULL GROUP BY 1, 2, 3
+HAVING count(*) >= $min_place_events
+ORDER BY subject_id, n DESC, lat, lon
+"""
 
 _SUBJECTS = """
 WITH ev AS ({events}),
@@ -76,6 +103,21 @@ def _tables(connection: duckdb.DuckDBPyConnection) -> list[str]:
     return [t for t in EVENT_SOURCES if t in names]
 
 
+def _columns(connection: duckdb.DuckDBPyConnection, table: str) -> set[str]:
+    rows = connection.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = $t", {"t": table}
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def _select_list(present: set[str]) -> str:
+    context = [
+        c if c in present else f"NULL::{'DOUBLE' if c.startswith('geo') else 'VARCHAR'} AS {c}"
+        for c in _CONTEXT_COLUMNS
+    ]
+    return ", ".join((*_EVENT_COLUMNS, *context))
+
+
 def events_query(connection: duckdb.DuckDBPyConnection) -> str:
     """SQL for the events inside the lookback window, from every event table present."""
     tables = _tables(connection)
@@ -83,7 +125,7 @@ def events_query(connection: duckdb.DuckDBPyConnection) -> str:
         msg = f"the lake has no event table ({', '.join(EVENT_SOURCES)})"
         raise FileNotFoundError(msg)
     parts = [
-        f"SELECT {_EVENT_COLUMNS} FROM {t} "  # noqa: S608 - constant names only
+        f"SELECT {_select_list(_columns(connection, t))} FROM {t} "  # noqa: S608 - constants
         "WHERE occurred_at >= $start AND occurred_at < $as_of"
         for t in tables
     ]
@@ -93,7 +135,8 @@ def events_query(connection: duckdb.DuckDBPyConnection) -> str:
 def _records(
     connection: duckdb.DuckDBPyConnection, sql: str, params: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    cursor = connection.execute(sql, params)
+    used = {k: v for k, v in params.items() if re.search(rf"\${k}\b", sql)}
+    cursor = connection.execute(sql, used)
     names = [column[0] for column in cursor.description or ()]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
@@ -121,9 +164,11 @@ def compute_snapshot(
         "t1d": as_of - timedelta(days=1),
         "t7d": as_of - timedelta(days=7),
         "t30d": as_of - timedelta(days=30),
+        "min_place_events": MIN_PLACE_EVENTS,
     }
+    context = _subject_context(connection, events, subject_ids, params)
     subjects = tuple(
-        SubjectFeatures(as_of=as_of, **row)
+        SubjectFeatures(as_of=as_of, **row, **context.get(row["subject_id"], {}))
         for row in _select(connection, _SUBJECTS, events, "subject_id", subject_ids, params)
     )
     devices = tuple(
@@ -133,6 +178,38 @@ def compute_snapshot(
     return FeatureSnapshot(
         feature_set_version=FEATURE_SET_VERSION, as_of=as_of, subjects=subjects, devices=devices
     )
+
+
+def _subject_context(
+    connection: duckdb.DuckDBPyConnection,
+    events: str,
+    subject_ids: Collection[str] | None,
+    params: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Devices with first use, networks and habitual places per subject, capped."""
+    context: dict[str, dict[str, Any]] = {}
+
+    def entry(subject_id: str) -> dict[str, Any]:
+        return context.setdefault(
+            subject_id, {"devices_first_seen": [], "networks_90d": [], "places_90d": []}
+        )
+
+    def select(sql: str) -> list[dict[str, Any]]:
+        return _select(connection, sql, events, "subject_id", subject_ids, params)
+
+    for row in select(_SUBJECT_DEVICES):
+        seen = entry(row["subject_id"])["devices_first_seen"]
+        if len(seen) < MAX_CONTEXT_ITEMS:
+            seen.append({"device_id": row["device_id"], "first_seen_at": row["first_at"]})
+    for row in select(_SUBJECT_NETWORKS):
+        networks = entry(row["subject_id"])["networks_90d"]
+        if len(networks) < MAX_CONTEXT_ITEMS:
+            networks.append(row["network_id"])
+    for row in select(_SUBJECT_PLACES):
+        places = entry(row["subject_id"])["places_90d"]
+        if len(places) < MAX_CONTEXT_ITEMS:
+            places.append({"lat": float(row["lat"]), "lon": float(row["lon"])})
+    return context
 
 
 def _select(

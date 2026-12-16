@@ -40,7 +40,7 @@ from orchestrator.domain.policy import PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
-from orchestrator.domain.scoring_v2 import RULES_V2, FeatureView, ScoringRulesV2, score_v2
+from orchestrator.domain.scoring_v2 import RULES_V3, FeatureView, ScoringRulesV2, score_v2
 from orchestrator.domain.signals import Signals
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
@@ -65,9 +65,9 @@ class DecisionService:
     challenge_ttl: timedelta = DEFAULT_TTL
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
-    #: Scorer v2 in shadow (ADR-0016): off when no feature store is configured.
+    #: Scorer in shadow (v3 since ADR-0023; ADR-0016): off when no feature store is configured.
     feature_store: FeatureStore | None = None
-    shadow_scoring_rules: ScoringRulesV2 = RULES_V2
+    shadow_scoring_rules: ScoringRulesV2 = RULES_V3
     feature_timeout_ms: int = 20
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:

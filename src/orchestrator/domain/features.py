@@ -9,18 +9,33 @@ Windows end at ``as_of`` (exclusive) and only use events before it, so a feature
 future of the instant it describes.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
+from orchestrator.domain.events import CoarseLocation
 from orchestrator.domain.primitives import BRL, FROZEN, Identifier, VersionLabel
 
-FEATURE_SET_VERSION = "features-v1"
+#: v2 (ADR-0023): adds the subject's devices with first use, networks and habitual places.
+FEATURE_SET_VERSION = "features-v2"
 #: Longest window of the set: only events in [as_of - LOOKBACK, as_of) are read.
 LOOKBACK = timedelta(days=90)
+#: Lists of the habitual context keep at most this many entries (most recent or frequent).
+MAX_CONTEXT_ITEMS = 20
+#: A place is habitual after this many events there in the lookback.
+MIN_PLACE_EVENTS = 2
 
 Count = int
+
+
+class DeviceUse(BaseModel):
+    """A device the subject used in the lookback, and when for the first time."""
+
+    model_config = FROZEN
+
+    device_id: Identifier
+    first_seen_at: AwareDatetime
 
 
 class SubjectFeatures(BaseModel):
@@ -46,6 +61,12 @@ class SubjectFeatures(BaseModel):
     profile_changes_7d: Count = Field(ge=0)
     credit_requests_7d: Count = Field(ge=0)
     last_event_at: AwareDatetime
+    #: Devices used in the lookback and the first use of each (most recently used first).
+    devices_first_seen: tuple[DeviceUse, ...] = Field(default=(), max_length=MAX_CONTEXT_ITEMS)
+    #: Networks seen in the lookback (most frequent first).
+    networks_90d: tuple[Identifier, ...] = Field(default=(), max_length=MAX_CONTEXT_ITEMS)
+    #: Coarse places with at least ``MIN_PLACE_EVENTS`` events in the lookback.
+    places_90d: tuple[CoarseLocation, ...] = Field(default=(), max_length=MAX_CONTEXT_ITEMS)
 
     @model_validator(mode="after")
     def _consistent(self) -> "SubjectFeatures":
@@ -64,7 +85,16 @@ class SubjectFeatures(BaseModel):
         if self.last_event_at >= self.as_of:
             msg = "last_event_at must be before as_of"
             raise ValueError(msg)
+        if any(d.first_seen_at >= self.as_of for d in self.devices_first_seen):
+            msg = "devices_first_seen must be before as_of"
+            raise ValueError(msg)
         return self
+
+    def first_use(self, device_id: str) -> datetime | None:
+        """When the subject first used ``device_id`` in the lookback, if it did."""
+        return next(
+            (d.first_seen_at for d in self.devices_first_seen if d.device_id == device_id), None
+        )
 
 
 class DeviceFeatures(BaseModel):

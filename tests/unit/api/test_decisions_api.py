@@ -1,12 +1,14 @@
+import asyncio
 import statistics
 import time
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.adapters.demo_profiles import DEMO_API_KEYS
+from orchestrator.application.lake_export import decision_row
 from orchestrator.bootstrap import build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
@@ -190,3 +192,17 @@ def test_concurrent_duplicate_write_is_409_not_500() -> None:
     response = _post(TestClient(create_app(runtime)), _body())
     assert response.status_code == 409
     assert response.json()["error"] == "DUPLICATE_ENTRY"
+
+
+def test_network_and_coarse_location_are_optional_and_rounded() -> None:
+    runtime = build_runtime(Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0))
+    client = TestClient(create_app(runtime))
+    body = _body(network_id="net-home-0001", location={"lat": -23.5512, "lon": -46.6339})
+    assert _post(client, body).status_code == 200
+    (entry,) = asyncio.run(runtime.inspection.audit.for_event(UUID(body["event_id"])))
+    assert entry.payload["event"]["network_id"] == "net-home-0001"
+    assert entry.payload["event"]["location"] == {"lat": -23.6, "lon": -46.6}
+    row = decision_row(entry)
+    assert (row["network_id"], row["geo_lat"], row["geo_lon"]) == ("net-home-0001", -23.6, -46.6)
+    bad = _body(location={"lat": 91, "lon": 0})
+    assert _post(client, bad, key="idem-2").status_code == 422

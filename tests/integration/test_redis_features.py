@@ -22,9 +22,9 @@ async def test_load_read_and_expire(redis_client: Redis) -> None:
     assert await store.load(snapshot) == 1501
     assert await store.subject("subj-1499") == subject(subject_id="subj-1499")
     assert await store.device("dev-1") == device()
-    ttl = await redis_client.ttl("it-features:features-v1:subject:subj-0")
+    ttl = await redis_client.ttl("it-features:features-v2:subject:subj-0")
     assert 0 < ttl <= 60
-    await redis_client.delete("it-features:features-v1:subject:subj-0")
+    await redis_client.delete("it-features:features-v2:subject:subj-0")
     assert await store.subject("subj-0") is None
 
 

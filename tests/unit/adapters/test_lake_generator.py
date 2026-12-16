@@ -154,3 +154,30 @@ def test_manifest_describes_the_batch(batch: LakeBatch) -> None:
 def test_config_bounds(update: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         LakeConfig.model_validate({**SMALL.model_dump(), **update})
+
+
+def test_networks_and_places_are_habitual_for_customers_and_new_for_attackers(
+    batch: LakeBatch,
+) -> None:
+    rows = _rows(batch)
+    pattern = re.compile(r"^net-[0-9a-f]{12}$")
+    assert all(pattern.match(r["network_id"]) for r in rows if r["network_id"] is not None)
+    legit = [r for r in rows if not r["label_is_fraud"]]
+    networks: dict[str, defaultdict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in legit:
+        if r["network_id"] is not None:
+            networks[r["subject_id"]][r["network_id"]] += 1
+    # Most legitimate events reuse one of the subject's networks.
+    reused = sum(n for per in networks.values() for n in per.values() if n > 1)
+    assert reused / len(legit) > 0.7
+    missing = sum(r["network_id"] is None for r in legit) / len(legit)
+    assert 0.005 < missing < 0.05
+    assert all((r["geo_lat"] is None) == (r["geo_lon"] is None) for r in rows)
+    # An account takeover never comes from a network the victim used legitimately.
+    for r in rows:
+        if r["label_scenario"] == ACCOUNT_TAKEOVER:
+            assert r["network_id"] not in networks[r["subject_id"]]
+    event, _ = row_to_event(next(r for r in legit if r["geo_lat"] is not None))
+    assert event.location is not None
+    assert event.network_id is not None
+    assert GENERATOR_VERSION == "synthetic-lake-v3"

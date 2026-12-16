@@ -1,17 +1,18 @@
 """Features computed by DuckDB match a plain-Python reference on the same events."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 
 from orchestrator.adapters import lake_features
 from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.lake_generator import COLUMNS, LakeBatch, LakeConfig, generate
-from orchestrator.domain.features import FEATURE_SET_VERSION
+from orchestrator.domain.features import FEATURE_SET_VERSION, MAX_CONTEXT_ITEMS, MIN_PLACE_EVENTS
 from orchestrator.infra.lake import open_lake, write_lake
 
 CONFIG = LakeConfig(
@@ -75,8 +76,33 @@ def _reference(rows: list[dict[str, Any]], as_of: datetime) -> dict[str, dict[st
                 e["use_case"] == "credit_request" and e["occurred_at"] >= t7 for e in events
             ),
             "last_event_at": max(e["occurred_at"] for e in events),
+            **_context(events),
         }
     return out
+
+
+def _context(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Devices (most recently used first), networks and places (most frequent first)."""
+    first: dict[str, datetime] = {}
+    last: dict[str, datetime] = {}
+    for e in events:
+        device, at = e["device_id"], e["occurred_at"]
+        first[device] = min(first.get(device, at), at)
+        last[device] = max(last.get(device, at), at)
+    devices = sorted(first, key=lambda d: (-last[d].timestamp(), d))[:MAX_CONTEXT_ITEMS]
+    networks = Counter(e["network_id"] for e in events if e["network_id"] is not None)
+    places = Counter((e["geo_lat"], e["geo_lon"]) for e in events if e["geo_lat"] is not None)
+    habitual = [(p, n) for p, n in places.items() if n >= MIN_PLACE_EVENTS]
+    return {
+        "devices_first_seen": tuple({"device_id": d, "first_seen_at": first[d]} for d in devices),
+        "networks_90d": tuple(
+            sorted(networks, key=lambda n: (-networks[n], n))[:MAX_CONTEXT_ITEMS]
+        ),
+        "places_90d": tuple(
+            {"lat": lat, "lon": lon}
+            for (lat, lon), _ in sorted(habitual, key=lambda x: (-x[1], *x[0]))[:MAX_CONTEXT_ITEMS]
+        ),
+    }
 
 
 def test_subject_features_match_the_reference(batch: LakeBatch, lake: Path) -> None:
@@ -190,3 +216,17 @@ async def test_exported_decisions_are_a_source(batch: LakeBatch, tmp_path: Path)
         open_lake(tmp_path / "synthetic-only"), datetime(2026, 12, 16, tzinfo=UTC)
     )
     assert len(snapshot.subjects) == len(alone.subjects) + 3
+
+
+def test_lakes_without_context_columns_still_materialize(tmp_path: Path) -> None:
+    """Lakes written before ADR-0023 have no network or location: the lists stay empty."""
+    connection = duckdb.connect()
+    connection.execute(
+        "CREATE TABLE auth_events AS SELECT 'subj-1' AS subject_id, 'dev-1' AS device_id, "
+        "'login' AS use_case, NULL::DECIMAL(12,4) AS value_brl, "
+        "TIMESTAMPTZ '2026-12-10 10:00:00+00' AS occurred_at"
+    )
+    (features,) = compute_snapshot(connection, AS_OF).subjects
+    assert features.networks_90d == ()
+    assert features.places_90d == ()
+    assert [d.device_id for d in features.devices_first_seen] == ["dev-1"]

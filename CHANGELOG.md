@@ -48,6 +48,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     tool, and registers a candidate without security regression as a **draft**
     (`<base>-opt-<hash>`, by `policy-optimizer`); never shadows or activates; billed to
     `risk-platform`; CLI `policies optimize`; `PolicyDrafts` port
+- Rule fine-tuning (in progress):
+  - Habitual context (ADR-0023): optional `network_id` (pseudonymous network fingerprint) and
+    coarse `location` (0.1°) on `POST /v1/decisions`; `features-v2` with the subject's devices
+    and first use, networks and habitual places; scorer `rules-v3` = v2 plus `HABITUAL_CONTEXT`
+    (-20 points on login when the device has been bound 30+ days, the network was seen in
+    90 days and the place is within 50 km; off on unknowns and strong signals), now the shadow
+    scorer; `synthetic-lake-v3` with networks and places; lake columns `network_id`, `geo_lat`,
+    `geo_lon`; report `docs/backtests/2026-12-16-rules-v3.md`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

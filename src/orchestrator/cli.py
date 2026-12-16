@@ -274,7 +274,7 @@ async def _features(args: argparse.Namespace) -> str:
     return found.model_dump_json(indent=2)
 
 
-DEFAULT_CANDIDATES = ("rules-v1:policy-v1", "rules-v2:policy-v1")
+DEFAULT_CANDIDATES = ("rules-v1:policy-v1", "rules-v2:policy-v1", "rules-v3:policy-v1")
 
 
 def _candidates(specs: Sequence[str]) -> list[Candidate]:

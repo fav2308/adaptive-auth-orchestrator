@@ -26,3 +26,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0020 | Decision explainer: faithful, cached, internal only | Accepted |
 | 0021 | Case review with a human in the loop; verdicts as labels | Accepted |
 | 0022 | Policy optimizer: bounded diffs, backtested, submitted as drafts only | Accepted |
+| 0023 | Habitual context lowers login risk (scorer v3, features-v2) | Accepted |

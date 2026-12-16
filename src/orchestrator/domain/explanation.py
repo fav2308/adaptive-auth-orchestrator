@@ -46,6 +46,11 @@ REASON_GLOSSARY: dict[str, str] = {
     "CREDIT_REQUESTS_7D": "Muitos pedidos de crédito do cliente nos últimos 7 dias.",
     "DEVICE_CREDIT_7D": "Muitos pedidos de crédito a partir do dispositivo em 7 dias.",
     "PROFILE_CHANGES_7D": "Muitas alterações cadastrais do cliente nos últimos 7 dias.",
+    # Scorer v3 (shadow only): trust rule, reduces the score
+    "HABITUAL_CONTEXT": (
+        "Contexto habitual: dispositivo vinculado ao cliente, rede já usada e local de costume "
+        "(reduz o score)."
+    ),
     # Policy and factor selection
     "HIGH_VALUE_TRANSACTION": "A política exige mais garantia para operações de alto valor.",
     "DEGRADED_SIGNALS": "Sinais faltando: a política aplicou o modo seguro do caso de uso.",
