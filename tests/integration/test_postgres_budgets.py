@@ -1,4 +1,4 @@
-"""Budgets against real Postgres (migration 0007): flags, alerts once, concurrency."""
+"""Budgets against real Postgres (migrations 0007, 0009): flags, alerts, running totals."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -98,6 +98,8 @@ async def test_concurrent_writers_raise_each_alert_once(engine: AsyncEngine) -> 
         "DELETE FROM budget_alert",
         "TRUNCATE budget_alert",
         "UPDATE cost_event SET over_budget = false",
+        "UPDATE budget_spend SET spent_brl = 0",
+        "DELETE FROM budget_spend",
     ],
 )
 async def test_budget_facts_are_append_only(engine: AsyncEngine, statement: str) -> None:
@@ -106,3 +108,52 @@ async def test_budget_facts_are_append_only(engine: AsyncEngine, statement: str)
     with pytest.raises(DBAPIError, match="append-only"):
         async with engine.begin() as conn:
             await conn.execute(text(statement))
+
+
+async def _totals(engine: AsyncEngine) -> list[tuple[str, str, Decimal]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT cost_center, period, spent_brl FROM budget_spend ORDER BY seq")
+        )
+        return [(r.cost_center, r.period, r.spent_brl) for r in rows]
+
+
+async def test_each_write_appends_the_month_to_date_total(engine: AsyncEngine) -> None:
+    journal = PostgresDecisionJournal(engine)
+    for amount in ("0.3500", "0.3500", "0.0800"):
+        await _record(journal, _cost(amount))
+    await PostgresCostLedger(engine).append([_cost("0.1000")])  # standalone writes count too
+    await _record(journal, _cost("0.0100", at=datetime(2026, 12, 1, 2, tzinfo=UTC)))
+    assert await _totals(engine) == [
+        ("CC-4120", "2026-12", Decimal("0.3500")),
+        ("CC-4120", "2026-12", Decimal("0.7000")),
+        ("CC-4120", "2026-12", Decimal("0.7800")),
+        ("CC-4120", "2026-12", Decimal("0.8800")),
+        ("CC-4120", "2026-11", Decimal("0.0100")),  # a new month starts its own total
+    ]
+
+
+async def test_spend_recorded_before_the_totals_existed_is_summed_once(
+    engine: AsyncEngine,
+) -> None:
+    from orchestrator.adapters.postgres_store import _insert_costs
+
+    async with engine.begin() as conn:  # as written before migration 0009: no total row
+        await _insert_costs(conn, [_cost("0.9000")])
+    second = _cost("0.2000")
+    await _record(PostgresDecisionJournal(engine), second)
+    assert await _totals(engine) == [("CC-4120", "2026-12", Decimal("1.1000"))]
+    ledger = PostgresCostLedger(engine)
+    assert (await ledger.for_event(second.triggered_by_event_id))[0].over_budget is True
+    assert [a.threshold_pct for a in await ledger.budget_alerts()] == [80, 100]
+
+
+async def test_running_total_matches_the_ledger_after_concurrent_writes(
+    engine: AsyncEngine,
+) -> None:
+    journal = PostgresDecisionJournal(engine)
+    await asyncio.gather(*(_record(journal, _cost("0.0700")) for _ in range(15)))
+    *_, (_, _, latest) = await _totals(engine)
+    assert latest == Decimal("1.0500")
+    ledger = PostgresCostLedger(engine)
+    assert await ledger.spend_by_cost_center("2026-12") == {"CC-4120": latest}

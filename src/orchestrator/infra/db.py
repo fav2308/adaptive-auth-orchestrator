@@ -183,6 +183,18 @@ budget_alert = Table(
     UniqueConstraint("cost_center", "period", "threshold_pct", name="uq_budget_alert_once"),
 )
 
+#: Month-to-date spend of a cost center after each journal write; the latest row is current.
+budget_spend = Table(
+    "budget_spend",
+    metadata,
+    Column("seq", BigInteger, primary_key=True, autoincrement=True),
+    Column("cost_center", String(64), nullable=False),
+    Column("period", String(7), nullable=False),
+    Column("spent_brl", _MONEY, nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Index("ix_budget_spend_latest", "cost_center", "period", "seq"),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -195,6 +207,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "policy_version",
     "policy_transition",
     "budget_alert",
+    "budget_spend",
 )
 
 
