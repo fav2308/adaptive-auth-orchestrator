@@ -13,6 +13,10 @@ active policy asks for it (ADR-0026), the carrier reports a recent SIM change or
 (that call is billed to the consumer like any enrichment). When the chosen factor is face on a
 use case the policy names (ADR-0027), a subject without an enrolled face goes to manual review.
 
+Before those checks, a Pix from a new account that would take its rolling Pix total over the
+active policy's limit is put on hold for manual review (ADR-0028). Pix that are allowed or
+stepped up are counted after the decision is recorded.
+
 Scorer v2 (ADR-0016) runs the same way when a feature store is configured: features are read
 concurrently with enrichment under a short timeout, v2 is scored and evaluated against the
 active policy, and the result goes to the audit entry only (``shadow_score``).
@@ -34,7 +38,7 @@ from orchestrator.application.idempotency import IdempotentResult, run_idempoten
 from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.enums import FactorType
+from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
@@ -46,6 +50,12 @@ from orchestrator.domain.otp_suspension import (
     OTP_SUSPENDED,
     is_suspended,
     manual_review_without_face,
+)
+from orchestrator.domain.pix_limit import (
+    COUNTED_OUTCOMES,
+    applies,
+    hold_for_review,
+    limit_reason,
 )
 from orchestrator.domain.policy import PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
@@ -59,6 +69,7 @@ from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.pix_volume import PixVolumeStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
 
@@ -84,6 +95,9 @@ class DecisionService:
     feature_timeout_ms: int = 20
     #: OTP suspension log (ADR-0027); ``None``: no subject is ever suspended.
     suspensions: OtpSuspensionStore | None = None
+    #: Rolling Pix volume per subject (ADR-0028); ``None``: a new account's window is unknown.
+    pix_volume: PixVolumeStore | None = None
+    pix_volume_timeout_ms: int = 20
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -128,6 +142,9 @@ class DecisionService:
         )
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
+        decision, choice, pix_limit = await self._pix_limit(
+            event, enrichment.signals, policies, decision, choice, now
+        )
         cost_events = enrichment.cost_events
         excluded: frozenset[FactorType] = frozenset()
         reasons: tuple[str, ...] = ()
@@ -216,6 +233,7 @@ class DecisionService:
                 "sim_check": sim_check,
                 "otp_suspended": otp_suspended,
                 "face_enrollment": face_enrollment,
+                "pix_limit": pix_limit,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {
@@ -233,7 +251,60 @@ class DecisionService:
             challenge=challenge,
             budgets=await budgets_for(self.consumers, cost_events),
         )
+        await self._count_pix(event, decision, now)
         return response
+
+    async def _pix_limit(
+        self,
+        event: AuthEvent,
+        signals: Signals,
+        policies: PolicySet,
+        decision: Decision,
+        choice: FactorChoice | None,
+        now: datetime,
+    ) -> tuple[Decision, FactorChoice | None, dict[str, JsonValue] | None]:
+        """Hold a new account's Pix over its rolling limit (ADR-0028), with its audit section."""
+        rule = policies.active.new_account_pix_limit
+        age = signals.bureau.account_age_days if signals.bureau else None
+        if rule is None or event.value_brl is None or not applies(rule, event, age):
+            return decision, choice, None
+        total: Decimal | None = None
+        if self.pix_volume is not None:
+            try:
+                async with asyncio.timeout(self.pix_volume_timeout_ms / 1000):
+                    total = await self.pix_volume.total(
+                        event.subject_id, now - timedelta(hours=rule.window_hours), now
+                    )
+            except Exception:
+                logger.warning("pix volume unavailable; a new account's Pix goes to review")
+        reason = limit_reason(rule, event.value_brl, total)
+        audit: dict[str, JsonValue] = {
+            "account_age_days": age,
+            "window_hours": rule.window_hours,
+            "window_total_brl": str(total) if total is not None else None,
+            "limit_brl": str(rule.limit_brl),
+            "reason": reason,
+        }
+        if reason is None:
+            return decision, choice, audit
+        held = hold_for_review(decision, reason)
+        return held, (None if held is not decision else choice), audit
+
+    async def _count_pix(self, event: AuthEvent, decision: Decision, now: datetime) -> None:
+        """Count a Pix that went through or was stepped up; never fails the decision."""
+        if (
+            self.pix_volume is None
+            or event.context.use_case is not UseCase.PIX
+            or event.value_brl is None
+            or decision.outcome not in COUNTED_OUTCOMES
+        ):
+            return
+        try:
+            async with asyncio.timeout(self.pix_volume_timeout_ms / 1000):
+                await self.pix_volume.add(event.subject_id, event.event_id, event.value_brl, now)
+        except Exception:
+            # Recorded already; an uncounted Pix only understates the window (logged for ops).
+            logger.exception("could not count Pix %s toward the rolling volume", event.event_id)
 
     def _finalize(
         self,

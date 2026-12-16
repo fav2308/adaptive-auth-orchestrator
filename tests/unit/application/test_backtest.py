@@ -363,3 +363,34 @@ def test_a_failed_face_on_profile_change_suspends_otp_in_the_replay() -> None:
     profile = report.candidates[1].by_use_case["profile_change"]
     assert profile.otp_suspensions == 1
     assert "OTP suspensions (failed face on profile change)" in render_markdown(report)
+
+
+def test_the_new_account_pix_limit_holds_the_pix_over_the_limit() -> None:
+    """ADR-0028: the replay keeps its own rolling window per subject."""
+    v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
+    v4 = load_policy_file(POLICIES_DIR / "policy-v4.toml")
+    bureau = BureauSignals(kyc_status=KycStatus.VERIFIED, fraud_flags=0, account_age_days=3)
+    young = _signals().model_copy(update={"bureau": bureau})
+    mule = {"fraud": True, "scenario": "mule_account", "attack": "m1", "subject_id": "subj-m"}
+    items = [
+        _item(1, use_case=UseCase.PIX, value="2500.00", signals=young, **mule),  # type: ignore[arg-type]
+        _item(2, use_case=UseCase.PIX, value="900.00", signals=young, **mule),  # type: ignore[arg-type]
+        # The same amounts on an old account: no limit.
+        _item(3, use_case=UseCase.PIX, value="2500.00", subject_id="subj-old"),
+        _item(4, use_case=UseCase.PIX, value="900.00", subject_id="subj-old"),
+        # A young legitimate account, 25 h later: its first Pix left the window.
+        _item(5, use_case=UseCase.PIX, value="2500.00", signals=young, subject_id="subj-y"),
+        _item(30, use_case=UseCase.PIX, value="900.00", signals=young, subject_id="subj-y"),
+    ]
+    report = Backtester(_Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog()).run(
+        [Candidate(SCORERS["rules-v1"], v3), Candidate(SCORERS["rules-v1"], v4)],
+        START,
+        START + timedelta(days=2),
+        priced_at=FIXED_NOW,
+    )
+    before, after = (c.overall for c in report.candidates)
+    assert (before.pix_limit_reviews, before.fraud_review) == (0, 0)
+    assert (after.pix_limit_reviews, after.legit_pix_limit_reviews) == (1, 0)
+    assert after.fraud_review == 1
+    assert after.fraud_stopped == before.fraud_stopped + 1
+    assert "Pix held by the new-account limit" in render_markdown(report)

@@ -94,7 +94,9 @@ bureau-only outage no longer degrades the decision. `policy-v4` (ADR-0026) adds 
 check before any OTP: a SIM change in the last 7 days, or no answer, rules OTP out. It also asks
 for face on every profile change (ADR-0027): no enrolled face goes to manual review, and a face
 that fails all attempts suspends OTP for the customer until they pass a face challenge or an
-analyst lifts it (`python -m orchestrator.cli otp restore <subject_id> --by <analyst>`).
+analyst lifts it (`python -m orchestrator.cli otp restore <subject_id> --by <analyst>`). And a
+Pix from an account under 30 days that takes its 24 h Pix total over R$ 3,000 goes to manual
+review (ADR-0028; the rolling counter is in Redis with `AAO_IDEMPOTENCY_BACKEND=redis`).
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -124,7 +126,8 @@ users and cost, overall, per use case and per attack scenario (ADR-0017). Report
 [`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md),
 [attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md),
 [SIM check](docs/backtests/2026-12-16-sim-check.md),
-[face on profile change](docs/backtests/2026-12-16-profile-change-face.md). A fraud counts as
+[face on profile change](docs/backtests/2026-12-16-profile-change-face.md),
+[new-account Pix limit](docs/backtests/2026-12-16-new-account-pix-limit.md). A fraud counts as
 *stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
 (ADR-0025); a step-up with a factor the attacker defeats is only *challenged*.
 ```bash

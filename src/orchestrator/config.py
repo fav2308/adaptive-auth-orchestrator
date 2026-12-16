@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     provider_timeout_ms: int = 150
     # Carrier SIM check (ADR-0026): only before an OTP, after enrichment, so its own timeout.
     sim_check_timeout_ms: int = 100
+    # Rolling Pix volume of new accounts (ADR-0028): Redis with AAO_IDEMPOTENCY_BACKEND=redis.
+    pix_volume_timeout_ms: int = 20
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
     factor_timeout_ms: int = 2000
 

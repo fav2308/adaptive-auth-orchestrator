@@ -1,6 +1,7 @@
-# Policy v4: policy-v3 plus the block 2 decisions of the product owner (ADR-0026, ADR-0027).
+# Policy v4: policy-v3 plus the block 2 decisions of the product owner (ADR-0026 to ADR-0028).
 # Changes versus v3: [sim_check] (carrier SIM check before an OTP); every profile change asks for
-# face 1:1 ([use_cases.profile_change] first band), [face_enrollment] and [otp_suspension].
+# face 1:1 ([use_cases.profile_change] first band), [face_enrollment] and [otp_suspension];
+# [new_account_pix_limit].
 # All other thresholds are SYNTHETIC placeholders pending product-owner calibration.
 # Outcomes: "allow", "deny", "manual_review" or "step_up:<low|substantial|high>".
 # The security floors per use case live in code and are applied after this policy.
@@ -19,6 +20,14 @@ manual_review_without_face = ["profile_change"]
 # customer in every use case until they pass a face challenge (ADR-0027).
 [otp_suspension]
 on_face_failure = ["profile_change"]
+
+# A Pix from an account younger than 30 days that takes its Pix total in the rolling 24 h over
+# R$ 3,000 is put on hold for manual review (ADR-0028). Pix allowed or stepped up count toward
+# the total. Unknown account age counts as new; an unreadable counter also sends it to review.
+[new_account_pix_limit]
+max_account_age_days = 30
+limit_brl = "3000.00"
+window_hours = 24
 
 [use_cases.login]
 min_confidence = 0.5
