@@ -311,3 +311,47 @@ def test_lake_generate_defaults_to_today_and_validates(
     assert "SYNTHETIC lake written" in capsys.readouterr().out
     assert cli.main([*base, "--events", "5", "--overwrite"]) == 1
     assert "events" in capsys.readouterr().err
+
+
+def test_lake_export_and_query(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+    from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
+    from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+    from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
+    from tests.lake_helpers import history, runtime_with
+
+    audit, costs, challenges = InMemoryAuditLog(), InMemoryCostLedger(), InMemoryChallengeStore()
+    stores = (audit, costs, InMemoryDecisionJournal(audit, costs, challenges), challenges)
+    asyncio.run(history(runtime_with(stores), decisions=1))
+    monkeypatch.setattr(cli, "create_engine", lambda url: _Engine())
+    monkeypatch.setattr(cli, "PostgresAuditLog", lambda engine: audit)
+    monkeypatch.setattr(cli, "PostgresCostLedger", lambda engine: costs)
+
+    export = ["--database-url", "postgresql://x/y", "lake", "export", "--out", str(tmp_path)]
+    assert cli.main(export) == 0
+    out = capsys.readouterr().out
+    assert "exported audit sequences 1..4" in out
+    assert "decisions: 2" in out
+    assert cli.main(export) == 0
+    assert "is up to date (audit sequence 4)" in capsys.readouterr().out
+    partition = next((tmp_path / "decisions").glob("dt=*"))
+    (partition / "part-000000000005-000000000006-0.parquet").write_bytes(b"crashed")
+    assert cli.main(export) == 0
+    assert "discarded 1 files of an interrupted export" in capsys.readouterr().out
+    assert cli.main([*export, "--batch-size", "0"]) == 1
+    assert "batch-size" in capsys.readouterr().err
+
+    sql = "SELECT outcome, count(*) AS n FROM decisions GROUP BY 1 ORDER BY 1"
+    assert cli.main(["lake", "query", sql, "--lake", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["outcome\tn", "allow\t1", "step_up\t1"]
+    nulls = "SELECT selected_factor FROM decisions ORDER BY 1 NULLS FIRST"
+    assert cli.main(["lake", "query", nulls, "--lake", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["selected_factor", "", "otp_whatsapp"]
+    assert cli.main(["lake", "query", "SELECT nope FROM decisions", "--lake", str(tmp_path)]) == 1
+    assert "nope" in capsys.readouterr().err
+    assert cli.main(["lake", "query", "SELECT 1", "--lake", str(tmp_path / "none")]) == 1
+    assert "no lake" in capsys.readouterr().err

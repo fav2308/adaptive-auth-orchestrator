@@ -51,6 +51,8 @@ curl localhost:8000/health
 make install lint type test
 make test-integration      # needs Postgres + Redis (make up)
 make lake                  # SYNTHETIC lake in data/lake (Parquet, ~17 s, git-ignored)
+make lake-export           # append the orchestrator's decisions and costs to the lake
+python -m orchestrator.cli lake query "SELECT outcome, count(*) FROM decisions GROUP BY 1"
 ```
 
 ### See it on a screen

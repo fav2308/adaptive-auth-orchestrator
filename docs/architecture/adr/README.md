@@ -17,3 +17,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0011 | Policy lifecycle (draft → shadow → active) and shadow evaluation | Accepted |
 | 0012 | Monthly budgets per cost center and showback | Accepted |
 | 0013 | Synthetic lake (Parquet + DuckDB) with ground-truth labels | Accepted |
+| 0014 | Incremental lake export driven by the audit chain | Accepted |

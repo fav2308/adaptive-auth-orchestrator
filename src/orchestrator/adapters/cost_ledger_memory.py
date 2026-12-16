@@ -96,6 +96,10 @@ class InMemoryCostLedger:
     async def for_event(self, event_id: UUID) -> tuple[CostEvent, ...]:
         return tuple(e for e in self._events if e.triggered_by_event_id == event_id)
 
+    async def by_ids(self, ids: Sequence[UUID]) -> tuple[CostEvent, ...]:
+        wanted = set(ids)
+        return tuple(e for e in self._events if e.cost_event_id in wanted)
+
     async def summary(self) -> tuple[CostSummaryRow, ...]:
         totals: dict[tuple[str, str, str, str], tuple[int, Decimal]] = {}
         for e in self._events:

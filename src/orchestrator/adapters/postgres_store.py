@@ -194,6 +194,9 @@ async def _append_audit(
     return entry
 
 
+_IDS_PER_QUERY = 10_000
+
+
 def _cost_from_row(row: Any) -> CostEvent:
     return CostEvent(
         cost_event_id=row.cost_event_id,
@@ -296,6 +299,17 @@ class PostgresCostLedger:
         )
         async with self._engine.connect() as conn:
             return tuple(_cost_from_row(r) for r in await conn.execute(query))
+
+    async def by_ids(self, ids: Sequence[UUID]) -> tuple[CostEvent, ...]:
+        found: list[CostEvent] = []
+        wanted = list(dict.fromkeys(ids))
+        async with self._engine.connect() as conn:
+            # Bounded IN lists: asyncpg accepts at most 32,767 parameters per statement.
+            for start in range(0, len(wanted), _IDS_PER_QUERY):
+                chunk = wanted[start : start + _IDS_PER_QUERY]
+                query = select(cost_event).where(cost_event.c.cost_event_id.in_(chunk))
+                found.extend(_cost_from_row(r) for r in await conn.execute(query))
+        return tuple(found)
 
     async def summary(self) -> tuple[CostSummaryRow, ...]:
         return await _cost_summary(self._engine)
