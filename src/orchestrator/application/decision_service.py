@@ -25,18 +25,17 @@ from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
-from orchestrator.domain.challenge import DEFAULT_TTL, FAIL_SAFE_OUTCOME, Challenge
+from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
+from orchestrator.domain.enums import FactorType
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
     FactorChoice,
     FactorSpec,
-    NoEligibleFactorError,
-    select_factor,
 )
+from orchestrator.domain.finalize import finalize
 from orchestrator.domain.policy import PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
@@ -175,30 +174,7 @@ class DecisionService:
     def _finalize(
         self, event: AuthEvent, assessment: RiskAssessment, result: PolicyResult, now: datetime
     ) -> tuple[Decision, FactorChoice | None]:
-        reasons = (*assessment.reason_codes, *result.reason_codes)
-        outcome = result.outcome
-        required = result.required_assurance
-        factor: FactorType | None = None
-        choice: FactorChoice | None = None
-
-        if outcome is Outcome.STEP_UP:
-            try:
-                choice = select_factor(required, self.factor_catalog, self._unit_costs(now))
-                factor = choice.spec.factor
-            except NoEligibleFactorError:
-                outcome = FAIL_SAFE_OUTCOME[event.context.use_case]
-                required = AssuranceLevel.NONE
-                reasons = (*reasons, "NO_ELIGIBLE_FACTOR")
-
-        decision = Decision(
-            event_id=event.event_id,
-            outcome=outcome,
-            required_assurance=required,
-            selected_factor=factor,
-            policy_version=result.policy_version,
-            reason_codes=reasons,
-        )
-        return decision, choice
+        return finalize(event, assessment, result, self.factor_catalog, self._unit_costs(now))
 
     def _challenge(self, event: AuthEvent, decision: Decision, now: datetime) -> Challenge | None:
         """A ``step_up`` opens a challenge, stored atomically with the decision."""

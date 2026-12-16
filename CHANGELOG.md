@@ -17,6 +17,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Scorer v2 in shadow (ADR-0016): v1 rules plus behavioral rules over `features-v1`, read
     concurrently with enrichment under a timeout; audit (`shadow_score`), lake and `/inspect`
     only, never the decision; `AAO_SHADOW_SCORING`, `AAO_FEATURE_TIMEOUT_MS`
+  - Backtest engine (ADR-0017): replays the labeled lake through scorer+policy candidates with
+    the API's decision code and point-in-time features; fraud/attack interception, friction and
+    cost per use case and scenario; Markdown + JSON; `backtest`, `make backtest`; first report
+    in `docs/backtests/`. Factor selection and fail-safe moved to `domain/finalize.py`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -394,3 +395,56 @@ def test_features_materialize_and_get(
     assert cli.main(naive) == 1
     assert "time zone" in capsys.readouterr().err
     assert cli.main([*base, "materialize", "--lake", str(tmp_path)]) == 0  # default: now
+
+
+def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    lake = tmp_path / "lake"
+    gen = ["lake", "generate", "--out", str(lake), "--events", "600", "--subjects", "50"]
+    assert cli.main([*gen, "--days", "10", "--end-date", "2026-12-15", "--fraud-rate", "0.05"]) == 0
+    capsys.readouterr()
+    report = tmp_path / "report.json"
+    args = ["backtest", "--lake", str(lake), "--days", "3", "--json", str(report)]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("# Backtest (SYNTHETIC data)")
+    assert "rules-v1+policy-v1 | rules-v2+policy-v1" in out
+    # The last Brasília day ends after midnight UTC: the window covers it whole.
+    assert "2026-12-14T00:00:00+00:00 .. 2026-12-17T00:00:00+00:00" in out
+    saved = json.loads(report.read_text())
+    assert [c["name"] for c in saved["candidates"]] == ["rules-v1+policy-v1", "rules-v2+policy-v1"]
+
+    custom = ["backtest", "--lake", str(lake), "--days", "99", "--end-date", "2026-12-14"]
+    assert cli.main([*custom, "--refresh-hours", "6", "--candidate", "rules-v2:policy-v2"]) == 0
+    out = capsys.readouterr().out
+    assert "| Metric | rules-v2+policy-v2 |" in out
+    assert "recomputed every 6 h" in out
+    assert ".. 2026-12-15T00:00:00+00:00" in out
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--candidate", "rules-v9:policy-v1"], "unknown scorer"),
+        (["--candidate", "rules-v1:policy-v9"], "unknown policy"),
+        (["--candidate", "rules-v1"], "unknown policy"),
+        (["--refresh-hours", "7"], "--refresh-hours"),
+        (["--days", "0"], "--days"),
+    ],
+)
+def test_backtest_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str], message: str
+) -> None:
+    assert cli.main(["backtest", "--lake", str(tmp_path), *extra]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_backtest_needs_labeled_events(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert cli.main(["backtest", "--lake", str(tmp_path)]) == 1  # no auth_events at all
+    assert "error:" in capsys.readouterr().err
+    gen = ["lake", "generate", "--out", str(tmp_path), "--events", "200", "--subjects", "20"]
+    assert cli.main([*gen, "--days", "3", "--end-date", "2026-12-15"]) == 0
+    monkeypatch.setattr(cli.LakeBacktestSource, "span", lambda self: None)  # no labels
+    assert cli.main(["backtest", "--lake", str(tmp_path)]) == 1
+    assert "no labeled events" in capsys.readouterr().err

@@ -53,6 +53,7 @@ make test-integration      # needs Postgres + Redis (make up)
 make lake                  # SYNTHETIC lake in data/lake (Parquet, ~17 s, git-ignored)
 make lake-export           # append the orchestrator's decisions and costs to the lake
 make features              # behavioral features from the lake into Redis (features-v1)
+make backtest              # compare scorer+policy candidates on the labeled lake
 python -m orchestrator.cli lake query "SELECT outcome, count(*) FROM decisions GROUP BY 1"
 ```
 
@@ -104,6 +105,17 @@ the lake and `/inspect` only (ADR-0016). Turn it on with features in Redis:
 make features                                    # load features-v1 into Redis
 AAO_SHADOW_SCORING=true make run                 # or set it in .env
 python -m orchestrator.cli lake query "SELECT shadow_score_diverges, count(*) FROM decisions GROUP BY 1"
+```
+
+### Backtest
+Replays the labeled SYNTHETIC lake through scorer + policy candidates with the same decision code
+as the API, features recomputed point in time. Compares fraud caught, friction on legitimate
+users and cost, overall, per use case and per attack scenario (ADR-0017). Example report:
+[`docs/backtests/2026-12-16-rules-v2.md`](docs/backtests/2026-12-16-rules-v2.md).
+```bash
+make backtest                                   # rules-v1 vs rules-v2 on policy-v1, last 14 days
+python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
+  --refresh-hours 1 --json /tmp/report.json
 ```
 
 ### Budgets

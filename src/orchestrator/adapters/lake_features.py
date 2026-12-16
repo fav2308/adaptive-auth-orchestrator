@@ -5,6 +5,7 @@ The source is every event table of the lake that exists: the SYNTHETIC history
 behavioral columns are read; ground-truth ``label_*`` columns never feed a feature.
 """
 
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -97,10 +98,24 @@ def _records(
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
 
-def compute_snapshot(connection: duckdb.DuckDBPyConnection, as_of: datetime) -> FeatureSnapshot:
-    """Features of every subject and device with events in ``[as_of - 90 days, as_of)``."""
+def _only(events: str, column: str) -> str:
+    return f"SELECT * FROM ({events}) WHERE {column} IN (SELECT unnest($ids))"  # noqa: S608
+
+
+def compute_snapshot(
+    connection: duckdb.DuckDBPyConnection,
+    as_of: datetime,
+    *,
+    subject_ids: Collection[str] | None = None,
+    device_ids: Collection[str] | None = None,
+) -> FeatureSnapshot:
+    """Features of every subject and device with events in ``[as_of - 90 days, as_of)``.
+
+    With ``subject_ids`` / ``device_ids``, only those are computed (same values: a subject's
+    features depend on its own events only, and likewise for a device). The backtest uses this.
+    """
     events = events_query(connection)
-    params = {
+    params: dict[str, Any] = {
         "as_of": as_of,
         "start": as_of - LOOKBACK,
         "t1d": as_of - timedelta(days=1),
@@ -109,12 +124,29 @@ def compute_snapshot(connection: duckdb.DuckDBPyConnection, as_of: datetime) -> 
     }
     subjects = tuple(
         SubjectFeatures(as_of=as_of, **row)
-        for row in _records(connection, _SUBJECTS.format(events=events), params)
+        for row in _select(connection, _SUBJECTS, events, "subject_id", subject_ids, params)
     )
     devices = tuple(
         DeviceFeatures(as_of=as_of, **row)
-        for row in _records(connection, _DEVICES.format(events=events), params)
+        for row in _select(connection, _DEVICES, events, "device_id", device_ids, params)
     )
     return FeatureSnapshot(
         feature_set_version=FEATURE_SET_VERSION, as_of=as_of, subjects=subjects, devices=devices
+    )
+
+
+def _select(
+    connection: duckdb.DuckDBPyConnection,
+    sql: str,
+    events: str,
+    column: str,
+    ids: Collection[str] | None,
+    params: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if ids is None:
+        return _records(connection, sql.format(events=events), params)
+    if not ids:
+        return []
+    return _records(
+        connection, sql.format(events=_only(events, column)), {**params, "ids": sorted(ids)}
     )
