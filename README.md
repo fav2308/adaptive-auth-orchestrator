@@ -6,7 +6,7 @@
 
 ![CI](https://github.com/fav2308/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Status](https://img.shields.io/badge/status-phase%201%20done-green)
+![Status](https://img.shields.io/badge/status-phase%202%20done-green)
 
 > **Portfolio project.** Built from zero with AI-assisted development (vibecoding + agentic AI)
 > under human product ownership. See [`docs/ai-development-log.md`](docs/ai-development-log.md)
@@ -110,7 +110,7 @@ curl -s 'localhost:8000/v1/showback?format=csv' -H "Authorization: Bearer $DEMO_
 ```
 
 ## Roadmap
-Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets →
+Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets (done) →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
 
 ## License

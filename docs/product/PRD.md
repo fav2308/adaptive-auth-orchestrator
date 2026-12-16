@@ -46,7 +46,7 @@ Factors: transactional password, OTP (SMS / WhatsApp), facial biometrics, passiv
 | FR-7 | Append-only audit trail for every decision and factor attempt |
 | FR-8 | `cost_event` per factor attempt and per enrichment call, frozen price + `price_version`, attributed to **the consumer that triggered it** |
 | FR-9 | Showback API/report: cost by cost center × factor × period, CSV export |
-| FR-10 | Monthly budget per cost center with alerts at 80%; at 100% degrade to cheaper factor only if risk allows |
+| FR-10 | Monthly budget per cost center with alerts at 80% and 100%; reaching the budget is recorded and flagged but never changes a decision (product decision C, ADR-0012) |
 | FR-11 | Security floor per `use_case` cannot be lowered by a consumer policy |
 | FR-12 | Out-of-band agents: decision explainer, case review (human-in-the-loop), policy optimizer (backtest + approval), pattern investigator |
 | FR-13 | Fail-safe matrix by use case when providers fail |

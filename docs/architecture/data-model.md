@@ -1,4 +1,4 @@
-# Data Model (v0.2)
+# Data Model (v0.3)
 
 All tables that record facts are **append-only**.
 
@@ -15,31 +15,50 @@ erDiagram
     price_catalog ||--o{ cost_event : prices
     consumer ||--o{ cost_event : "pays (triggered)"
     auth_event ||--o{ audit_event : logs
+    policy_version ||--o{ policy_transition : "status from"
+    consumer ||--o{ api_key : authenticates
+    api_key ||--o| api_key_revocation : "revoked by"
+    cost_event }o--o{ budget_alert : "crosses threshold"
 ```
 
 | Table | Key fields |
 |---|---|
-| `consumer` | `consumer_id`, `cost_center`, `business_unit`, `allowed_use_cases`, `monthly_budget_brl`, `policy_overrides` |
+| `consumer_version` | `consumer_id`, `version`, `cost_center`, `business_unit`, `allowed_use_cases`, `monthly_budget_brl`, `active`, `policy_overrides` (stricter only), `approved_by`, `loaded_at` |
+| `api_key` | `key_id`, `consumer_id`, `key_hash` (SHA-256 only), `created_at`, `approved_by` |
+| `api_key_revocation` | `key_id`, `revoked_at`, `revoked_by` |
 | `subject` | pseudonymous id, KYC status (no raw PII) |
 | `device` | `device_id`, trust attributes from fingerprint provider |
 | `auth_event` | `event_id`, `idempotency_key`, `use_case`, `channel`, `value_brl`, `consumer_id`, `cost_center`, `business_unit`, `timestamp` |
 | `risk_assessment` | `score`, `confidence`, `reason_codes[]`, `signals_snapshot`, `scorer_version` |
-| `policy_version` | `version`, `rules`, `status` (draft/shadow/active), `approved_by` |
-| `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version` |
-| `challenge` | `challenge_id`, `factor_type`, `status` |
-| `factor_attempt` | `factor_type`, `provider`, `outcome`, `billable`, `unit_cost_brl`, `cost_brl`, `price_version` |
-| `price_catalog` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from` |
-| `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp` |
+| `policy_version` | `version`, `document` (JSONB), `content_sha256`, `registered_by`, `registered_at` (immutable) |
+| `policy_transition` | `seq`, `version`, `from_status`, `to_status` (draft/shadow/active/retired), `approved_by`, `changed_at` |
+| `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
+| `challenge` | `challenge_id`, `event_id`, consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
+| `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer) |
+| `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
+| `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
+| `budget_alert` | `alert_id`, `cost_center`, `period` (YYYY-MM, Brasília), `threshold_pct` (80/100), `budget_brl`, `spent_brl`, `triggered_by_event_id`, `raised_at`; unique per cost center, period and threshold |
 | `audit_event` | `sequence`, `audit_id`, `event_id`, `type`, `payload` (JSONB), `hash_prev`, `hash` (hash chain, ADR-0006), `timestamp` |
 
 Rules: money is `NUMERIC(12,4)` BRL; prices frozen in `cost_event`; `cost_event` for shared
 enrichment is written once, to the consumer that triggered the call (ADR-0003).
 
-## Implementation status (Phase 1)
+## Implementation status (Phase 2)
 | Table | Where |
 |---|---|
-| `cost_event`, `audit_event` | Postgres (Alembic `0001`), append-only enforced by triggers |
-| `risk_assessment`, `decision`, `auth_event` | Stored inside the `decision` audit entry payload (reproducible) |
-| `consumer`, `price_catalog`, `policy_version` | Code/in-memory in Phase 1; Postgres in Phase 2 |
-| `subject`, `device`, `challenge`, `factor_attempt` | Phase 2 |
+| `cost_event`, `audit_event` | Postgres `0001`; `over_budget` added in `0007` |
+| `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008) |
+| `price_entry` | Postgres `0003` (ADR-0009) |
+| `consumer_version` | Postgres `0004` (ADR-0009) |
+| `api_key`, `api_key_revocation` | Postgres `0005` (ADR-0010) |
+| `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
+| `budget_alert` | Postgres `0007` (ADR-0012) |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow` and `budget` sections |
+| `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
+
+Every table above is **append-only**: triggers reject `UPDATE`, `DELETE` and `TRUNCATE`. Reference
+data (prices, consumers, keys, policies) is read from in-memory snapshots refreshed every
+`AAO_CATALOG_REFRESH_SECONDS` (ADR-0009). Transaction-scoped advisory locks: audit chain, budget
+checks and challenge attempts `0x41554449`; prices `0x50524943`; consumers `0x434F4E53`; policies
+`0x504F4C49`.

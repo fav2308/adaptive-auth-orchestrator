@@ -30,7 +30,7 @@ sequenceDiagram
     participant F as Factor selector
     participant D as Postgres
     C->>A: POST /decisions (idempotency-key, consumer ctx)
-    A->>A: validate consumer, budget, floor
+    A->>A: API key → consumer; validate context (ADR-0010)
     A->>E: parallel calls (timeout each)
     E-->>A: signals + confidence + cost_events
     A->>S: features
@@ -39,9 +39,30 @@ sequenceDiagram
     P-->>A: allow | step_up | deny | review
     A->>F: required assurance level
     F-->>A: cheapest factor meeting level
-    A->>D: audit_event + cost_events (append-only)
-    A-->>C: decision
+    A->>A: shadow policy (audit only, ADR-0011)
+    A->>D: audit_event + cost_events (+ budget check) + challenge, one transaction
+    A-->>C: decision (+ challenge_id on step_up)
 ```
+
+## Step-up challenge (after the decision, outside the 300 ms budget)
+```mermaid
+sequenceDiagram
+    participant C as Consumer app
+    participant A as API
+    participant P as Factor provider
+    participant D as Postgres
+    C->>A: POST /v1/challenges/{id}/dispatch (OTP only)
+    A->>P: send code (timeout)
+    P-->>A: sent | failed → fallback to next cheapest factor
+    A->>D: factor_attempt + cost_event (if sent) + audit_event
+    C->>A: POST /v1/challenges/{id}/attempts (answer, never stored)
+    A->>P: verify
+    P-->>A: passed | rejected | provider error (not counted)
+    A->>D: factor_attempt (+ cost_event for biometrics) + audit_event
+    A-->>C: status, final outcome (allow, or fail-safe deny / manual_review)
+```
+See ADR-0008. Reference data (prices, consumers, keys, policies) comes from in-memory snapshots
+(ADR-0009); budgets are checked in the journal transaction and never change a decision (ADR-0012).
 
 ## Layers
 `api` (thin) → `application` (use cases: enrichment, decision service, idempotency) →
