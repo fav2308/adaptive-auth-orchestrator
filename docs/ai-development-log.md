@@ -32,6 +32,6 @@ How this project is built with AI agents under human product ownership. Updated 
 - _example: agent proposed float for money → rule 'Decimal only' added to CLAUDE.md_
 - Phase 1: the agent's first audit hash used the raw timestamp offset. Fixed by normalizing to UTC (see the log entry above).
 - Phase 1: the agent picked defaults for business rules that the product owner must confirm, listed in each PR: Pix floor `LOW` (no frictionless Pix; **confirmed by the PO**), billing provider timeouts (**PO: bill only effective results**), factor cost estimate at decision time (**PO: added**), and the synthetic weights and thresholds.
-- Phase 2: the agent assumed two budget rules that the PO did not state: a cost center's budget is the sum of its active consumers' budgets, and months follow Brasília time. They are listed in ADR-0012 and must be confirmed before real budgets are loaded.
+- Phase 2: the agent assumed two budget rules that the PO did not state: a cost center's budget is the sum of its active consumers' budgets, and months follow Brasília time. They are listed in ADR-0012. **Both confirmed by the PO on 2026-12-16**, together with "an event decided again with a new idempotency key opens a new challenge" (ADR-0008).
 - Phase 2: the agent shipped the 5 bugs above in PRs #16–#22; the code review caught them before merge.
 - Phase 2: the agent first put catalog files in a git-ignored folder (see the log). It also wrote a README example that gitleaks flags (see the log).
