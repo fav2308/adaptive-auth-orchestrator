@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from orchestrator.domain.audit import DuplicateEntryError
+from orchestrator.domain.budget import BudgetAlert, budget_period
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 
 
@@ -13,6 +14,7 @@ class InMemoryCostLedger:
     def __init__(self) -> None:
         self._events: list[CostEvent] = []
         self._ids: set[UUID] = set()
+        self._alerts: list[BudgetAlert] = []
         self._lock = asyncio.Lock()
 
     async def append(self, events: Sequence[CostEvent]) -> None:
@@ -23,6 +25,41 @@ class InMemoryCostLedger:
                 raise DuplicateEntryError(msg)
             self._events.extend(events)
             self._ids.update(new_ids)
+
+    def append_alerts(self, alerts: Sequence[BudgetAlert]) -> None:
+        """Called by the journal under its lock; one alert per cost center/month/threshold."""
+        taken = {(a.cost_center, a.period, a.threshold_pct) for a in self._alerts}
+        for alert in alerts:
+            key = (alert.cost_center, alert.period, alert.threshold_pct)
+            if key in taken:
+                msg = f"budget alert {key} already raised"
+                raise DuplicateEntryError(msg)
+            taken.add(key)
+        self._alerts.extend(alerts)
+
+    def spent(self, cost_center: str, period: str) -> Decimal:
+        return sum(
+            (
+                e.cost_brl
+                for e in self._events
+                if e.context.cost_center == cost_center and budget_period(e.timestamp) == period
+            ),
+            Decimal(0),
+        )
+
+    def raised(self) -> frozenset[tuple[str, str, int]]:
+        return frozenset((a.cost_center, a.period, a.threshold_pct) for a in self._alerts)
+
+    async def spend_by_cost_center(self, period: str) -> dict[str, Decimal]:
+        totals: dict[str, Decimal] = {}
+        for e in self._events:
+            if budget_period(e.timestamp) == period:
+                cc = e.context.cost_center
+                totals[cc] = totals.get(cc, Decimal(0)) + e.cost_brl
+        return dict(sorted(totals.items()))
+
+    async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
+        return tuple(a for a in self._alerts if period is None or a.period == period)
 
     async def for_event(self, event_id: UUID) -> tuple[CostEvent, ...]:
         return tuple(e for e in self._events if e.triggered_by_event_id == event_id)

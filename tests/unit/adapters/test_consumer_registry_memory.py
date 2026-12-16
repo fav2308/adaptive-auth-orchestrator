@@ -121,3 +121,19 @@ async def test_postgres_api_key_store_serves_snapshot() -> None:
     found = await store.find("democards")
     assert found is not None
     assert found.consumer_id == "cards-app"
+
+
+async def test_budget_of_a_cost_center_sums_its_active_consumers() -> None:
+    from decimal import Decimal
+
+    from orchestrator.adapters.consumer_registry_memory import (
+        SYNTHETIC_CONSUMERS,
+        InMemoryConsumerRegistry,
+    )
+
+    cards = SYNTHETIC_CONSUMERS[0]
+    sibling = cards.model_copy(update={"consumer_id": "cards-web", "monthly_budget_brl": 5})
+    retired = cards.model_copy(update={"consumer_id": "cards-old", "active": False})
+    registry = InMemoryConsumerRegistry([cards, sibling, retired])
+    assert await registry.budget_for("CC-4120") == cards.monthly_budget_brl + Decimal(5)
+    assert await registry.budget_for("CC-0000") is None

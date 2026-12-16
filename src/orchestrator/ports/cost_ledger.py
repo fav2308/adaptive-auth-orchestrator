@@ -1,9 +1,11 @@
 """Port: append-only ledger of cost events (FR-8). No update or delete by design."""
 
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from orchestrator.domain.budget import BudgetAlert
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 
 
@@ -18,4 +20,12 @@ class CostLedger(Protocol):
 
     async def summary(self) -> tuple[CostSummaryRow, ...]:
         """Totals per cost center and item, ordered by cost center then item."""
+        ...
+
+    async def spend_by_cost_center(self, period: str) -> dict[str, Decimal]:
+        """Spend of each cost center in a budget month (``YYYY-MM``)."""
+        ...
+
+    async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
+        """Budget alerts raised (all months, or one), oldest first."""
         ...

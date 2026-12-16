@@ -30,6 +30,14 @@ class InMemoryConsumerRegistry:
     async def get(self, consumer_id: str) -> Consumer | None:
         return self._consumers.get(consumer_id)
 
+    async def budget_for(self, cost_center: str) -> Decimal | None:
+        budgets = [
+            c.monthly_budget_brl
+            for c in self._consumers.values()
+            if c.active and c.cost_center == cost_center
+        ]
+        return sum(budgets, Decimal(0)) if budgets else None
+
     @property
     def consumers(self) -> tuple[Consumer, ...]:
         return tuple(self._consumers.values())

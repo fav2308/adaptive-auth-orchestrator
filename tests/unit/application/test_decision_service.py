@@ -323,3 +323,55 @@ async def test_failing_shadow_never_fails_the_decision(monkeypatch: pytest.Monke
     (entry,) = await service.audit.for_event(event.event_id)
     payload: Any = entry.payload
     assert payload["shadow"] == {"policy_version": "policy-broken", "error": "RuntimeError"}
+
+
+def _tiny_budget(amount: str) -> Any:
+    from orchestrator.adapters.consumer_registry_memory import (
+        SYNTHETIC_CONSUMERS,
+        InMemoryConsumerRegistry,
+    )
+
+    cards = SYNTHETIC_CONSUMERS[0].model_copy(update={"monthly_budget_brl": Decimal(amount)})
+    return InMemoryConsumerRegistry([cards, *SYNTHETIC_CONSUMERS[1:]])
+
+
+async def test_budget_is_tracked_but_never_changes_the_decision(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    baseline = _service()
+    service = _service()
+    service.consumers = _tiny_budget("0.5000")
+    from uuid import uuid4
+
+    first = make_event()
+    second = make_event(event_id=uuid4(), idempotency_key="idem-0002")
+
+    with caplog.at_level("WARNING", logger="orchestrator.budget"):
+        expected = (await baseline.decide(first)).response
+        got = (await service.decide(first)).response
+        assert got == expected  # same outcome, factor and costs as with no budget pressure
+
+        costs = await service.costs.for_event(first.event_id)
+        total = sum((c.cost_brl for c in costs), Decimal(0))
+        assert total > Decimal("0.4")  # the first decision alone crosses 80%
+        (entry,) = await service.audit.for_event(first.event_id)
+        payload: Any = entry.payload
+        assert [a["threshold_pct"] for a in payload["budget"]["alerts"]] == [80]
+
+        await service.decide(second)
+    flagged = await service.costs.for_event(second.event_id)
+    assert any(c.over_budget for c in flagged)
+    assert [a.threshold_pct for a in await service.costs.budget_alerts("2026-12")] == [80, 100]
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 2
+    assert "CC-4120 reached 80% of its 2026-12 budget" in messages[0]
+    assert verify_chain(await service.audit.read())
+
+
+async def test_unbudgeted_decision_records_an_empty_budget_section() -> None:
+    service = _service()
+    event = make_event()
+    await service.decide(event)
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["budget"] == {"over_budget_cost_event_ids": [], "alerts": []}

@@ -8,6 +8,7 @@ is therefore rejected within one refresh interval.
 import asyncio
 import logging
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, insert, select, text
@@ -116,6 +117,9 @@ class PostgresConsumerRegistry:
 
     async def get(self, consumer_id: str) -> Consumer | None:
         return await self._snapshot.get(consumer_id)
+
+    async def budget_for(self, cost_center: str) -> Decimal | None:
+        return await self._snapshot.budget_for(cost_center)
 
     async def refresh_forever(self, interval_seconds: float) -> None:
         """Background loop; a failed refresh keeps serving the last good snapshot."""

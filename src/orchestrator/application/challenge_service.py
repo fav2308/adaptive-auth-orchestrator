@@ -18,6 +18,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
 from orchestrator.domain.audit import DuplicateEntryError
@@ -44,6 +45,7 @@ from orchestrator.domain.factors import (
     select_factor,
 )
 from orchestrator.ports.challenge_store import ChallengeStore
+from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.factors import (
     BiometricsProvider,
@@ -69,6 +71,7 @@ class ChallengeService:
     biometrics: BiometricsProvider
     password: TransactionalPasswordVerifier
     prices: PriceCatalog
+    consumers: ConsumerRegistry
     journal: DecisionJournal
     idempotency: IdempotencyStore
     factor_catalog: tuple[FactorSpec, ...] = field(default=FACTOR_CATALOG_V1)
@@ -320,6 +323,7 @@ class ChallengeService:
                 },
                 timestamp=now,
                 attempts=new,
+                budgets=await budgets_for(self.consumers, costs),
             )
         except DuplicateEntryError as exc:
             msg = "another attempt was recorded concurrently; retry with a new key"

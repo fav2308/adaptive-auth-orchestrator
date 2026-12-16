@@ -1,7 +1,8 @@
 """Port: records the facts of one decision or challenge step as one atomic unit."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
@@ -24,8 +25,13 @@ class DecisionJournal(Protocol):
         timestamp: datetime,
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
+        budgets: Mapping[str, Decimal | None] | None = None,
     ) -> AuditEntry:
         """Append everything atomically (all or nothing).
+
+        With ``budgets`` (monthly budget per cost center), the cost events are checked against
+        the month-to-date spend in the same unit of work: events over budget are flagged,
+        alerts crossed are stored, and the audit payload gets a ``budget`` section.
 
         Facts: cost events, the audit entry, and optionally a new challenge and/or challenge
         attempts. Raises ``DuplicateEntryError`` if an id or an attempt ``seq`` is taken.

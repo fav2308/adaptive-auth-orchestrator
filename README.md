@@ -90,6 +90,13 @@ python -m orchestrator.cli policies activate policy-v1 --approved-by po   # roll
 python -m orchestrator.cli policies list      # or: policies history
 ```
 
+### Budgets
+Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
+(consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then
+100%, an alert is stored once (`budget_alert`) and logged as a warning; cost events past the
+budget are flagged `over_budget`, and each audit entry carries a `budget` section. Reaching the
+budget **never changes a decision**: no factor is downgraded and no request is refused.
+
 ## Roadmap
 Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
