@@ -66,8 +66,8 @@ The API key decides which consumer is calling. The demo keys are public and SYNT
 (`AAO_ENVIRONMENT=local`). Real keys come from
 `python -m orchestrator.cli apikeys create --consumer <id> --approved-by <name>`.
 ```bash
-curl -X POST localhost:8000/v1/decisions \
-  -H 'Authorization: Bearer aao_demopix0_demo-pix-app-synthetic-not-secret-00' \
+DEMO_KEY=aao_demopix0_demo-pix-app-synthetic-not-secret-00   # public, SYNTHETIC
+curl -X POST localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
   -H 'Idempotency-Key: demo-1' -H 'Content-Type: application/json' \
   -d '{"event_id":"8c2d6c64-2b8f-4a1b-9a57-2f3b6f0a1c11",
        "cost_center":"CC-3300","business_unit":"payments","use_case":"pix","channel":"app",
@@ -103,8 +103,8 @@ budget, the spend, the percentage used, the alerts and one line for each combina
 use case, item and price version. The API key decides the cost center, so a consumer never sees
 another cost center's spend. Add `format=csv` to get the same lines as a spreadsheet.
 ```bash
-curl -s 'localhost:8000/v1/showback?format=csv' \
-  -H 'Authorization: Bearer aao_democards_demo-cards-app-synthetic-not-secret'
+DEMO_KEY=aao_democards_demo-cards-app-synthetic-not-secret   # public, SYNTHETIC
+curl -s 'localhost:8000/v1/showback?format=csv' -H "Authorization: Bearer $DEMO_KEY"
 ```
 
 ## Roadmap
