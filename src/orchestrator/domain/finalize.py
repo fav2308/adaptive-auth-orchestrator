@@ -26,13 +26,17 @@ def finalize(
     result: PolicyResult,
     catalog: tuple[FactorSpec, ...],
     unit_costs: Mapping[FactorType, Decimal],
+    *,
+    excluded: frozenset[FactorType] = frozenset(),
+    extra_reasons: tuple[str, ...] = (),
 ) -> tuple[Decision, FactorChoice | None]:
     """The decision, and the chosen factor for a ``step_up``.
 
-    Without an eligible factor, a ``step_up`` falls back to the use case's fail-safe outcome
-    (never ``allow``) with ``NO_ELIGIBLE_FACTOR``.
+    ``excluded`` factors are never chosen (e.g. OTP after a recent SIM change, ADR-0026), and
+    ``extra_reasons`` say why. Without an eligible factor, a ``step_up`` falls back to the use
+    case's fail-safe outcome (never ``allow``) with ``NO_ELIGIBLE_FACTOR``.
     """
-    reasons = (*assessment.reason_codes, *result.reason_codes)
+    reasons = (*assessment.reason_codes, *result.reason_codes, *extra_reasons)
     outcome = result.outcome
     required = result.required_assurance
     factor: FactorType | None = None
@@ -40,7 +44,7 @@ def finalize(
 
     if outcome is Outcome.STEP_UP:
         try:
-            choice = select_factor(required, catalog, unit_costs)
+            choice = select_factor(required, catalog, unit_costs, unavailable=excluded)
             factor = choice.spec.factor
         except NoEligibleFactorError:
             outcome = FAIL_SAFE_OUTCOME[event.context.use_case]

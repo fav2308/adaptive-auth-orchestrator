@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
+from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.providers import ProviderError
 
 
@@ -91,3 +92,28 @@ class BureauSimulator:
             fraud_flags=0,
             account_age_days=60 + int(3000 * u),
         )
+
+
+#: SYNTHETIC share of numbers whose SIM changed recently (new phone, lost chip).
+SIM_RECENT_CHANGE_RATE = 0.005
+
+
+@dataclass(frozen=True)
+class SimSwapSimulator:
+    """Carrier SIM-check simulator (ADR-0026). ``overrides`` pin specific subjects."""
+
+    config: SimulatorConfig = SimulatorConfig()
+    overrides: Mapping[str, SimSignal] = field(default_factory=dict)
+    #: Subjects for which the carrier never answers (demo of the fail-safe).
+    failing_keys: frozenset[str] = frozenset()
+    name: str = "sim-swap-sim"
+    billable_item: str = "sim_swap_check"
+
+    async def last_change(self, subject_id: str) -> SimSignal:
+        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        if subject_id in self.overrides:
+            return self.overrides[subject_id]
+        u = stable_unit(self.config.seed, self.name, "profile", subject_id)
+        if u < SIM_RECENT_CHANGE_RATE:
+            return SimSignal(days_since_change=int(u / SIM_RECENT_CHANGE_RATE * 30))
+        return SimSignal()

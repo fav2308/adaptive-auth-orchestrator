@@ -70,6 +70,9 @@ AUTH_EVENTS_SCHEMA = pa.schema(
         pa.field("network_id", pa.string()),
         pa.field("geo_lat", pa.float64()),
         pa.field("geo_lon", pa.float64()),
+        # What the carrier would answer about the SIM (ADR-0026); only read when a policy asks.
+        pa.field("sim_days_since_change", pa.int32()),
+        pa.field("sim_check_up", pa.bool_()),
         pa.field("label_is_fraud", pa.bool_(), nullable=False),
         pa.field("label_scenario", pa.string(), nullable=False),
         pa.field("label_attack_id", pa.string()),
@@ -147,6 +150,8 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("shadow_score_outcome", pa.string()),
                 pa.field("shadow_score_required_assurance", pa.string()),
                 pa.field("shadow_score_diverges", pa.bool_()),
+                pa.field("sim_check_status", pa.string()),
+                pa.field("sim_days_since_change", pa.int32()),
                 pa.field("challenge_id", pa.string()),
                 pa.field("consumer_version", pa.int32()),
                 pa.field("latency_ms", pa.int32()),

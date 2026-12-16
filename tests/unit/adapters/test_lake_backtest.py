@@ -7,12 +7,13 @@ import duckdb
 import pytest
 
 from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
-from orchestrator.adapters.lake_backtest import LakeBacktestSource
+from orchestrator.adapters.lake_backtest import LakeBacktestSource, _sim
 from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.lake_generator import LakeBatch, LakeConfig, generate
 from orchestrator.adapters.policy_registry_memory import POLICIES_DIR, load_policy_file
 from orchestrator.adapters.price_catalog_memory import synthetic_price_catalog
 from orchestrator.application.backtest import SCORERS, Backtester, Candidate
+from orchestrator.domain.sim_check import SimSignal
 from orchestrator.infra.lake import open_lake, write_lake
 from tests.unit.adapters.test_lake_features import _rows
 
@@ -88,3 +89,15 @@ def test_empty_or_missing_table_has_no_span() -> None:
     assert LakeBacktestSource(connection).span() is None
     connection.execute("CREATE TABLE auth_events (occurred_at TIMESTAMPTZ)")
     assert LakeBacktestSource(connection).span() is None
+
+
+def test_the_carrier_answer_reaches_the_backtest(source: LakeBacktestSource) -> None:
+    items = source.events(START, END)
+    swaps = [i for i in items if i.scenario == "sim_swap" and i.sim is not None]
+    assert swaps
+    assert all(i.sim.days_since_change in (0, 1) for i in swaps if i.sim)
+    assert _sim({}) == SimSignal()  # a lake from before ADR-0026: no change on record
+    assert _sim({"sim_check_up": False, "sim_days_since_change": None}) is None
+    assert _sim({"sim_check_up": True, "sim_days_since_change": 3}) == SimSignal(
+        days_since_change=3
+    )

@@ -29,3 +29,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0023 | Habitual context lowers login risk (scorer v3, features-v2) | Accepted |
 | 0024 | On login, a bureau-only outage is not "degraded" (policy-v3) | Accepted |
 | 0025 | Attack x factor matrix; a fraud is stopped only by a factor that resists it | Accepted |
+| 0026 | Carrier SIM check before an OTP (policy-v4) | Accepted |

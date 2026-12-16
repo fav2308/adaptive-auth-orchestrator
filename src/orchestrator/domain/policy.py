@@ -25,6 +25,7 @@ from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.primitives import BRL, FROZEN, ReasonCode, UnitInterval, VersionLabel
 from orchestrator.domain.risk import MAX_SCORE, RiskAssessment
+from orchestrator.domain.sim_check import SimCheckRule
 
 _STRICTNESS: Mapping[Outcome, int] = MappingProxyType(
     {Outcome.ALLOW: 0, Outcome.STEP_UP: 1, Outcome.MANUAL_REVIEW: 2, Outcome.DENY: 3}
@@ -109,6 +110,8 @@ class Policy(BaseModel):
 
     version: VersionLabel
     use_cases: Mapping[UseCase, UseCasePolicy]
+    #: Check the SIM before an OTP (ADR-0026); ``None``: no check (policy-v1 to v3).
+    sim_check: SimCheckRule | None = None
 
     @model_validator(mode="after")
     def _covers_all_use_cases(self) -> "Policy":

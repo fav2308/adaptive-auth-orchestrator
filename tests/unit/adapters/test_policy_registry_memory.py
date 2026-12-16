@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,7 +15,13 @@ from orchestrator.adapters.policy_registry_memory import (
 )
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.policy import POLICY_V1
-from orchestrator.domain.policy_lifecycle import PolicyLifecycleError, PolicySet, PolicyStatus
+from orchestrator.domain.policy_lifecycle import (
+    PolicyLifecycleError,
+    PolicySet,
+    PolicyStatus,
+    content_hash,
+)
+from orchestrator.domain.sim_check import SimCheckRule
 
 AT = datetime(2026, 12, 15, tzinfo=UTC)
 
@@ -73,7 +81,35 @@ async def test_memory_repository_runs_the_lifecycle() -> None:
         ("policy-v1", PolicyStatus.ACTIVE),
         ("policy-v2", PolicyStatus.SHADOW),
         ("policy-v3", PolicyStatus.DRAFT),
+        ("policy-v4", PolicyStatus.DRAFT),
     ]
-    assert len(await repo.history()) == 5
+    assert len(await repo.history()) == 6
     with pytest.raises(PolicyLifecycleError):
         await repo.transition("policy-v1", PolicyStatus.SHADOW, "po", AT)
+
+
+def test_a_top_level_sim_check_is_read_and_unknown_sections_are_refused(tmp_path: Path) -> None:
+    text = (
+        SYNTHETIC_POLICY_FILES[0]
+        .read_text()
+        .replace('version = "policy-v1"', 'version = "policy-x"\n\n[sim_check]\nmax_days = 3', 1)
+    )
+    path = tmp_path / "p.toml"
+    path.write_text(text)
+    assert load_policy_file(path).sim_check == SimCheckRule(max_days=3)
+    path.write_text(text.replace("[sim_check]", "[surprise]"))
+    with pytest.raises(ValueError, match="unknown policy fields"):
+        load_policy_file(path)
+
+
+def test_policies_without_a_sim_check_keep_the_hash_they_were_registered_with() -> None:
+    """content_hash leaves the later field out when unset: no stored hash changes."""
+    for policy in synthetic_policies():
+        if policy.sim_check is not None:
+            continue
+        data = policy.model_dump(mode="json")
+        del data["sim_check"]
+        canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
+        assert content_hash(policy) == hashlib.sha256(canonical.encode()).hexdigest()
+    # The hash policy-v1 has had since it was first registered.
+    assert content_hash(POLICY_V1).startswith("e83e0217eb54")

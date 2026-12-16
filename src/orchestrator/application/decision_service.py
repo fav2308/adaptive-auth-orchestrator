@@ -7,6 +7,10 @@ The active policy decides. A shadow policy, if one is set, is evaluated on the s
 its result is written to the audit entry only: it never changes the response, the cost
 ledger or the challenge, and an error in it never fails the decision.
 
+When the active policy asks for it (ADR-0026) and the chosen factor is an OTP, the carrier is
+asked when the subject's SIM last changed. A recent change, or no answer, rules OTP out and the
+factor is chosen again; the call is billed to the consumer like any enrichment.
+
 Scorer v2 (ADR-0016) runs the same way when a feature store is configured: features are read
 concurrently with enrichment under a short timeout, v2 is scored and evaluated against the
 active policy, and the result goes to the audit entry only (``shadow_score``).
@@ -42,6 +46,7 @@ from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
 from orchestrator.domain.scoring_v2 import RULES_V3, FeatureView, ScoringRulesV2, score_v2
 from orchestrator.domain.signals import Signals
+from orchestrator.domain.sim_check import OTP_FACTORS, sim_check_exclusions
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
@@ -113,7 +118,26 @@ class DecisionService:
         )
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
-        enrichment_cost = sum((c.cost_brl for c in enrichment.cost_events), Decimal(0)).quantize(
+        cost_events = enrichment.cost_events
+        sim_check: dict[str, JsonValue] | None = None
+        rule = policies.active.sim_check
+        if rule is not None and decision.selected_factor in OTP_FACTORS:
+            check = await self.enricher.sim_check(event)
+            cost_events = (*cost_events, *check.cost_events)
+            excluded, reason = sim_check_exclusions(rule, check.signal)
+            sim_check = {
+                "provider": check.outcome.provider,
+                "status": check.outcome.status.value,
+                "latency_ms": check.outcome.latency_ms,
+                "days_since_change": check.signal.days_since_change if check.signal else None,
+                "max_days": rule.max_days,
+                "excluded_factors": [f.value for f in sorted(excluded)],
+            }
+            if reason is not None:
+                decision, choice = self._finalize(
+                    event, assessment, policy_result, now, excluded, (reason,)
+                )
+        enrichment_cost = sum((c.cost_brl for c in cost_events), Decimal(0)).quantize(
             Decimal("0.0001")
         )
 
@@ -142,7 +166,7 @@ class DecisionService:
         }
 
         await self.journal.record(
-            cost_events=enrichment.cost_events,
+            cost_events=cost_events,
             audit_id=self.id_factory(),
             audit_type="decision",
             event_id=event.event_id,
@@ -152,6 +176,7 @@ class DecisionService:
                 "policy_result": policy_result.model_dump(mode="json"),
                 "shadow": shadow,
                 "shadow_score": shadow_score,
+                "sim_check": sim_check,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {
@@ -160,21 +185,35 @@ class DecisionService:
                     "estimated_total_cost_brl": str(total_estimate),
                     "factor_estimate_basis": "unit_cost / expected_success_rate",
                 },
-                "cost_event_ids": [str(c.cost_event_id) for c in enrichment.cost_events],
+                "cost_event_ids": [str(c.cost_event_id) for c in cost_events],
                 "challenge_id": str(challenge.challenge_id) if challenge else None,
                 "consumer_version": consumer.version,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             },
             timestamp=now,
             challenge=challenge,
-            budgets=await budgets_for(self.consumers, enrichment.cost_events),
+            budgets=await budgets_for(self.consumers, cost_events),
         )
         return response
 
     def _finalize(
-        self, event: AuthEvent, assessment: RiskAssessment, result: PolicyResult, now: datetime
+        self,
+        event: AuthEvent,
+        assessment: RiskAssessment,
+        result: PolicyResult,
+        now: datetime,
+        excluded: frozenset[FactorType] = frozenset(),
+        reasons: tuple[str, ...] = (),
     ) -> tuple[Decision, FactorChoice | None]:
-        return finalize(event, assessment, result, self.factor_catalog, self._unit_costs(now))
+        return finalize(
+            event,
+            assessment,
+            result,
+            self.factor_catalog,
+            self._unit_costs(now),
+            excluded=excluded,
+            extra_reasons=reasons,
+        )
 
     def _challenge(self, event: AuthEvent, decision: Decision, now: datetime) -> Challenge | None:
         """A ``step_up`` opens a challenge, stored atomically with the decision."""

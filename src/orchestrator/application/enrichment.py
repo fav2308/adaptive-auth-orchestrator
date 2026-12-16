@@ -17,8 +17,14 @@ from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.enums import CostCategory, ProviderStatus
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.signals import ProviderOutcome, Signals
+from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.price_catalog import PriceCatalog
-from orchestrator.ports.providers import BureauProvider, DeviceFingerprintProvider, ProviderError
+from orchestrator.ports.providers import (
+    BureauProvider,
+    DeviceFingerprintProvider,
+    ProviderError,
+    SimSwapProvider,
+)
 
 T = TypeVar("T")
 
@@ -38,6 +44,15 @@ class EnrichmentResult:
 
 
 @dataclass(frozen=True)
+class SimCheckResult:
+    """The carrier's answer (``None``: no answer), how the call ended, and its cost."""
+
+    signal: SimSignal | None
+    outcome: ProviderOutcome
+    cost_events: tuple[CostEvent, ...]
+
+
+@dataclass(frozen=True)
 class _Call[R]:
     result: R | None
     outcome: ProviderOutcome
@@ -52,10 +67,14 @@ class Enricher:
     confidence_weights: Mapping[str, float] = field(default=DEFAULT_CONFIDENCE_WEIGHTS)
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
+    #: Carrier SIM check (ADR-0026), called only when a policy asks for it before an OTP.
+    sim: SimSwapProvider | None = None
+    #: Its own, short timeout: it runs after enrichment, inside the same decision budget.
+    sim_timeout_ms: int = 100
 
     def __post_init__(self) -> None:
-        if self.timeout_ms <= 0:
-            msg = "timeout_ms must be positive"
+        if self.timeout_ms <= 0 or self.sim_timeout_ms <= 0:
+            msg = "timeout_ms and sim_timeout_ms must be positive"
             raise ValueError(msg)
         if set(self.confidence_weights) != {"device", "bureau"}:
             msg = "confidence_weights must define exactly 'device' and 'bureau'"
@@ -91,11 +110,30 @@ class Enricher:
         )
         return EnrichmentResult(signals=signals, cost_events=cost_events)
 
-    async def _call(self, provider: str, call: Awaitable[T]) -> _Call[T]:
+    async def sim_check(self, event: AuthEvent) -> SimCheckResult:
+        """Ask the carrier about the subject's SIM. Never raises: no answer is ``None``."""
+        if self.sim is None:
+            outcome = ProviderOutcome(
+                provider="sim-check", status=ProviderStatus.ERROR, latency_ms=0
+            )
+            return SimCheckResult(signal=None, outcome=outcome, cost_events=())
+        call = await self._call(
+            self.sim.name, self.sim.last_change(event.subject_id), self.sim_timeout_ms
+        )
+        costs = (
+            (self._cost_event(event, self.sim.billable_item, call.outcome),)
+            if call.outcome.status in BILLABLE_STATUSES
+            else ()
+        )
+        return SimCheckResult(signal=call.result, outcome=call.outcome, cost_events=costs)
+
+    async def _call(
+        self, provider: str, call: Awaitable[T], timeout_ms: int | None = None
+    ) -> _Call[T]:
         start = time.perf_counter()
         result: T | None = None
         try:
-            result = await asyncio.wait_for(call, timeout=self.timeout_ms / 1000)
+            result = await asyncio.wait_for(call, timeout=(timeout_ms or self.timeout_ms) / 1000)
             status = ProviderStatus.OK
         except TimeoutError:
             status = ProviderStatus.TIMEOUT

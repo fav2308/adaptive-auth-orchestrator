@@ -1,0 +1,11 @@
+# SYNTHETIC price of the carrier SIM-change check (ADR-0026): a placeholder, not a contract.
+# Its own version, so the already-loaded synthetic-2026-12 stays immutable.
+# Load into Postgres with: python -m orchestrator.cli prices seed --approved-by <name>
+
+price_version = "synthetic-sim-2026-12"
+valid_from = 2026-12-01T00:00:00Z
+
+[[prices]]
+item = "sim_swap_check"
+provider = "sim-swap-sim"
+unit_cost_brl = "0.0400"

@@ -90,7 +90,8 @@ Policies are versioned files in `src/orchestrator/catalogs/policies` and are imm
 registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on
 every decision, but its result goes only to the audit trail. Rollback means activating the
 previous version again. `policy-v3` (ADR-0024) is registered as a draft: on login, a
-bureau-only outage no longer degrades the decision.
+bureau-only outage no longer degrades the decision. `policy-v4` (ADR-0026) adds a carrier SIM
+check before any OTP: a SIM change in the last 7 days, or no answer, rules OTP out.
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -118,11 +119,12 @@ as the API, features recomputed point in time. Compares fraud caught, friction o
 users and cost, overall, per use case and per attack scenario (ADR-0017). Reports:
 [`rules-v2`](docs/backtests/2026-12-16-rules-v2.md),
 [`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md),
-[attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md). A fraud counts as
+[attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md),
+[SIM check](docs/backtests/2026-12-16-sim-check.md). A fraud counts as
 *stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
 (ADR-0025); a step-up with a factor the attacker defeats is only *challenged*.
 ```bash
-make backtest                     # rules-v1/v2/v3 on policy-v1, and rules-v3 on policy-v3
+make backtest                     # rules-v1/v2/v3 on policy-v1, rules-v3 on policy-v3 and v4
 python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
   --refresh-hours 1 --json /tmp/report.json
 ```

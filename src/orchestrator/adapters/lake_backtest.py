@@ -13,6 +13,7 @@ import duckdb
 from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.lake_generator import row_to_event
 from orchestrator.domain.features import FeatureSnapshot
+from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.backtest import LabeledEvent
 
 _EVENTS = """
@@ -64,4 +65,12 @@ def _labeled(row: dict[str, Any]) -> LabeledEvent:
         is_fraud=bool(row["label_is_fraud"]),
         scenario=str(row["label_scenario"]),
         attack_id=row["label_attack_id"],
+        sim=_sim(row),
     )
+
+
+def _sim(row: dict[str, Any]) -> SimSignal | None:
+    """The carrier's answer; a lake from before ADR-0026 reads as "no change on record"."""
+    if row.get("sim_check_up") is False:
+        return None
+    return SimSignal(days_since_change=row.get("sim_days_since_change"))

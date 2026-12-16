@@ -65,6 +65,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     defeats; the backtest reports fraud *stopped* (denied, reviewed, or a factor that resists)
     next to *challenged or blocked*, plus the fraud value not stopped; the policy optimizer's
     gate also guards them. Report `docs/backtests/2026-12-16-attack-matrix.md`: 47.21% stopped
+  - SIM check before an OTP (ADR-0026): port `SimSwapProvider` and simulator; `policy-v4` =
+    `policy-v3` + `[sim_check] max_days = 7`; a SIM change in 7 days or no answer rules OTP out
+    (`SIM_CHANGED_RECENTLY`, `SIM_CHECK_UNAVAILABLE`); billed to the consumer only when the
+    carrier answers (`synthetic-sim-2026-12`); `synthetic-lake-v4` with the carrier answer;
+    lake `decisions` gain `sim_check_status`, `sim_days_since_change`. Report
+    `docs/backtests/2026-12-16-sim-check.md`: SIM swap value not stopped R$ 152k → R$ 0
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
