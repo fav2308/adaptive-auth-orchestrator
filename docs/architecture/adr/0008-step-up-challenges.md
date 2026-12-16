@@ -36,7 +36,8 @@ factor that meets the assurance; failure is fail-safe. CLAUDE.md rules 5, 6, 7 a
    for decisions (ADR-0003).
 10. **One challenge per decision, not per event.** Deciding an event again with a new idempotency
     key records a new decision, as in Phase 1, and its `step_up` opens a new challenge
-    (`challenge.event_id` is indexed, not unique; migration 0008).
+    (`challenge.event_id` is indexed, not unique; migration 0008). **Confirmed by the product
+    owner on 2026-12-16.**
 
 ## Consequences
 + Every step is auditable and reproducible from the attempt log. Concurrent answers to the same

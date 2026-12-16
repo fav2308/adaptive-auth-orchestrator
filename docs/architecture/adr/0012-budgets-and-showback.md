@@ -42,8 +42,8 @@ security**: it is recorded, alerted and flagged only (decision C). This replaces
   total < 1 ms (code review of Phase 2, finding 3).
 − One extra `budget_spend` row per cost center and month on each write with costs.
 − Alerts only reach the logs; paging or e-mail is a later integration.
-− Rules 1 and 2 were proposed by the agent; the product owner proceeded without objection.
-  Confirm them before real budgets are loaded.
++ Rules 1 and 2 were proposed by the agent and **confirmed by the product owner on
+  2026-12-16**.
 
 ## Alternatives
 - Degrade the factor at 100% (original FR-10): rejected by the product owner (decision C).
