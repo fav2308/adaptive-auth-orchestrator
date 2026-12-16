@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
+import duckdb
+
 from orchestrator.adapters import lake_generator
 from orchestrator.adapters.api_keys_memory import demo_api_key_records
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository
@@ -25,9 +27,11 @@ from orchestrator.adapters.policy_registry_memory import (
     load_policy_file,
 )
 from orchestrator.adapters.policy_registry_postgres import PostgresPolicyRepository
+from orchestrator.adapters.postgres_store import PostgresAuditLog, PostgresCostLedger
 from orchestrator.adapters.price_catalog_memory import SYNTHETIC_PRICE_FILE, load_price_file
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.application.clock import utc_now
+from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
 from orchestrator.domain.policy_lifecycle import (
@@ -38,7 +42,14 @@ from orchestrator.domain.policy_lifecycle import (
 )
 from orchestrator.domain.pricing import PriceCatalogError
 from orchestrator.infra.db import create_engine
-from orchestrator.infra.lake import LakeExistsError, write_lake
+from orchestrator.infra.lake import (
+    LakeBusyError,
+    LakeExistsError,
+    ParquetLakeSink,
+    export_lock,
+    open_lake,
+    write_lake,
+)
 
 
 async def _load_prices(database_url: str, path: Path, approved_by: str) -> str:
@@ -173,6 +184,45 @@ def _generate_lake(args: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+async def _export_lake(database_url: str, root: Path, batch_size: int) -> str:
+    engine = create_engine(database_url)
+    try:
+        with export_lock(root):
+            exporter = LakeExporter(
+                audit=PostgresAuditLog(engine),
+                costs=PostgresCostLedger(engine),
+                sink=ParquetLakeSink(root),
+                batch_size=batch_size,
+            )
+            result = await exporter.export()
+    finally:
+        await engine.dispose()
+    lines = []
+    if result.discarded_files:
+        lines.append(f"discarded {result.discarded_files} files of an interrupted export")
+    if result.after == result.before:
+        lines.append(f"lake {root} is up to date (audit sequence {result.after or 0})")
+    else:
+        lines.append(
+            f"exported audit sequences {(result.before or 0) + 1}..{result.after} to {root}"
+        )
+        lines.extend(f"  {table}: {count}" for table, count in result.rows.items())
+    return "\n".join(lines)
+
+
+def _query_lake(root: Path, sql: str) -> str:
+    connection = open_lake(root)
+    try:
+        cursor = connection.execute(sql)
+        header = [column[0] for column in cursor.description or ()]
+        rows = cursor.fetchall()
+    finally:
+        connection.close()
+    lines = ["\t".join(header)]
+    lines.extend("\t".join("" if v is None else str(v) for v in row) for row in rows)
+    return "\n".join(lines)
+
+
 def _add_lake_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     lake = groups.add_parser("lake", help="local SYNTHETIC lake (Parquet + DuckDB)")
     commands = lake.add_subparsers(dest="command", required=True)
@@ -191,6 +241,14 @@ def _add_lake_commands(groups: "argparse._SubParsersAction[argparse.ArgumentPars
     generate.add_argument(
         "--overwrite", action="store_true", help="replace a lake previously written here"
     )
+    export = commands.add_parser(
+        "export", help="export new audit entries, decisions, costs and attempts from Postgres"
+    )
+    export.add_argument("--out", type=Path, default=Path("data/lake"))
+    export.add_argument("--batch-size", type=int, default=10_000)
+    query = commands.add_parser("query", help="run SQL (DuckDB) on the lake; prints TSV")
+    query.add_argument("sql")
+    query.add_argument("--lake", type=Path, default=Path("data/lake"))
 
 
 def _describe(changes: tuple[PolicyTransition, ...]) -> str:
@@ -334,6 +392,13 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 
 async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "lake":
+        if args.command == "export":
+            if args.batch_size < 1:
+                msg = "--batch-size must be at least 1"
+                raise ValueError(msg)
+            return await _export_lake(url, args.out, args.batch_size)
+        if args.command == "query":
+            return _query_lake(args.lake, args.sql)
         return _generate_lake(args)
     if args.group == "apikeys":
         return await _run_keys(args, url)
@@ -359,6 +424,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         PriceCatalogError,
         PolicyLifecycleError,
         LakeExistsError,
+        LakeBusyError,
+        LakeDivergedError,
+        duckdb.Error,
         ValueError,
         OSError,
         KeyError,

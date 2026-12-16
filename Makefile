@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration migrate seed lake up down run
+.PHONY: install lint type test test-integration migrate seed lake lake-export up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -35,6 +35,10 @@ seed:
 # Generate the SYNTHETIC lake (Parquet, partitioned by day) under data/lake (git-ignored).
 lake:
 	python -m orchestrator.cli lake generate --out data/lake --overwrite
+
+# Append new decisions, costs and challenge attempts from Postgres to data/lake (incremental).
+lake-export:
+	python -m orchestrator.cli lake export --out data/lake
 
 up:
 	cp -n .env.example .env || true

@@ -151,3 +151,19 @@ async def test_ledger_spend_per_month_and_alerts() -> None:
         ledger.append_alerts([alert.model_copy(update={"alert_id": uuid4()})])
     assert await ledger.budget_alerts("2026-11") == ()
     assert await ledger.budget_alerts() == (alert,)
+
+
+async def test_cost_ledger_by_ids_skips_unknown_ids() -> None:
+    from uuid import uuid4
+
+    from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
+    from tests.lake_helpers import history, runtime_with
+
+    runtime = runtime_with()
+    await history(runtime, decisions=0)
+    ledger = runtime.showback.costs
+    assert isinstance(ledger, InMemoryCostLedger)
+    entry = (await runtime.inspection.audit.read())[0]
+    ids = [UUID(str(i)) for i in entry.payload["cost_event_ids"]]  # type: ignore[union-attr]
+    found = await ledger.by_ids([*ids, uuid4()])
+    assert sorted(e.cost_event_id for e in found) == sorted(ids)

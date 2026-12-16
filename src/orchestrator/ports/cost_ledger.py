@@ -19,6 +19,10 @@ class CostLedger(Protocol):
         """Cost events triggered by one auth event."""
         ...
 
+    async def by_ids(self, ids: Sequence[UUID]) -> tuple[CostEvent, ...]:
+        """The stored cost events with these ids (unknown ids are skipped), in any order."""
+        ...
+
     async def summary(self) -> tuple[CostSummaryRow, ...]:
         """Totals per cost center and item, ordered by cost center then item."""
         ...

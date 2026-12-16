@@ -7,6 +7,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
     day, DuckDB views; `python -m orchestrator.cli lake generate` and `make lake`
+  - Incremental lake export from Postgres (ADR-0014): verified audit chain as the cursor,
+    `audit_events`, `decisions`, `cost_events`, `factor_attempts`; crash-safe commit, divergence
+    detection; `lake export`, `lake query`, `make lake-export`; `CostLedger.by_ids`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

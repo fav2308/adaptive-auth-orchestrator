@@ -76,8 +76,13 @@ def _expected_hash(entry: AuditEntry) -> str:
 
 def verify_chain(entries: Sequence[AuditEntry]) -> bool:
     """True if the entries form an unbroken chain starting at the genesis."""
-    previous = GENESIS_HASH
-    for expected_sequence, entry in enumerate(entries, start=1):
+    return verify_segment(entries, first_sequence=1, hash_prev=GENESIS_HASH)
+
+
+def verify_segment(entries: Sequence[AuditEntry], *, first_sequence: int, hash_prev: str) -> bool:
+    """True if the entries continue the chain right after ``hash_prev``, unbroken."""
+    previous = hash_prev
+    for expected_sequence, entry in enumerate(entries, start=first_sequence):
         if entry.sequence != expected_sequence or entry.hash_prev != previous:
             return False
         if entry.hash != _expected_hash(entry):
