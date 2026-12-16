@@ -2,10 +2,21 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
+from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.application import inspection as inspection_module
 from orchestrator.application.inspection import InspectionService
 from tests.factories import EVENT_ID
+
+
+def _service(audit: InMemoryAuditLog) -> InspectionService:
+    return InspectionService(
+        audit=audit,
+        costs=InMemoryCostLedger(),
+        challenges=InMemoryChallengeStore(),
+        consumers=synthetic_registry(),
+    )
 
 
 async def test_view_tolerates_partial_payloads() -> None:
@@ -24,7 +35,7 @@ async def test_view_tolerates_partial_payloads() -> None:
         payload={},
         timestamp=datetime(2026, 12, 15, tzinfo=UTC),
     )
-    service = InspectionService(audit=audit, costs=InMemoryCostLedger())
+    service = _service(audit)
     [view] = await service.recent_decisions()
     assert view.outcome == "allow"
     assert view.consumer_id == "?"
@@ -43,6 +54,6 @@ async def test_chain_verification_pages_through_all_entries(monkeypatch) -> None
             payload={"i": i},
             timestamp=datetime(2026, 12, 15, tzinfo=UTC),
         )
-    status = await InspectionService(audit=audit, costs=InMemoryCostLedger()).verify_audit_chain()
+    status = await _service(audit).verify_audit_chain()
     assert status.valid
     assert status.entries == 5

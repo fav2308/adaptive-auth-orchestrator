@@ -110,3 +110,104 @@ def test_scenarios_endpoint(client: TestClient) -> None:
 def test_scenarios_carry_the_demo_key_of_their_consumer(client: TestClient) -> None:
     for scenario in client.get("/inspect/api/scenarios").json():
         assert scenario["api_key"] == DEMO_API_KEYS[scenario["body"]["consumer_id"]]
+
+
+def test_phase2_sections_are_on_the_page(client: TestClient) -> None:
+    html = client.get("/inspect").text
+    for marker in ('id="budgets"', 'id="spend"', 'id="outcomes"', 'id="challenges"', "shadow"):
+        assert marker in html
+
+
+def test_budgets_cover_every_cost_center(client: TestClient) -> None:
+    from orchestrator.application.clock import utc_now
+    from orchestrator.domain.budget import budget_period
+
+    _run(client, SCENARIOS[0].body)  # cards-app login: enrichment costs only
+    reports = client.get("/inspect/api/budgets").json()
+    assert [r["cost_center"] for r in reports] == ["CC-2210", "CC-3300", "CC-4120"]
+    assert {r["period"] for r in reports} == {budget_period(utc_now())}
+    cards = reports[-1]
+    assert cards["business_unit"] == "cards"
+    assert cards["budget_brl"] == "50000.0000"
+    assert float(cards["spent_brl"]) > 0
+    assert {line["category"] for line in cards["lines"]} == {"enrichment"}
+    assert reports[0]["lines"] == []
+    assert client.get("/inspect/api/budgets?period=2020-01").json()[0]["spent_brl"] == "0.0000"
+    assert client.get("/inspect/api/budgets?period=2020-13").status_code == 422
+
+
+def test_challenges_list_reflects_answers_made_with_demo_values(client: TestClient) -> None:
+    by_id = {s.id: s for s in SCENARIOS}
+    otp = _run(client, by_id["login-emulator"].body)
+    password = _run(client, by_id["login-fraud-flag"].body)
+    _run(client, by_id["login-normal"].body)  # allow: no challenge
+
+    demo = client.get("/inspect/api/demo").json()
+    auth = {"Authorization": f"Bearer {demo['api_keys']['cards-app']}"}
+
+    def call(cid: str, path: str, body: dict[str, Any]) -> Any:
+        headers = {"Idempotency-Key": str(uuid4()), **auth}
+        return client.post(f"/v1/challenges/{cid}{path}", json=body, headers=headers)
+
+    assert call(otp["challenge_id"], "/dispatch", {}).status_code == 200
+    whatsapp = demo["answers"]["otp_whatsapp"]["correct"]
+    body = {"factor": "otp_whatsapp", "answer": whatsapp}
+    assert call(otp["challenge_id"], "/attempts", body).json()["final_outcome"] == "allow"
+    wrong = demo["answers"]["transactional_password"]["wrong"]
+    for _ in range(3):
+        call(
+            password["challenge_id"],
+            "/attempts",
+            {"factor": "transactional_password", "answer": wrong},
+        )
+
+    views = {c["challenge_id"]: c for c in client.get("/inspect/api/challenges").json()}
+    assert len(views) == 2
+    passed, failed = views[otp["challenge_id"]], views[password["challenge_id"]]
+    assert (passed["status"], passed["final_outcome"], passed["dispatches_sent"]) == (
+        "passed",
+        "allow",
+        1,
+    )
+    assert [a["kind"] for a in passed["attempts"]] == ["dispatch", "verify"]
+    assert (failed["status"], failed["final_outcome"], failed["remaining_attempts"]) == (
+        "failed",
+        "deny",
+        0,
+    )
+    assert failed["consumer_id"] == "cards-app"
+    assert set(demo["answers"]) == {
+        "otp_whatsapp",
+        "otp_sms",
+        "transactional_password",
+        "face_biometrics",
+    }
+    assert demo["answers"]["face_biometrics"] == {
+        "correct": "capture-demo-ok",
+        "wrong": "capture-demo-spoof",
+    }
+
+
+def test_decision_view_carries_policy_and_shadow() -> None:
+    from orchestrator.adapters.policy_registry_memory import (
+        InMemoryPolicyRegistry,
+        synthetic_policies,
+    )
+    from orchestrator.domain.policy import POLICY_V1
+    from orchestrator.domain.policy_lifecycle import PolicySet
+
+    v2 = next(p for p in synthetic_policies() if p.version == "policy-v2")
+    settings = Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0)
+    runtime = build_runtime(
+        settings, policies=InMemoryPolicyRegistry(PolicySet(active=POLICY_V1, shadow=v2))
+    )
+    client = TestClient(create_app(runtime, inspect_enabled=True))
+    pix = next(s for s in SCENARIOS if s.id == "pix-low")
+    body = {**pix.body, "value_brl": "700.00"}  # high value under v2 (from R$ 500), not under v1
+    decision = _run(client, body)
+    (view,) = client.get("/inspect/api/decisions").json()
+    assert view["policy_version"] == "policy-v1"
+    assert view["challenge_id"] == decision["challenge_id"]
+    assert (view["shadow_policy_version"], view["shadow_diverges"]) == ("policy-v2", True)
+    assert view["shadow_outcome"] == "step_up"
+    assert view["shadow_required_assurance"] == "substantial"

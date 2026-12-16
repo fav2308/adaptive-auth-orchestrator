@@ -118,6 +118,9 @@ class PostgresConsumerRegistry:
     async def get(self, consumer_id: str) -> Consumer | None:
         return await self._snapshot.get(consumer_id)
 
+    async def cost_centers(self) -> list[tuple[str, str]]:
+        return await self._snapshot.cost_centers()
+
     async def budget_for(self, cost_center: str) -> Decimal | None:
         return await self._snapshot.budget_for(cost_center)
 

@@ -54,8 +54,10 @@ make test-integration      # needs Postgres + Redis (make up)
 
 ### See it on a screen
 With `make up`, open **http://localhost:8000/inspect**. It is local only and has no
-authentication (ADR-0007). Run the demo scenarios with one click, and see each decision with its
-reason codes, the cost per cost center and whether the audit chain is intact.
+authentication (ADR-0007). Run the demo scenarios with one click, answer the step-up challenges
+(send the code, answer right or wrong with the demo values), and see each decision with its
+reason codes and shadow-policy result, the month's budget per cost center, spend by category,
+decisions by outcome, the cost per cost center and whether the audit chain is intact.
 
 ![Inspection page](docs/assets/inspect-page.png)
 

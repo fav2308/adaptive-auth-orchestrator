@@ -11,6 +11,10 @@ class ConsumerRegistry(Protocol):
         """Return the consumer, or ``None`` if it is not registered."""
         ...
 
+    async def cost_centers(self) -> list[tuple[str, str]]:
+        """``(cost_center, business_unit)`` of the active consumers, sorted, no repeats."""
+        ...
+
     async def budget_for(self, cost_center: str) -> Decimal | None:
         """Monthly budget of a cost center (sum of its active consumers), or ``None``."""
         ...
