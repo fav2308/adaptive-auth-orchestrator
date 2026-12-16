@@ -67,6 +67,9 @@ AUTH_EVENTS_SCHEMA = pa.schema(
         pa.field("bureau_kyc_status", pa.string()),
         pa.field("bureau_fraud_flags", pa.int16()),
         pa.field("bureau_account_age_days", pa.int32()),
+        pa.field("network_id", pa.string()),
+        pa.field("geo_lat", pa.float64()),
+        pa.field("geo_lon", pa.float64()),
         pa.field("label_is_fraud", pa.bool_(), nullable=False),
         pa.field("label_scenario", pa.string(), nullable=False),
         pa.field("label_attack_id", pa.string()),
@@ -83,6 +86,9 @@ _SIGNALS = [
     pa.field("bureau_kyc_status", pa.string()),
     pa.field("bureau_fraud_flags", pa.int16()),
     pa.field("bureau_account_age_days", pa.int32()),
+    pa.field("network_id", pa.string()),
+    pa.field("geo_lat", pa.float64()),
+    pa.field("geo_lon", pa.float64()),
 ]
 _CONTEXT = [
     pa.field("consumer_id", pa.string(), nullable=False),

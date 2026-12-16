@@ -29,7 +29,7 @@ from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
 from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, ProviderStatus, UseCase
-from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.events import AuthEvent, CoarseLocation
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.signals import (
     BureauSignals,
@@ -41,12 +41,37 @@ from orchestrator.domain.signals import (
 
 #: v2: activity weights capped and fewer legitimate phone changes (v1 produced a "legitimate"
 #: subject with 15,000 events and 286 devices in 90 days).
-GENERATOR_VERSION = "synthetic-lake-v2"
+#: v3 (ADR-0023): network fingerprint and coarse location per event; subjects have habitual
+#: networks and places, attackers come from new ones.
+GENERATOR_VERSION = "synthetic-lake-v3"
 #: Most active legitimate subject, relative to the weight floor (Pareto minimum 1).
 MAX_ACTIVITY_WEIGHT = 40.0
 #: Chance that a legitimate event comes from the subject's new phone.
 NEW_PHONE_RATE = 0.005
 BRASILIA = ZoneInfo("America/Sao_Paulo")
+#: Chance that a legitimate event uses a network the subject never used (cafe, hotel, a
+#: friend's Wi-Fi), that it happens away from the subject's places (a trip), and that the
+#: app sent no network or location at all.
+NEW_NETWORK_RATE = 0.08
+TRAVEL_RATE = 0.04
+NO_CONTEXT_RATE = 0.02
+#: Coarse centres of large Brazilian cities (public geography, SYNTHETIC use).
+CITIES: tuple[tuple[float, float], ...] = (
+    (-23.5, -46.6),
+    (-22.9, -43.2),
+    (-19.9, -43.9),
+    (-15.8, -47.9),
+    (-13.0, -38.5),
+    (-3.7, -38.5),
+    (-8.1, -34.9),
+    (-30.0, -51.2),
+    (-25.4, -49.3),
+    (-3.1, -60.0),
+    (-1.5, -48.5),
+    (-16.7, -49.3),
+    (-22.9, -47.1),
+    (-27.6, -48.5),
+)
 
 #: Provider names recorded for lake events (same names as the simulators, ADR-0004).
 DEVICE_PROVIDER = "device-sim"
@@ -124,6 +149,9 @@ COLUMNS: tuple[str, ...] = (
     "bureau_kyc_status",
     "bureau_fraud_flags",
     "bureau_account_age_days",
+    "network_id",
+    "geo_lat",
+    "geo_lon",
     "label_is_fraud",
     "label_scenario",
     "label_attack_id",
@@ -153,6 +181,17 @@ class _Subject:
     uses_credit: bool
     #: Typical Pix amount, in cents (median of a log-normal).
     pix_median_cents: int
+    #: Habitual networks (home, work, carrier) and places (coarse cells in one metro area).
+    networks: list[str] = field(default_factory=list)
+    places: list[tuple[float, float]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _Context:
+    """Network and coarse location an event came from (``None`` = not sent by the app)."""
+
+    network_id: str | None
+    place: tuple[float, float] | None
 
 
 @dataclass(slots=True)
@@ -250,7 +289,36 @@ class _Generator:
             uses_pix=rng.random() < 0.8,
             uses_credit=rng.random() < 0.3,
             pix_median_cents=int(math.exp(rng.gauss(math.log(15_000), 0.8))),
+            networks=[self._id("net") for _ in range(rng.choices((1, 2, 3), (40, 45, 15))[0])],
+            places=self._places(rng.choice(CITIES)),
         )
+
+    def _places(self, city: tuple[float, float]) -> list[tuple[float, float]]:
+        """Home and, for most, a second cell nearby (work), all within about 30 km."""
+        rng = self.rng
+        home = (round(city[0] + rng.choice((-0.1, 0.0, 0.1)), 1), round(city[1], 1))
+        if rng.random() < 0.6:
+            return [home, (round(home[0], 1), round(home[1] + rng.choice((-0.2, 0.2)), 1))]
+        return [home]
+
+    def _away(self, places: Sequence[tuple[float, float]]) -> tuple[float, float]:
+        """A city at least ~300 km from every one of ``places``."""
+        while True:
+            city = self.rng.choice(CITIES)
+            if all(abs(city[0] - p[0]) + abs(city[1] - p[1]) > 3 for p in places):
+                return city
+
+    def _legit_context(self, subject: _Subject) -> tuple[_Context, bool]:
+        """Context of a legitimate event and whether it is a trip."""
+        rng = self.rng
+        if rng.random() < NO_CONTEXT_RATE:
+            return _Context(None, None), False
+        if rng.random() < TRAVEL_RATE:
+            return _Context(self._id("net"), self._away(subject.places)), True
+        network = (
+            self._id("net") if rng.random() < NEW_NETWORK_RATE else rng.choice(subject.networks)
+        )
+        return _Context(network, rng.choice(subject.places)), False
 
     # -- time and money ---------------------------------------------------------------------
     def _instant(self, hours: Sequence[int]) -> datetime:
@@ -282,6 +350,7 @@ class _Generator:
         location_mismatch: bool,
         scenario: str,
         attack_id: str | None,
+        context: _Context,
         channel: Channel | None = None,
     ) -> None:
         if not self.config.start <= at < self.config.end:
@@ -315,6 +384,9 @@ class _Generator:
             "bureau_account_age_days": (
                 max(subject.account_age_at_start + elapsed, 0) if bureau_up else None
             ),
+            "network_id": context.network_id,
+            "geo_lat": context.place[0] if context.place else None,
+            "geo_lon": context.place[1] if context.place else None,
             "label_is_fraud": scenario != LEGITIMATE,
             "label_scenario": scenario,
             "label_attack_id": attack_id,
@@ -345,6 +417,7 @@ class _Generator:
         else:
             device = rng.choice(subject.devices)
         consumer, value = self._consumer_and_value(subject, use_case)
+        context, trip = self._legit_context(subject)
         self._emit(
             at=at,
             subject=subject,
@@ -352,9 +425,10 @@ class _Generator:
             use_case=use_case,
             consumer_id=consumer,
             value_cents=value,
-            location_mismatch=rng.random() < 0.02,
+            location_mismatch=rng.random() < (0.6 if trip else 0.02),
             scenario=LEGITIMATE,
             attack_id=None,
+            context=context,
         )
 
     def _consumer_and_value(self, subject: _Subject, use_case: UseCase) -> tuple[str, int | None]:
@@ -391,6 +465,11 @@ class _Generator:
         if not sim_swap and rng.random() < 0.5:
             steps.append(UseCase.PROFILE_CHANGE)
         steps += [UseCase.PIX] * rng.randint(1, 4)
+        # The attacker's own network; often another city, sometimes the victim's own.
+        local = rng.random() < (0.5 if sim_swap else 0.15)
+        context = _Context(
+            self._id("net"), rng.choice(victim.places) if local else self._away(victim.places)
+        )
         for at, use_case in zip(self._sequence(start, len(steps), 1500), steps, strict=True):
             consumer, value = self._consumer_and_value(victim, use_case)
             if use_case is UseCase.PIX:
@@ -405,6 +484,7 @@ class _Generator:
                 location_mismatch=rng.random() < (0.5 if sim_swap else 0.85),
                 scenario=scenario,
                 attack_id=attack,
+                context=context,
             )
 
     def _mule_account(self) -> None:
@@ -417,6 +497,8 @@ class _Generator:
         mule.account_age_at_start = rng.randint(0, 20) - self._days_since_start(start)
         device = replace(mule.devices[0], age_at_start=mule.account_age_at_start)
         steps = [UseCase.LOGIN, *[UseCase.PIX] * rng.randint(5, 15)]
+        # The mule's own network and city: habitual for it, but the account has no history.
+        context = _Context(mule.networks[0], mule.places[0])
         for at, use_case in zip(self._sequence(start, len(steps), 1800), steps, strict=True):
             value = self._cents(150_000, 0.5, 50_000, 500_000) if use_case is UseCase.PIX else None
             self._emit(
@@ -429,6 +511,7 @@ class _Generator:
                 location_mismatch=rng.random() < 0.3,
                 scenario=MULE_ACCOUNT,
                 attack_id=attack,
+                context=context,
             )
 
     def _credit_abuse(self) -> None:
@@ -444,6 +527,7 @@ class _Generator:
             age_at_start=0,
         )
         farm = _first_seen(farm, start, self.config, age=rng.randint(0, 60))
+        context = _Context(self._id("net"), rng.choice(CITIES))
         at = start
         for _ in range(rng.randint(3, 8)):
             subject = self._subject()
@@ -460,6 +544,7 @@ class _Generator:
                     location_mismatch=rng.random() < 0.2,
                     scenario=CREDIT_ABUSE,
                     attack_id=attack,
+                    context=context,
                     channel=Channel.APP,
                 )
                 at = when
@@ -528,6 +613,12 @@ def row_to_event(row: dict[str, Any]) -> tuple[AuthEvent, Signals]:
         device_id=row["device_id"],
         value_brl=row["value_brl"],
         timestamp=row["occurred_at"],
+        network_id=row.get("network_id"),
+        location=(
+            CoarseLocation(lat=row["geo_lat"], lon=row["geo_lon"])
+            if row.get("geo_lat") is not None and row.get("geo_lon") is not None
+            else None
+        ),
     )
     device = None
     if row["device_trust_score"] is not None:

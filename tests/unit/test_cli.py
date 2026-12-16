@@ -224,9 +224,10 @@ def test_policies_seed_activates_v1_once(
     assert code == 0
     assert "policy-v1: registered as draft" in out
     assert "policy-v2: registered as draft" in out
+    assert "policy-v3: registered as draft" in out
     assert "policy-v1: draft -> active" in out
     code, out, _ = _run(capsys, "policies", "seed", "--approved-by", "po")
-    assert out.count("unchanged") == 2
+    assert out.count("unchanged") == 3
     assert "active" not in out
     out = _run(capsys, "policies", "list")[1]
     assert "policy-v1\tactive\tsha256=" in out
@@ -247,9 +248,9 @@ def test_policies_shadow_activate_rollback_and_history(
     assert "policy-v1: retired -> active" in out
 
     history = _run(capsys, "policies", "history")[1].splitlines()
-    assert len(history) == 9  # 2 registrations, seed activation, 6 changes
+    assert len(history) == 10  # 3 registrations, seed activation, 6 changes
     assert history[0].endswith("policy-v1\t- -> draft\tapproved_by=po")
-    assert "approved_by=risk" in history[3]
+    assert "approved_by=risk" in history[4]
 
 
 def test_policies_errors_exit_with_1(
@@ -373,7 +374,7 @@ def test_features_materialize_and_get(
     run = [*base, "materialize", "--lake", str(tmp_path), "--as-of", "2026-12-16T03:00:00+00:00"]
     assert cli.main(run) == 0
     out = capsys.readouterr().out
-    assert "features-v1 as of 2026-12-16T03:00:00+00:00:" in out
+    assert "features-v2 as of 2026-12-16T03:00:00+00:00:" in out
     assert "keys written" in out
 
     import json
@@ -387,7 +388,7 @@ def test_features_materialize_and_get(
     assert cli.main([*base, "get", "subject", subject[0]]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert shown["subject_id"] == subject[0]
-    assert shown["feature_set_version"] == "features-v1"
+    assert shown["feature_set_version"] == "features-v2"
     assert cli.main([*base, "get", "device", "dev-nope"]) == 0
     assert "unknown (no features)" in capsys.readouterr().out
 
@@ -411,7 +412,12 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # The last Brasília day ends after midnight UTC: the window covers it whole.
     assert "2026-12-14T00:00:00+00:00 .. 2026-12-17T00:00:00+00:00" in out
     saved = json.loads(report.read_text())
-    assert [c["name"] for c in saved["candidates"]] == ["rules-v1+policy-v1", "rules-v2+policy-v1"]
+    assert [c["name"] for c in saved["candidates"]] == [
+        "rules-v1+policy-v1",
+        "rules-v2+policy-v1",
+        "rules-v3+policy-v1",
+        "rules-v3+policy-v3",
+    ]
 
     custom = ["backtest", "--lake", str(lake), "--days", "99", "--end-date", "2026-12-14"]
     assert cli.main([*custom, "--refresh-hours", "6", "--candidate", "rules-v2:policy-v2"]) == 0

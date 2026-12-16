@@ -70,7 +70,7 @@ Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `d
 
 | Table | Key fields |
 |---|---|
-| `auth_events` | `event_id`, `occurred_at`, `subject_id`, `device_id`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `channel`, `value_brl` (`DECIMAL(12,4)`), device signals (`device_trust_score`, `device_is_emulator`, `device_is_rooted`, `device_age_days`, `device_location_mismatch`), bureau signals (`bureau_kyc_status`, `bureau_fraud_flags`, `bureau_account_age_days`), ground truth (`label_is_fraud`, `label_scenario`, `label_attack_id`) |
+| `auth_events` | `event_id`, `occurred_at`, `subject_id`, `device_id`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `channel`, `value_brl` (`DECIMAL(12,4)`), device signals (`device_trust_score`, `device_is_emulator`, `device_is_rooted`, `device_age_days`, `device_location_mismatch`), bureau signals (`bureau_kyc_status`, `bureau_fraud_flags`, `bureau_account_age_days`), event context (`network_id`, `geo_lat`, `geo_lon`; ADR-0023, `NULL` in older lakes), ground truth (`label_is_fraud`, `label_scenario`, `label_attack_id`) |
 
 | `audit_events` | `sequence`, `audit_id`, `type`, `event_id`, `recorded_at`, `hash_prev`, `hash`, `payload` (JSON) — exported, verified (ADR-0014) |
 | `decisions` | `audit_sequence`, event and context, same signal columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow policy columns, scorer v2 columns (`shadow_scorer_version`, `shadow_features_available`, `shadow_score`, `shadow_score_reason_codes[]`, `shadow_score_outcome`, `shadow_score_required_assurance`, `shadow_score_diverges`), `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl` |
@@ -85,8 +85,8 @@ Redis, one JSON value per key, TTL `AAO_FEATURE_TTL_HOURS` (72 h). Missing = unk
 
 | Key | Value |
 |---|---|
-| `aao:features:features-v1:subject:<subject_id>` | `as_of`, `events_24h`, `events_7d`, `events_30d`, `distinct_devices_30d`, `new_devices_7d`, `pix_count_24h`, `pix_total_24h_brl`, `pix_count_90d`, `pix_p95_90d_brl`, `profile_changes_7d`, `credit_requests_7d`, `last_event_at` |
-| `aao:features:features-v1:device:<device_id>` | `as_of`, `events_24h`, `distinct_subjects_30d`, `credit_requests_7d`, `first_seen_at` |
+| `aao:features:features-v2:subject:<subject_id>` | `as_of`, `events_24h`, `events_7d`, `events_30d`, `distinct_devices_30d`, `new_devices_7d`, `pix_count_24h`, `pix_total_24h_brl`, `pix_count_90d`, `pix_p95_90d_brl`, `profile_changes_7d`, `credit_requests_7d`, `last_event_at`, habitual context (ADR-0023, up to 20 each): `devices_first_seen` (`device_id`, `first_seen_at`), `networks_90d`, `places_90d` (`lat`, `lon`, 0.1°, 2+ events) |
+| `aao:features:features-v2:device:<device_id>` | `as_of`, `events_24h`, `distinct_subjects_30d`, `credit_requests_7d`, `first_seen_at` |
 
 ## LLM calls (Phase 3, ADR-0018)
 No new tables. An LLM call writes, in one journal unit:

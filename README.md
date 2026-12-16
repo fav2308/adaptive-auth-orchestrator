@@ -52,7 +52,7 @@ make install lint type test
 make test-integration      # needs Postgres + Redis (make up)
 make lake                  # SYNTHETIC lake in data/lake (Parquet, ~17 s, git-ignored)
 make lake-export           # append the orchestrator's decisions and costs to the lake
-make features              # behavioral features from the lake into Redis (features-v1)
+make features              # behavioral features from the lake into Redis (features-v2)
 make backtest              # compare scorer+policy candidates on the labeled lake
 python -m orchestrator.cli lake query "SELECT outcome, count(*) FROM decisions GROUP BY 1"
 ```
@@ -89,7 +89,8 @@ curl -X POST localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
 Policies are versioned files in `src/orchestrator/catalogs/policies` and are immutable once
 registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on
 every decision, but its result goes only to the audit trail. Rollback means activating the
-previous version again.
+previous version again. `policy-v3` (ADR-0024) is registered as a draft: on login, a
+bureau-only outage no longer degrades the decision.
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -97,12 +98,16 @@ python -m orchestrator.cli policies activate policy-v1 --approved-by po   # roll
 python -m orchestrator.cli policies list      # or: policies history
 ```
 
-### Scorer v2 in shadow
+### Scorer v2/v3 in shadow
 `rules-v2` adds behavioral features (velocity, devices per subject, Pix bursts, device farms) to
-the v1 rules. It never decides: its score and the outcome it would lead to go to the audit trail,
-the lake and `/inspect` only (ADR-0016). Turn it on with features in Redis:
+the v1 rules. `rules-v3`, the shadow scorer since ADR-0023, also lowers the score of a login in
+a habitual context: a device bound for 30+ days, a known network and a usual place. For that,
+send the optional `network_id` (a pseudonymous network fingerprint, never an IP) and `location`
+(`{"lat": -23.55, "lon": -46.63}`, rounded to 0.1°) with the decision. The shadow scorer never
+decides: its score and the outcome it would lead to go to the audit trail, the lake and
+`/inspect` only (ADR-0016). Turn it on with features in Redis:
 ```bash
-make features                                    # load features-v1 into Redis
+make features                                    # load features-v2 into Redis
 AAO_SHADOW_SCORING=true make run                 # or set it in .env
 python -m orchestrator.cli lake query "SELECT shadow_score_diverges, count(*) FROM decisions GROUP BY 1"
 ```
@@ -110,10 +115,11 @@ python -m orchestrator.cli lake query "SELECT shadow_score_diverges, count(*) FR
 ### Backtest
 Replays the labeled SYNTHETIC lake through scorer + policy candidates with the same decision code
 as the API, features recomputed point in time. Compares fraud caught, friction on legitimate
-users and cost, overall, per use case and per attack scenario (ADR-0017). Example report:
-[`docs/backtests/2026-12-16-rules-v2.md`](docs/backtests/2026-12-16-rules-v2.md).
+users and cost, overall, per use case and per attack scenario (ADR-0017). Reports:
+[`rules-v2`](docs/backtests/2026-12-16-rules-v2.md),
+[`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md).
 ```bash
-make backtest                                   # rules-v1 vs rules-v2 on policy-v1, last 14 days
+make backtest                     # rules-v1/v2/v3 on policy-v1, and rules-v3 on policy-v3
 python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
   --refresh-hours 1 --json /tmp/report.json
 ```

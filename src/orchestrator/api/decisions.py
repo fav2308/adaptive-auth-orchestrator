@@ -16,7 +16,7 @@ from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, UseCase
-from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.events import AuthEvent, CoarseLocation
 from orchestrator.domain.primitives import BRL, Identifier
 
 router = APIRouter(prefix="/v1", tags=["decisions"])
@@ -40,6 +40,13 @@ class DecisionRequest(BaseModel):
     device_id: Identifier
     value_brl: BRL | None = None
     timestamp: AwareDatetime
+    network_id: Identifier | None = Field(
+        default=None,
+        description="Pseudonymous fingerprint of the Wi-Fi or carrier network (never an IP).",
+    )
+    location: CoarseLocation | None = Field(
+        default=None, description="Approximate location; rounded to 0.1 degree on receipt."
+    )
 
     def to_event(self, idempotency_key: str, consumer_id: str) -> AuthEvent:
         return AuthEvent(
@@ -56,6 +63,8 @@ class DecisionRequest(BaseModel):
             device_id=self.device_id,
             value_brl=self.value_brl,
             timestamp=self.timestamp,
+            network_id=self.network_id,
+            location=self.location,
         )
 
 

@@ -31,7 +31,7 @@ from orchestrator.domain.policy import Policy, evaluate
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, score
-from orchestrator.domain.scoring_v2 import RULES_V2, FeatureView, score_v2
+from orchestrator.domain.scoring_v2 import RULES_V2, RULES_V3, FeatureView, score_v2
 from orchestrator.domain.signals import Signals
 from orchestrator.ports.backtest import BacktestSource, LabeledEvent
 from orchestrator.ports.price_catalog import PriceCatalog
@@ -51,6 +51,7 @@ class Scorer:
 SCORERS: Mapping[str, Scorer] = {
     "rules-v1": Scorer("rules-v1", False, lambda e, s, _f: score(e, s, RULES_V1)),
     "rules-v2": Scorer("rules-v2", True, lambda e, s, f: score_v2(e, s, f, RULES_V2)),
+    "rules-v3": Scorer("rules-v3", True, lambda e, s, f: score_v2(e, s, f, RULES_V3)),
 }
 
 

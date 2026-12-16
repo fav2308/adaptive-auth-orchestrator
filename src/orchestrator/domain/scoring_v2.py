@@ -8,9 +8,16 @@ Unknown is not safe (ADR-0015): when the feature store could not answer, ``FEATU
 adds points, like a provider outage in v1. A subject or device the store does not know (no
 history in the lookback) adds ``*_NO_HISTORY`` points. Weights are SYNTHETIC placeholders, to
 be tuned with the backtest (step 5); v2 never decides.
+
+Scorer v3 (ADR-0023) is v2 plus one **trust** rule, ``HABITUAL_CONTEXT``: an event from a
+device bound to the subject for a while, on a network already seen with the subject and near a
+habitual place *subtracts* points (product decisions: the three conditions, option (i) "reduce,
+never guarantee allow"). Strong risk signals switch the reduction off. The score never goes
+below 0.
 """
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -65,14 +72,31 @@ class BehaviorRules(BaseModel):
     device_credit_7d: Points = Field(ge=0)
 
 
+class HabitualContextRules(BaseModel):
+    """The trust rule of v3: ``points`` are subtracted when the context is habitual."""
+
+    model_config = FROZEN
+
+    points: Points = Field(ge=0)
+    #: The device was first used by the subject at least this many days before the event.
+    bound_device_min_days: int = Field(ge=1)
+    #: The event is within this distance of one of the subject's habitual places.
+    max_distance_km: float = Field(gt=0)
+    use_cases: frozenset[UseCase]
+    #: Any of these reason codes switches the reduction off.
+    blocked_by: frozenset[str]
+
+
 class ScoringRulesV2(BaseModel):
-    """v1 rules (unchanged) plus behavioral rules, under one version label."""
+    """v1 rules (unchanged) plus behavioral rules, under one version label; v3 adds the
+    habitual-context trust rule."""
 
     model_config = FROZEN
 
     version: VersionLabel
     base: ScoringRules
     behavior: BehaviorRules
+    habitual: HabitualContextRules | None = None
 
 
 RULES_V2 = ScoringRulesV2(
@@ -188,20 +212,79 @@ def _pix(
     return fired
 
 
+HABITUAL_CONTEXT = "HABITUAL_CONTEXT"
+
+
+def is_habitual(event: AuthEvent, features: FeatureView, rules: HabitualContextRules) -> bool:
+    """Bound device, known network and habitual place, all three. Pure.
+
+    Missing data (no network or location on the event, features unavailable, no history)
+    means "not habitual": the reduction never applies on unknowns.
+    """
+    subject = features.subject
+    if (
+        not features.available
+        or subject is None
+        or subject.feature_set_version != FEATURE_SET_VERSION
+        or event.context.use_case not in rules.use_cases
+        or event.network_id is None
+        or event.location is None
+    ):
+        return False
+    first_use = subject.first_use(event.device_id)
+    if first_use is None or event.timestamp - first_use < timedelta(
+        days=rules.bound_device_min_days
+    ):
+        return False
+    if event.network_id not in subject.networks_90d:
+        return False
+    location = event.location
+    return any(location.distance_km(p) <= rules.max_distance_km for p in subject.places_90d)
+
+
 def score_v2(
     event: AuthEvent,
     signals: Signals,
     features: FeatureView,
     rules: ScoringRulesV2 = RULES_V2,
 ) -> RiskAssessment:
-    """v1 score plus behavioral points, capped. Pure and deterministic."""
+    """v1 score plus behavioral points (minus the trust rule in v3), capped to 0..100.
+    Pure and deterministic."""
     base = score(event, signals, rules.base)
     fired = behavior_points(event, features, rules.behavior)
-    total = min(base.score + sum(points for _, points in fired), MAX_SCORE)
+    codes = [*base.reason_codes, *(code for code, points in fired if points > 0)]
+    total = base.score + sum(points for _, points in fired)
+    habitual = rules.habitual
+    if (
+        habitual is not None
+        and not habitual.blocked_by.intersection(codes)
+        and is_habitual(event, features, habitual)
+    ):
+        codes.append(HABITUAL_CONTEXT)
+        total -= habitual.points
     return RiskAssessment(
-        score=total,
+        score=min(max(total, 0), MAX_SCORE),
         confidence=base.confidence,
-        reason_codes=(*base.reason_codes, *(code for code, points in fired if points > 0)),
+        reason_codes=tuple(codes),
         signals_snapshot=signals,
         scorer_version=rules.version,
     )
+
+
+#: v2 plus the habitual-context trust rule (ADR-0023). Values approved by the product owner:
+#: device bound for 30+ days, network seen in 90 days, within 50 km of a habitual place;
+#: login only; -20 points, off with device tampering or a rejected KYC.
+RULES_V3 = ScoringRulesV2(
+    version="rules-v3",
+    base=RULES_V2.base,
+    behavior=RULES_V2.behavior,
+    habitual=HabitualContextRules(
+        points=20,
+        bound_device_min_days=30,
+        max_distance_km=50.0,
+        use_cases=frozenset({UseCase.LOGIN}),
+        # Product decision: a bureau fraud flag does not cancel the reduction (it still adds
+        # its own points); device tampering and a rejected KYC do.
+        blocked_by=frozenset({"DEVICE_EMULATOR", "DEVICE_ROOTED", "KYC_REJECTED"}),
+    ),
+)
