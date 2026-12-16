@@ -8,10 +8,12 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from orchestrator.adapters import lake_generator
 from orchestrator.adapters.api_keys_memory import demo_api_key_records
@@ -21,6 +23,8 @@ from orchestrator.adapters.consumer_registry_memory import (
     load_consumer_file,
 )
 from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRepository
+from orchestrator.adapters.feature_store_redis import RedisFeatureStore
+from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.policy_registry_memory import (
     DEFAULT_ACTIVE_VERSION,
     SYNTHETIC_POLICY_FILES,
@@ -223,6 +227,54 @@ def _query_lake(root: Path, sql: str) -> str:
     return "\n".join(lines)
 
 
+def _feature_store(args: argparse.Namespace) -> RedisFeatureStore:
+    settings = get_settings()
+    client = Redis.from_url(args.redis_url or settings.redis_url)
+    return RedisFeatureStore(client, ttl=timedelta(hours=settings.feature_ttl_hours))
+
+
+async def _features(args: argparse.Namespace) -> str:
+    store = _feature_store(args)
+    if args.command == "materialize":
+        as_of = args.as_of or utc_now()
+        if as_of.tzinfo is None:
+            msg = "--as-of needs a time zone, e.g. 2026-12-16T03:00:00+00:00"
+            raise ValueError(msg)
+        connection = open_lake(args.lake)
+        try:
+            snapshot = compute_snapshot(connection, as_of)
+        finally:
+            connection.close()
+        written = await store.load(snapshot)
+        return (
+            f"{snapshot.feature_set_version} as of {as_of.isoformat()}: "
+            f"{len(snapshot.subjects)} subjects, {len(snapshot.devices)} devices "
+            f"({written} keys written)"
+        )
+    found = await (store.subject(args.id) if args.kind == "subject" else store.device(args.id))
+    if found is None:
+        return f"{args.kind} {args.id}: unknown (no features)"
+    return found.model_dump_json(indent=2)
+
+
+def _add_feature_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    features = groups.add_parser("features", help="behavioral features (lake → Redis)")
+    features.add_argument("--redis-url", help="defaults to AAO_REDIS_URL")
+    commands = features.add_subparsers(dest="command", required=True)
+    materialize = commands.add_parser(
+        "materialize", help="compute features from the lake and load them into Redis"
+    )
+    materialize.add_argument("--lake", type=Path, default=Path("data/lake"))
+    materialize.add_argument(
+        "--as-of",
+        type=datetime.fromisoformat,
+        help="instant the features describe, ISO 8601 with time zone (default: now)",
+    )
+    get = commands.add_parser("get", help="show the stored features of a subject or device")
+    get.add_argument("kind", choices=("subject", "device"))
+    get.add_argument("id")
+
+
 def _add_lake_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     lake = groups.add_parser("lake", help="local SYNTHETIC lake (Parquet + DuckDB)")
     commands = lake.add_subparsers(dest="command", required=True)
@@ -374,6 +426,7 @@ def _parser() -> argparse.ArgumentParser:
     k_seed.add_argument("--approved-by", required=True)
     _add_policy_commands(groups)
     _add_lake_commands(groups)
+    _add_feature_commands(groups)
     return parser
 
 
@@ -391,6 +444,8 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 
 
 async def _run(args: argparse.Namespace, url: str) -> str:
+    if args.group == "features":
+        return await _features(args)
     if args.group == "lake":
         if args.command == "export":
             if args.batch_size < 1:
@@ -427,6 +482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         LakeBusyError,
         LakeDivergedError,
         duckdb.Error,
+        RedisError,
         ValueError,
         OSError,
         KeyError,

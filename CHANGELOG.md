@@ -10,6 +10,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Incremental lake export from Postgres (ADR-0014): verified audit chain as the cursor,
     `audit_events`, `decisions`, `cost_events`, `factor_attempts`; crash-safe commit, divergence
     detection; `lake export`, `lake query`, `make lake-export`; `CostLedger.by_ids`
+  - Behavioral feature store (ADR-0015): versioned `features-v1` per subject and device,
+    point-in-time windows, computed with DuckDB from the lake and loaded into Redis with a TTL;
+    `features materialize`, `features get`, `make features`; `AAO_FEATURE_TTL_HOURS`
+  - Synthetic generator `synthetic-lake-v2`: capped activity, rarer legitimate phone changes
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

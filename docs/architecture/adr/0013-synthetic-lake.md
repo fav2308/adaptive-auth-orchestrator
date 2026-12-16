@@ -40,8 +40,9 @@ ADR-0001 already picked Parquet + DuckDB for the prototype lake.
 + Backtests and evals get labels that real data rarely has, at no privacy risk.
 + The default lake takes about 17 s to generate and about 40 MB on disk.
 − Synthetic behavior can hide real-world patterns (PRD risk): weights tuned on this lake are
-  only a starting point. The generator is versioned (`synthetic-lake-v1`) so results name the
-  data they came from.
+  only a starting point. The generator is versioned so results name the data they came from:
+  `synthetic-lake-v2` caps activity weights and makes legitimate phone changes rarer (v1 had a
+  "legitimate" subject with 15,000 events and 286 devices, found by the feature store, ADR-0015).
 − Signals are snapshots per event, not dimension tables; enough for scoring and features.
 
 ## Alternatives

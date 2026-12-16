@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration migrate seed lake lake-export up down run
+.PHONY: install lint type test test-integration migrate seed lake lake-export features up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -39,6 +39,10 @@ lake:
 # Append new decisions, costs and challenge attempts from Postgres to data/lake (incremental).
 lake-export:
 	python -m orchestrator.cli lake export --out data/lake
+
+# Compute behavioral features from data/lake and load them into Redis (AAO_REDIS_URL).
+features:
+	python -m orchestrator.cli features materialize --lake data/lake
 
 up:
 	cp -n .env.example .env || true

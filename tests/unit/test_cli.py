@@ -355,3 +355,42 @@ def test_lake_export_and_query(
     assert "nope" in capsys.readouterr().err
     assert cli.main(["lake", "query", "SELECT 1", "--lake", str(tmp_path / "none")]) == 1
     assert "no lake" in capsys.readouterr().err
+
+
+def test_features_materialize_and_get(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fakeredis import FakeAsyncRedis
+
+    server = FakeAsyncRedis()
+    monkeypatch.setattr(cli.Redis, "from_url", staticmethod(lambda url: server))
+    gen = ["lake", "generate", "--out", str(tmp_path), "--events", "400", "--subjects", "40"]
+    assert cli.main([*gen, "--days", "3", "--end-date", "2026-12-15"]) == 0
+    capsys.readouterr()
+
+    base = ["features", "--redis-url", "redis://fake/0"]
+    run = [*base, "materialize", "--lake", str(tmp_path), "--as-of", "2026-12-16T03:00:00+00:00"]
+    assert cli.main(run) == 0
+    out = capsys.readouterr().out
+    assert "features-v1 as of 2026-12-16T03:00:00+00:00:" in out
+    assert "keys written" in out
+
+    import json
+
+    subject = (
+        cli.open_lake(tmp_path)
+        .execute("SELECT subject_id FROM auth_events ORDER BY 1 LIMIT 1")
+        .fetchone()
+    )
+    assert subject is not None
+    assert cli.main([*base, "get", "subject", subject[0]]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["subject_id"] == subject[0]
+    assert shown["feature_set_version"] == "features-v1"
+    assert cli.main([*base, "get", "device", "dev-nope"]) == 0
+    assert "unknown (no features)" in capsys.readouterr().out
+
+    naive = [*base, "materialize", "--lake", str(tmp_path), "--as-of", "2026-12-16T03:00:00"]
+    assert cli.main(naive) == 1
+    assert "time zone" in capsys.readouterr().err
+    assert cli.main([*base, "materialize", "--lake", str(tmp_path)]) == 0  # default: now

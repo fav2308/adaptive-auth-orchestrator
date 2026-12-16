@@ -18,3 +18,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0012 | Monthly budgets per cost center and showback | Accepted |
 | 0013 | Synthetic lake (Parquet + DuckDB) with ground-truth labels | Accepted |
 | 0014 | Incremental lake export driven by the audit chain | Accepted |
+| 0015 | Behavioral feature store (lake → Redis), versioned and point-in-time | Accepted |

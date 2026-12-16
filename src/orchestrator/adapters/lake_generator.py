@@ -39,7 +39,13 @@ from orchestrator.domain.signals import (
     Signals,
 )
 
-GENERATOR_VERSION = "synthetic-lake-v1"
+#: v2: activity weights capped and fewer legitimate phone changes (v1 produced a "legitimate"
+#: subject with 15,000 events and 286 devices in 90 days).
+GENERATOR_VERSION = "synthetic-lake-v2"
+#: Most active legitimate subject, relative to the weight floor (Pareto minimum 1).
+MAX_ACTIVITY_WEIGHT = 40.0
+#: Chance that a legitimate event comes from the subject's new phone.
+NEW_PHONE_RATE = 0.005
 BRASILIA = ZoneInfo("America/Sao_Paulo")
 
 #: Provider names recorded for lake events (same names as the simulators, ADR-0004).
@@ -326,7 +332,7 @@ class _Generator:
             options.append((UseCase.CREDIT_REQUEST, 5))
         use_case = rng.choices([o for o, _ in options], [w for _, w in options])[0]
         # A legitimate user sometimes shows up on a brand-new phone (false-positive noise).
-        if rng.random() < 0.02:
+        if rng.random() < NEW_PHONE_RATE:
             device = _Device(
                 device_id=self._id("dev"),
                 trust_score=round(rng.uniform(0.5, 1.0), 3),
@@ -463,8 +469,8 @@ class _Generator:
     def run(self) -> LakeBatch:
         config, rng = self.config, self.rng
         population = [self._subject() for _ in range(config.subjects)]
-        # Heavy-tailed activity: a few subjects generate much of the traffic.
-        weights = [rng.paretovariate(1.5) for _ in population]
+        # Heavy-tailed activity, capped: a few subjects generate much of the traffic.
+        weights = [min(rng.paretovariate(1.5), MAX_ACTIVITY_WEIGHT) for _ in population]
 
         target_fraud = max(1, round(config.events * config.fraud_rate))
         names = [name for name, _ in ATTACK_MIX]
