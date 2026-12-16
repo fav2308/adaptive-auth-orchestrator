@@ -1,7 +1,8 @@
-"""Local inspection page: read-only views of decisions, costs and audit integrity.
+"""Local inspection page: decisions, challenges, budgets, costs and audit integrity.
 
 Mounted only when ``AAO_INSPECT_ENABLED=true``. It has no authentication and must never be
-enabled in production. The page itself calls ``POST /v1/decisions`` to run scenarios.
+enabled in production. The page itself calls the real API (decisions, challenges) with the
+public SYNTHETIC demo keys to run scenarios and answer challenges.
 """
 
 from pathlib import Path
@@ -10,14 +11,24 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
-from orchestrator.adapters.demo_profiles import SCENARIOS, Scenario
+from orchestrator.adapters.demo_profiles import (
+    DEMO_API_KEYS,
+    DEMO_BIOMETRIC_CAPTURES,
+    SCENARIOS,
+    Scenario,
+)
+from orchestrator.adapters.factor_simulators import DEMO_OTP_CODE, DEMO_TRANSACTIONAL_PASSWORD
 from orchestrator.application.inspection import (
     ChainStatus,
+    ChallengeView,
     CostReport,
     DecisionView,
     InspectionService,
 )
+from orchestrator.domain.enums import FactorType
+from orchestrator.domain.showback import ShowbackReport
 
 router = APIRouter(prefix="/inspect", tags=["inspect (local only)"])
 
@@ -60,6 +71,53 @@ async def costs(inspection: Inspection) -> CostReport:
 @router.get("/api/audit/verify", response_model=ChainStatus)
 async def verify_audit(inspection: Inspection) -> ChainStatus:
     return await inspection.verify_audit_chain()
+
+
+class DemoAnswers(BaseModel):
+    """Public SYNTHETIC values the page uses to answer challenges like a user would."""
+
+    api_keys: dict[str, str]
+    #: factor -> {"correct": ..., "wrong": ...}
+    answers: dict[str, dict[str, str]]
+
+
+def _capture(passes: bool) -> str:
+    return next(ref for ref, ok in DEMO_BIOMETRIC_CAPTURES.items() if ok is passes)
+
+
+@router.get("/api/demo", response_model=DemoAnswers)
+async def demo_answers() -> DemoAnswers:
+    otp = {"correct": DEMO_OTP_CODE, "wrong": "000000"}
+    return DemoAnswers(
+        api_keys=dict(DEMO_API_KEYS),
+        answers={
+            FactorType.OTP_WHATSAPP.value: otp,
+            FactorType.OTP_SMS.value: otp,
+            FactorType.TRANSACTIONAL_PASSWORD.value: {
+                "correct": DEMO_TRANSACTIONAL_PASSWORD,
+                "wrong": "0000",
+            },
+            FactorType.FACE_BIOMETRICS.value: {
+                "correct": _capture(passes=True),
+                "wrong": _capture(passes=False),
+            },
+        },
+    )
+
+
+@router.get("/api/challenges", response_model=list[ChallengeView])
+async def recent_challenges(
+    inspection: Inspection, limit: Annotated[int, Query(ge=1, le=500)] = 50
+) -> list[ChallengeView]:
+    return await inspection.recent_challenges(limit)
+
+
+@router.get("/api/budgets", response_model=list[ShowbackReport])
+async def budgets(
+    inspection: Inspection,
+    period: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+) -> list[ShowbackReport]:
+    return await inspection.budgets(period)
 
 
 @router.get("/api/scenarios", response_model=list[Scenario])

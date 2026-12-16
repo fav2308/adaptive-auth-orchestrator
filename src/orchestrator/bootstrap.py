@@ -168,7 +168,9 @@ def build_runtime(
     return Runtime(
         decisions=decisions,
         challenges=_challenge_service(settings, journal, challenge_store, idem, prices, consumers),
-        inspection=InspectionService(audit=audit_log, costs=cost_ledger),
+        inspection=InspectionService(
+            audit=audit_log, costs=cost_ledger, challenges=challenge_store, consumers=consumers
+        ),
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
         showback=ShowbackService(costs=cost_ledger, consumers=consumers),

@@ -30,6 +30,11 @@ class InMemoryConsumerRegistry:
     async def get(self, consumer_id: str) -> Consumer | None:
         return self._consumers.get(consumer_id)
 
+    async def cost_centers(self) -> list[tuple[str, str]]:
+        return sorted(
+            {(c.cost_center, c.business_unit) for c in self._consumers.values() if c.active}
+        )
+
     async def budget_for(self, cost_center: str) -> Decimal | None:
         budgets = [
             c.monthly_budget_brl

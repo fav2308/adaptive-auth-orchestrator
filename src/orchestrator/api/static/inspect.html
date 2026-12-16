@@ -48,6 +48,40 @@
   pre { background: #0f1724; color: #dbe4f3; border-radius: 8px; padding: 12px; overflow: auto;
         max-height: 420px; font-size: 12px; margin: 0; }
   .empty { color: var(--muted); padding: 10px 0; }
+  /* charts: categorical slots 1-2 of the validated reference palette; status for the meter */
+  .viz { --series-1: #257de0; --series-2: #f47230; --track: #eef0f3; --ref: #5d6779;
+         --ok: #257de0; --warn: #c27c00; --bad: #b42318; }
+  .viz-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  @media (max-width: 1100px) { .viz-grid { grid-template-columns: 1fr; } }
+  .meter-row { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; align-items: center;
+               padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .meter-row:last-child { border-bottom: none; }
+  .meter-name { font-weight: 600; } .meter-name small { display: block; color: var(--muted); font-weight: 400; }
+  .meter-track { position: relative; height: 10px; background: var(--track); border-radius: 0 4px 4px 0; }
+  .meter-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .meter-ref { position: absolute; top: -4px; bottom: -4px; border-left: 1.5px dashed var(--ref); }
+  .meter-ref span { position: absolute; top: -15px; left: -12px; font-size: 10.5px; color: var(--muted); }
+  .meter-figure { grid-column: 2; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .meter-figure b { color: var(--ink); }
+  .status { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .status.ok { color: var(--muted); } .status.warn { color: var(--warn); } .status.bad { color: var(--bad); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px;
+              vertical-align: -1px; }
+  .hbar-row { display: grid; grid-template-columns: 110px 1fr 90px; gap: 10px; align-items: center;
+              padding: 5px 0; font-size: 12.5px; }
+  .hbar { display: flex; gap: 2px; height: 14px; }
+  .hbar div { height: 100%; min-width: 2px; }
+  .hbar div:last-child { border-radius: 0 4px 4px 0; }
+  .hbar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .axis { display: grid; grid-template-columns: 110px 1fr 90px; gap: 10px; font-size: 11px; color: var(--muted); }
+  .axis div { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 3px; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 6px 9px;
+         border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity .1s; z-index: 5; white-space: pre; }
+  #tip.show { opacity: .95; }
+  .diverge { color: var(--deny); font-weight: 600; }
+  .actions { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .actions button { font-size: 12px; padding: 3px 8px; white-space: nowrap; }
   #toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: #fff; padding: 10px 14px;
            border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; max-width: 420px; }
   #toast.show { opacity: .95; }
@@ -70,6 +104,40 @@
     <div class="scenarios" id="scenarios"></div>
   </section>
 
+  <div class="viz-grid viz">
+    <section>
+      <h2>Orçamento do mês <span class="codes" id="period"></span></h2>
+      <p class="hint">Gasto real do mês (horário de Brasília) contra o orçamento de cada cost center. Alertas em
+        80% e 100%. Estourar o orçamento <b>não muda</b> nenhuma decisão.</p>
+      <div id="budgets"></div>
+    </section>
+    <section>
+      <h2>Gasto do mês por categoria</h2>
+      <p class="hint">Enriquecimento (device, bureau) e fatores (OTP, biometria) por cost center, em R$.</p>
+      <div class="legend"><span><i style="background: var(--series-1)"></i>Enriquecimento</span>
+        <span><i style="background: var(--series-2)"></i>Fatores</span></div>
+      <div id="spend"></div>
+    </section>
+    <section>
+      <h2>Resultado das decisões</h2>
+      <p class="hint" id="outcomes-hint">Últimas decisões, por resultado.</p>
+      <div id="outcomes"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Desafios (step-up)</h2>
+    <p class="hint">Cada <code>step_up</code> abre um desafio. Os botões chamam a API real
+      (<code>/v1/challenges</code>) como o app do cliente faria: enviar o código e responder certo ou errado
+      com os valores sintéticos de demonstração. 3 respostas erradas negam (crédito vai para revisão manual).</p>
+    <table>
+      <thead><tr><th>Quando (UTC)</th><th>Consumidor</th><th>Use case</th><th>Exige</th><th>Fator ativo</th>
+        <th>Status</th><th class="num">Envios</th><th class="num">Tentativas rest.</th><th>Histórico</th>
+        <th>Simular</th></tr></thead>
+      <tbody id="challenges"></tbody>
+    </table>
+  </section>
+
   <section>
     <h2>Últimas decisões</h2>
     <p class="hint">Lidas do audit trail. Clique numa linha para ver a entrada completa do audit.</p>
@@ -78,6 +146,7 @@
         <th>#</th><th>Quando (UTC)</th><th>Consumidor</th><th>Use case</th><th class="num">Valor</th>
         <th class="num">Score</th><th class="num">Conf.</th><th>Decisão</th><th>Fator</th>
         <th>Motivos</th><th class="num">Custo enriq.</th><th class="num">Custo total est.</th>
+        <th>Política (shadow)</th>
       </tr></thead>
       <tbody id="decisions"></tbody>
     </table>
@@ -104,6 +173,7 @@
   </div>
 </main>
 <div id="toast"></div>
+<div id="tip" role="tooltip"></div>
 
 <script>
 "use strict";
@@ -123,6 +193,145 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 3500); }
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " → " + r.status); return r.json(); }
 
+const STATUS = { pending: "pendente", passed: "aprovado", failed: "negado", expired: "expirado" };
+let DEMO = null;
+
+function tip(node, text) {
+  node.addEventListener("mousemove", (e) => { const t = $("tip"); t.textContent = text; t.classList.add("show");
+    t.style.left = (e.clientX + 12) + "px"; t.style.top = (e.clientY + 12) + "px"; });
+  node.addEventListener("mouseleave", () => $("tip").classList.remove("show"));
+}
+function empty(box, text) { box.replaceChildren(el("div", text, "empty")); }
+
+async function loadBudgets() {
+  const reports = await getJSON("/inspect/api/budgets");
+  const box = $("budgets"); box.replaceChildren();
+  $("period").textContent = reports.length ? "· " + reports[0].period : "";
+  if (!reports.length) { empty(box, "Nenhum cost center registrado."); }
+  for (const r of reports) {
+    const pct = r.consumed_pct == null ? null : Number(r.consumed_pct);
+    const scale = Math.max(110, pct ?? 0);
+    const level = pct == null ? "ok" : pct >= 100 ? "bad" : pct >= 80 ? "warn" : "ok";
+    const label = pct == null ? "sem orçamento" : pct >= 100 ? "estourado" : pct >= 80 ? "alerta 80%" : "ok";
+    const row = el("div", null, "meter-row");
+    const name = el("div", r.cost_center, "meter-name"); name.append(el("small", r.business_unit));
+    const track = el("div", null, "meter-track");
+    const fill = el("div", null, "meter-fill");
+    fill.style.width = Math.min(100, ((pct ?? 0) / scale) * 100) + "%";
+    fill.style.background = `var(--${level})`;
+    track.append(fill);
+    for (const ref of [80, 100]) {
+      const line = el("div", null, "meter-ref"); line.style.left = (ref / scale) * 100 + "%";
+      line.append(el("span", ref + "%")); track.append(line);
+    }
+    tip(track, `${r.cost_center}: R$ ${money(r.spent_brl)} de R$ ${money(r.budget_brl)}` +
+               (pct == null ? "" : ` (${pct.toFixed(2)}%)`) +
+               (r.alerts.length ? `\nalertas: ${r.alerts.map((a) => a.threshold_pct + "%").join(", ")}` : ""));
+    const fig = el("div", null, "meter-figure");
+    fig.append(el("b", pct == null ? "—" : pct.toFixed(2) + "%"),
+               ` · R$ ${money(r.spent_brl)} de R$ ${money(r.budget_brl)} · `, el("span", label, "status " + level));
+    if (Number(r.over_budget_brl) > 0) fig.append(` · acima: R$ ${money(r.over_budget_brl)}`);
+    row.append(name, track, fig);
+    box.append(row);
+  }
+  loadSpend(reports);
+}
+
+function loadSpend(reports) {
+  const box = $("spend"); box.replaceChildren();
+  const rows = reports.map((r) => {
+    const sum = (cat) => r.lines.filter((l) => l.category === cat).reduce((a, l) => a + Number(l.total_brl), 0);
+    return { cc: r.cost_center, enrichment: sum("enrichment"), factor: sum("factor"), total: Number(r.spent_brl) };
+  });
+  const max = Math.max(...rows.map((r) => r.total), 0);
+  if (!max) { empty(box, "Sem gasto neste mês ainda."); return; }
+  for (const r of rows) {
+    const row = el("div", null, "hbar-row");
+    const bar = el("div", null, "hbar");
+    for (const [key, color, name] of [["enrichment", "--series-1", "Enriquecimento"], ["factor", "--series-2", "Fatores"]]) {
+      if (!r[key]) continue;
+      const seg = el("div"); seg.style.width = (r[key] / max) * 100 + "%"; seg.style.background = `var(${color})`;
+      tip(seg, `${r.cc} · ${name}: R$ ${money(r[key])}`);
+      bar.append(seg);
+    }
+    row.append(el("div", r.cc), bar, el("div", "R$ " + money(r.total), "hbar-value"));
+    box.append(row);
+  }
+  const axis = el("div", null, "axis"); const ticks = el("div");
+  const tick = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  ticks.append(el("span", "0"), el("span", tick(max / 2)), el("span", tick(max)));
+  axis.append(el("span"), ticks, el("span", "R$")); box.append(axis);
+}
+
+function loadOutcomes(rows) {
+  const box = $("outcomes"); box.replaceChildren();
+  $("outcomes-hint").textContent = `Últimas ${rows.length} decisões, por resultado.`;
+  if (!rows.length) { empty(box, "Nenhuma decisão ainda."); return; }
+  const order = ["allow", "step_up", "manual_review", "deny"];
+  const counts = Object.fromEntries(order.map((o) => [o, rows.filter((d) => d.outcome === o).length]));
+  const max = Math.max(...Object.values(counts), 1);
+  for (const o of order) {
+    const row = el("div", null, "hbar-row");
+    const bar = el("div", null, "hbar");
+    if (counts[o]) { const seg = el("div"); seg.style.width = (counts[o] / max) * 100 + "%";
+      seg.style.background = "var(--series-1)"; tip(seg, `${o}: ${counts[o]} de ${rows.length}`); bar.append(seg); }
+    row.append(el("div", o), bar, el("div", counts[o], "hbar-value"));
+    box.append(row);
+  }
+}
+
+async function loadChallenges() {
+  const rows = await getJSON("/inspect/api/challenges?limit=100");
+  const body = $("challenges"); body.replaceChildren();
+  if (!rows.length) { const tr = el("tr"); const td = el("td", "Nenhum desafio ainda. Rode um cenário com step_up.", "empty");
+    td.colSpan = 10; tr.append(td); body.append(tr); return; }
+  for (const c of rows) {
+    const tr = el("tr");
+    const status = c.status === "pending" ? "pending" : (c.final_outcome ?? c.status);
+    const pill = el("span", STATUS[c.status] + (c.final_outcome ? " → " + c.final_outcome : ""), "pill o-" +
+                    (c.status === "pending" ? "step_up" : status));
+    const history = c.attempts.map((a) => `${a.kind}:${FACTOR[a.factor] ?? a.factor}:${a.result}`).join(" · ") || "—";
+    const actions = el("div", null, "actions");
+    if (c.status === "pending") {
+      if (c.active_factor.startsWith("otp_")) {
+        actions.append(button(c.dispatched ? "Reenviar" : "Enviar código", () => dispatch(c)));
+      }
+      actions.append(button("Resposta certa", () => answer(c, "correct")),
+                     button("Resposta errada", () => answer(c, "wrong")));
+    }
+    const cells = [
+      el("td", c.created_at.replace("T", " ").slice(0, 19)), el("td", `${c.consumer_id} (${c.cost_center})`),
+      el("td", c.use_case), el("td", c.required_assurance), el("td", FACTOR[c.active_factor] ?? c.active_factor),
+      el("td"), el("td", c.dispatches_sent, "num"), el("td", c.remaining_attempts, "num"),
+      el("td", history, "codes"), el("td"),
+    ];
+    cells[5].append(pill); cells[9].append(actions);
+    tr.append(...cells); body.append(tr);
+  }
+}
+
+function button(text, onClick) { const b = el("button", text, "ghost"); b.addEventListener("click", onClick); return b; }
+
+async function challengeCall(c, path, body) {
+  DEMO = DEMO ?? await getJSON("/inspect/api/demo");
+  const r = await fetch(`/v1/challenges/${c.challenge_id}${path}`, { method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": "inspect-" + crypto.randomUUID(),
+               "Authorization": "Bearer " + DEMO.api_keys[c.consumer_id] },
+    body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) { toast(`erro ${r.status} ${data.error ?? ""}: ${data.message ?? ""}`); }
+  else { toast(`desafio ${STATUS[data.status]}${data.final_outcome ? " → " + data.final_outcome : ""}` +
+               ` · fator ${FACTOR[data.active_factor] ?? data.active_factor} · custo R$ ${money(data.attempt_cost_brl)}`); }
+  await refresh();
+}
+const dispatch = (c) => challengeCall(c, "/dispatch", {});
+async function answer(c, which) {
+  DEMO = DEMO ?? await getJSON("/inspect/api/demo");
+  const value = DEMO.answers[c.active_factor]?.[which];
+  if (!value) { toast(`sem resposta de demonstração para ${c.active_factor}`); return; }
+  await challengeCall(c, "/attempts", { factor: c.active_factor, answer: value });
+}
+
 async function loadChain() {
   const c = await getJSON("/inspect/api/audit/verify");
   const node = $("chain");
@@ -132,9 +341,10 @@ async function loadChain() {
 
 async function loadDecisions() {
   const rows = await getJSON("/inspect/api/decisions?limit=100");
+  loadOutcomes(rows);
   const body = $("decisions"); body.replaceChildren();
   if (!rows.length) { const tr = el("tr"); const td = el("td", "Nenhuma decisão ainda. Use os cenários acima.", "empty");
-    td.colSpan = 12; tr.append(td); body.append(tr); return; }
+    td.colSpan = 13; tr.append(td); body.append(tr); return; }
   for (const d of rows) {
     const tr = el("tr", null, "clickable");
     const outcome = el("span", d.outcome === "step_up" ? `step_up · ${ASSURANCE[d.required_assurance] ?? "?"}` : d.outcome,
@@ -147,8 +357,14 @@ async function loadDecisions() {
       el("td"), el("td", d.selected_factor ? (FACTOR[d.selected_factor] ?? d.selected_factor) : "—"),
       el("td", d.reason_codes.join(", ") || "—", "codes"),
       el("td", money(d.enrichment_cost_brl), "num"), el("td", money(d.estimated_total_cost_brl), "num"),
+      el("td", d.policy_version ?? "—", "codes"),
     ];
     cells[7].append(outcome);
+    if (d.shadow_policy_version) {
+      const shadow = d.shadow_outcome ? `${d.shadow_outcome}${d.shadow_outcome === "step_up" ? " · " + d.shadow_required_assurance : ""}` : "erro";
+      cells[12].append(el("br"), el("span", `${d.shadow_policy_version}: ${shadow} (${d.shadow_diverges ? "DIVERGE" : "igual"})`,
+                                     d.shadow_diverges ? "diverge" : "codes"));
+    }
     tr.append(...cells);
     tr.addEventListener("click", () => showDetail(d.event_id, tr));
     body.append(tr);
@@ -202,7 +418,7 @@ async function run(s) {
 }
 
 async function refresh() {
-  try { await Promise.all([loadChain(), loadDecisions(), loadCosts()]); }
+  try { await Promise.all([loadChain(), loadDecisions(), loadCosts(), loadBudgets(), loadChallenges()]); }
   catch (e) { toast("Falha ao carregar: " + e.message); }
 }
 
