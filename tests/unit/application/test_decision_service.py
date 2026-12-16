@@ -173,3 +173,34 @@ async def test_factor_estimate_is_reported_and_audited_but_not_billed() -> None:
     assert {c.item for c in costs} == {"device_lookup", "bureau_check"}
     payload: Any = (await service.audit.for_event(event.event_id))[0].payload
     assert payload["cost_estimate"]["estimated_factor_cost_brl"] == "0.0526"
+
+
+async def test_step_up_opens_a_challenge_with_the_decision() -> None:
+    risky = DeviceSignals(
+        device_id="dev-synthetic-0001", trust_score=0.9, device_age_days=1, is_rooted=True
+    )
+    service = _service(device_overrides={"dev-synthetic-0001": risky})
+    event = make_event()
+    result = await service.decide(event)
+    assert isinstance(service.journal, InMemoryDecisionJournal)
+    challenge_id = result.response["challenge_id"]
+    assert isinstance(challenge_id, str)
+    from uuid import UUID
+
+    challenge = await service.journal.challenges.get(UUID(challenge_id))
+    assert challenge is not None
+    assert challenge.event_id == event.event_id
+    assert challenge.context == event.context
+    assert challenge.subject_id == event.subject_id
+    assert challenge.initial_factor is FactorType.TRANSACTIONAL_PASSWORD
+    assert challenge.required_assurance is AssuranceLevel.LOW
+    assert result.response["challenge_expires_at"] == challenge.expires_at.isoformat()
+    (entry,) = await service.audit.for_event(event.event_id)
+    payload: Any = entry.payload
+    assert payload["challenge_id"] == challenge_id
+
+
+async def test_allow_opens_no_challenge() -> None:
+    result = await _service().decide(make_event())
+    assert result.response["challenge_id"] is None
+    assert result.response["challenge_expires_at"] is None

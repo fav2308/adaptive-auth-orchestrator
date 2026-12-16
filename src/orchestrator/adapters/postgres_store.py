@@ -4,6 +4,7 @@ The audit hash chain is extended under a transaction-scoped advisory lock, so co
 writers (even across processes) append one at a time and the chain stays valid.
 """
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -14,7 +15,9 @@ from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
+from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.infra.db import audit_event, cost_event
@@ -127,6 +130,8 @@ class PostgresAuditLog:
         event_id: UUID,
         payload: dict[str, JsonValue],
         timestamp: datetime,
+        challenge: Challenge | None = None,
+        attempts: Sequence[FactorAttempt] = (),
     ) -> AuditEntry:
         try:
             async with self._engine.begin() as conn:
@@ -199,10 +204,18 @@ class PostgresCostLedger:
 
 
 class PostgresDecisionJournal:
-    """Writes a decision's cost events and audit entry in one database transaction."""
+    """Writes a decision's cost events and audit entry in one database transaction.
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    Challenges are not in Postgres yet (Phase 2 step 4): until then they are kept in the
+    given in-memory store, written right after the transaction commits.
+    """
+
+    def __init__(
+        self, engine: AsyncEngine, challenges: InMemoryChallengeStore | None = None
+    ) -> None:
         self._engine = engine
+        self._challenges = challenges or InMemoryChallengeStore()
+        self._lock = asyncio.Lock()
 
     async def record(
         self,
@@ -213,20 +226,30 @@ class PostgresDecisionJournal:
         event_id: UUID,
         payload: dict[str, JsonValue],
         timestamp: datetime,
+        challenge: Challenge | None = None,
+        attempts: Sequence[FactorAttempt] = (),
     ) -> AuditEntry:
-        try:
-            async with self._engine.begin() as conn:
-                await _insert_costs(conn, cost_events)
-                return await _append_audit(
-                    conn,
-                    audit_id=audit_id,
-                    audit_type=audit_type,
-                    event_id=event_id,
-                    payload=payload,
-                    timestamp=timestamp,
-                )
-        except IntegrityError as exc:
-            raise DuplicateEntryError(str(exc.orig)) from exc
+        async with self._lock:
+            self._challenges.check_writable(challenge, attempts)
+            try:
+                async with self._engine.begin() as conn:
+                    await _insert_costs(conn, cost_events)
+                    entry = await _append_audit(
+                        conn,
+                        audit_id=audit_id,
+                        audit_type=audit_type,
+                        event_id=event_id,
+                        payload=payload,
+                        timestamp=timestamp,
+                    )
+            except IntegrityError as exc:
+                raise DuplicateEntryError(str(exc.orig)) from exc
+            self._challenges.write(challenge, attempts)
+            return entry
+
+    @property
+    def challenges(self) -> InMemoryChallengeStore:
+        return self._challenges
 
 
 async def _cost_summary(engine: AsyncEngine) -> tuple[CostSummaryRow, ...]:

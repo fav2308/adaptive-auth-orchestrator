@@ -189,3 +189,8 @@ SCENARIOS: tuple[Scenario, ...] = (
         use_case="profile_change",
     ),
 )
+
+#: Biometric capture references with a pinned result (others follow the simulator's pass rate).
+DEMO_BIOMETRIC_CAPTURES: Mapping[str, bool] = MappingProxyType(
+    {"capture-demo-ok": True, "capture-demo-spoof": False}
+)

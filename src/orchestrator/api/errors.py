@@ -3,6 +3,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.idempotency import IdempotencyConflictError, IdempotencyErrorCode
 
@@ -24,6 +25,25 @@ async def _idempotency_conflict(_: Request, exc: Exception) -> JSONResponse:
     return _error(status, exc.code, exc.message)
 
 
+#: Request is wrong whatever the state; the others conflict with the challenge's current state.
+_UNPROCESSABLE_CHALLENGE_CODES = frozenset({"CHALLENGE_WRONG_FACTOR", "CHALLENGE_NOT_DISPATCHABLE"})
+
+
+async def _challenge_not_found(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ChallengeNotFoundError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(404, exc.code, exc.message)
+
+
+async def _challenge_error(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ChallengeError):  # pragma: no cover - registered by type
+        raise exc
+    status = 422 if exc.code in _UNPROCESSABLE_CHALLENGE_CODES else 409
+    return _error(status, exc.code, exc.message)
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
     app.add_exception_handler(IdempotencyConflictError, _idempotency_conflict)
+    app.add_exception_handler(ChallengeNotFoundError, _challenge_not_found)
+    app.add_exception_handler(ChallengeError, _challenge_error)
