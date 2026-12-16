@@ -20,6 +20,12 @@ class AgentStore(Protocol):
 
     async def proposals(self, run_id: UUID) -> tuple[AgentProposal, ...]: ...
 
+    async def latest_proposal(
+        self, agent: str, kind: str, subject_ref: str
+    ) -> AgentProposal | None:
+        """The most recent proposal of ``agent`` of this kind about ``subject_ref``."""
+        ...
+
     async def recent_runs(self, limit: int = 50, agent: str | None = None) -> tuple[AgentRun, ...]:
         """Most recently finished first, optionally of one agent."""
         ...

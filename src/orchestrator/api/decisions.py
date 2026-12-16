@@ -1,4 +1,8 @@
-"""POST /v1/decisions: thin HTTP layer over DecisionService (no business logic here)."""
+"""POST /v1/decisions and GET /v1/decisions/{event_id}/explanation: thin HTTP layer.
+
+No business logic here: decisions come from DecisionService, explanations from the
+out-of-band explainer agent (ADR-0020), which never changes a decision.
+"""
 
 from typing import Annotated
 from uuid import UUID
@@ -7,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
+from orchestrator.agents.explainer import ExplainerDisabledError, ExplanationService
 from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.domain.context import ConsumptionContext
@@ -98,3 +103,57 @@ async def create_decision(
     result = await service.decide(event)
     response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
     return DecisionResponse.model_validate(result.response)
+
+
+class FactorExplanationResponse(BaseModel):
+    reason_code: str
+    text: str
+
+
+class ExplanationResponse(BaseModel):
+    event_id: UUID
+    decision_audit_id: UUID = Field(description="The recorded decision explained (latest one).")
+    audience: str = Field(description="Always `internal`: not for the end customer.")
+    summary: str
+    factors: list[FactorExplanationResponse]
+    next_step: str
+    cached: bool = Field(description="Read back from an earlier run: no model call, no cost.")
+    run_id: UUID
+    generated_at: str
+    agent_version: str
+
+
+def get_explanation_service(request: Request) -> ExplanationService:
+    service: ExplanationService | None = getattr(request.app.state, "explanation_service", None)
+    if service is None:
+        raise ExplainerDisabledError
+    return service
+
+
+@router.get("/decisions/{event_id}/explanation", response_model=ExplanationResponse)
+async def explain_decision(
+    event_id: UUID,
+    service: Annotated[ExplanationService, Depends(get_explanation_service)],
+    consumer: AuthenticatedConsumer,
+) -> ExplanationResponse:
+    """Explain the caller's latest decision for ``event_id`` (internal audience).
+
+    Generated once per decision and explainer version (billed to the caller), then cached.
+    Another consumer's event answers 404, as if it did not exist.
+    """
+    view = await service.explain(consumer, event_id)
+    return ExplanationResponse(
+        event_id=view.event_id,
+        decision_audit_id=view.decision_audit_id,
+        audience=view.audience,
+        summary=view.explanation.summary,
+        factors=[
+            FactorExplanationResponse(reason_code=f.reason_code, text=f.text)
+            for f in view.explanation.factors
+        ],
+        next_step=view.explanation.next_step,
+        cached=view.cached,
+        run_id=view.run_id,
+        generated_at=view.generated_at.isoformat(),
+        agent_version=view.agent_version,
+    )

@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     shadow_scoring: bool = False
     feature_timeout_ms: int = 20
 
+    # LLM for the out-of-band agents (ADR-0018, ADR-0020). "off" disables the explanation
+    # endpoint; "fake" answers from a deterministic template (demos, CI); "anthropic" calls
+    # the real API with the credentials of this machine (`ant auth login` or
+    # ANTHROPIC_API_KEY), never stored here.
+    llm_backend: Literal["off", "fake", "anthropic"] = "off"
+    llm_timeout_s: float = 120.0
+
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20
     sim_bureau_latency_ms: int = 40

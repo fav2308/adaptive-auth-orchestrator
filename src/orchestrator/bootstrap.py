@@ -9,6 +9,8 @@ from typing import Protocol
 
 from redis.asyncio import Redis
 
+from orchestrator.adapters.agent_store_memory import InMemoryAgentStore
+from orchestrator.adapters.agent_store_postgres import PostgresAgentStore
 from orchestrator.adapters.api_keys_memory import demo_api_key_store
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository, PostgresApiKeyStore
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
@@ -36,6 +38,8 @@ from orchestrator.adapters.feature_store_memory import InMemoryFeatureStore
 from orchestrator.adapters.feature_store_redis import RedisFeatureStore
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
+from orchestrator.adapters.llm_anthropic import AnthropicLlm
+from orchestrator.adapters.llm_fake import FakeLlm
 from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
 from orchestrator.adapters.policy_registry_postgres import (
     PostgresPolicyRegistry,
@@ -57,14 +61,18 @@ from orchestrator.adapters.simulators import (
     DeviceFingerprintSimulator,
     SimulatorConfig,
 )
+from orchestrator.agents.explainer import ExplanationService, template_answer
+from orchestrator.agents.runtime import AgentRunner
 from orchestrator.application.auth import Authenticator
 from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
+from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.infra.db import create_engine
+from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.api_keys import ApiKeyStore
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.challenge_store import ChallengeStore
@@ -73,6 +81,7 @@ from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.llm import LlmClient
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
 
@@ -86,6 +95,8 @@ class Runtime:
     inspection: InspectionService
     authenticator: Authenticator
     showback: ShowbackService
+    #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
+    explanations: ExplanationService | None = None
 
 
 #: Storage handles: audit log, cost ledger, journal (atomic writer) and challenge reads.
@@ -157,6 +168,8 @@ def build_runtime(
     api_keys: ApiKeyStore | None = None,
     policies: PolicyRegistry | None = None,
     features: FeatureStore | None = None,
+    llm: LlmClient | None = None,
+    agent_store: AgentStore | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services.
 
@@ -201,6 +214,50 @@ def build_runtime(
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
         showback=ShowbackService(costs=cost_ledger, consumers=consumers),
+        explanations=_explanations(
+            settings, llm, agent_store, audit_log, journal, prices, consumers
+        ),
+    )
+
+
+def llm_client(settings: Settings) -> LlmClient | None:
+    """The configured model client: none, the template fake, or the real API."""
+    if settings.llm_backend == "fake":
+        return FakeLlm(template_answer)
+    if settings.llm_backend == "anthropic":
+        return AnthropicLlm(timeout_s=settings.llm_timeout_s)
+    return None
+
+
+def _explanations(
+    settings: Settings,
+    llm: LlmClient | None,
+    agent_store: AgentStore | None,
+    audit_log: AuditLog,
+    journal: DecisionJournal,
+    prices: PriceCatalog,
+    consumers: ConsumerRegistry,
+) -> ExplanationService | None:
+    llm = llm or llm_client(settings)
+    if llm is None:
+        return None
+    if agent_store is None:
+        if not isinstance(audit_log, InMemoryAuditLog):
+            msg = "an agent store is required with persistent storage"
+            raise ValueError(msg)
+        # Same audit log as the journal: one hash chain for LLM calls and agent runs.
+        agent_store = InMemoryAgentStore(audit_log)
+    gateway = LlmGateway(
+        client=llm,
+        consumers=consumers,
+        prices=prices,
+        journal=journal,
+        timeout_s=settings.llm_timeout_s,
+    )
+    return ExplanationService(
+        audit=audit_log,
+        runner=AgentRunner(gateway=gateway, store=agent_store),
+        store=agent_store,
     )
 
 
@@ -238,6 +295,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         api_keys: ApiKeyStore | None = None
         policies: PolicyRegistry | None = None
         features: FeatureStore | None = None
+        agent_store: AgentStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -255,6 +313,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             await _serve_refreshed(api_keys, "apikeys store", settings, stack, allow_empty=True)
             policies = PostgresPolicyRegistry(PostgresPolicyRepository(engine))
             await _serve_refreshed(policies, "policies (no active version)", settings, stack)
+            agent_store = PostgresAgentStore(engine)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
@@ -279,6 +338,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             api_keys=api_keys,
             policies=policies,
             features=features,
+            agent_store=agent_store,
         )
 
 

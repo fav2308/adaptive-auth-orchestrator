@@ -100,3 +100,13 @@ async def test_database_enforces_append_only(
     with pytest.raises(DBAPIError, match="append-only"):
         async with engine.begin() as conn:
             await conn.execute(text(statement.format(t=table)))
+
+
+async def test_latest_proposal_about_a_subject(engine: AsyncEngine) -> None:
+    store = PostgresAgentStore(engine)
+    assert await store.latest_proposal("test-agent", "review_opinion", "evt-1") is None
+    proposal = make_proposal(subject_ref="evt-1")
+    await store.record(make_run(), [proposal])
+    assert await store.latest_proposal("test-agent", "review_opinion", "evt-1") == proposal
+    assert await store.latest_proposal("other", "review_opinion", "evt-1") is None
+    assert await store.latest_proposal("test-agent", "explanation", "evt-1") is None

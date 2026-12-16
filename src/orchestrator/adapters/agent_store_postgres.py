@@ -59,6 +59,23 @@ class PostgresAgentStore:
                 AgentProposal.model_validate(dict(r._mapping)) for r in await conn.execute(query)
             )
 
+    async def latest_proposal(
+        self, agent: str, kind: str, subject_ref: str
+    ) -> AgentProposal | None:
+        query = (
+            select(agent_proposal)
+            .where(
+                agent_proposal.c.subject_ref == subject_ref,
+                agent_proposal.c.kind == kind,
+                agent_proposal.c.agent == agent,
+            )
+            .order_by(agent_proposal.c.created_at.desc(), agent_proposal.c.proposal_id.desc())
+            .limit(1)
+        )
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return AgentProposal.model_validate(dict(row._mapping)) if row else None
+
     async def recent_runs(self, limit: int = 50, agent: str | None = None) -> tuple[AgentRun, ...]:
         query = (
             select(agent_run)

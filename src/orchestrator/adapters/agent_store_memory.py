@@ -70,6 +70,16 @@ class InMemoryAgentStore:
             )
         )
 
+    async def latest_proposal(
+        self, agent: str, kind: str, subject_ref: str
+    ) -> AgentProposal | None:
+        found = [
+            p
+            for p in self._proposals.values()
+            if (p.agent, p.kind, p.subject_ref) == (agent, kind, subject_ref)
+        ]
+        return max(found, key=lambda p: (p.created_at, str(p.proposal_id)), default=None)
+
     async def recent_runs(self, limit: int = 50, agent: str | None = None) -> tuple[AgentRun, ...]:
         runs = [r for r in self._runs.values() if agent is None or r.agent == agent]
         runs.sort(key=lambda r: (r.finished_at, str(r.run_id)), reverse=True)

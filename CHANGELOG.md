@@ -31,6 +31,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     steps); append-only `agent_run` and `agent_proposal` written once with an `agent_run` audit
     entry (migration 0010); read-only lake tools that never see `label_*` columns;
     `LlmGateway.complete_metered`; `langgraph` dependency
+  - Decision explainer (ADR-0020): `GET /v1/decisions/{event_id}/explanation` (internal audience)
+    explains the caller's latest recorded decision from its facts and a reason-code glossary,
+    one LLM call at low effort, checked for faithfulness (every reason code once, none
+    invented), cached per decision and explainer version; billed to the caller;
+    `AAO_LLM_BACKEND` (`off` / `fake` / `anthropic`), `AAO_LLM_TIMEOUT_S`; migration 0011
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
