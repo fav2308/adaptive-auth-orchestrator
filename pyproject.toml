@@ -18,6 +18,8 @@ dependencies = [
   "asyncpg>=0.29",
   "alembic>=1.13",
   "redis>=5.0",
+  "pyarrow>=17",
+  "duckdb>=1.1",
 ]
 
 [project.optional-dependencies]
@@ -66,3 +68,7 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

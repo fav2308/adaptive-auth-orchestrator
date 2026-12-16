@@ -3,6 +3,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- Phase 3 (in progress):
+  - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
+    fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
+    day, DuckDB views; `python -m orchestrator.cli lake generate` and `make lake`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
