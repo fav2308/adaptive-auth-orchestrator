@@ -166,3 +166,27 @@ def test_p95_latency_within_budget_with_simulated_providers() -> None:
         timings.append((time.perf_counter() - start) * 1000)
     p95 = statistics.quantiles(timings, n=20)[-1]
     assert p95 < settings.decision_timeout_ms
+
+
+def test_same_event_decided_again_with_a_new_key_opens_a_new_challenge(
+    client: TestClient,
+) -> None:
+    body = _body(device_id="dev-demo-emulator")  # SUBSTANTIAL step-up
+    first, second = (_post(client, body, key=key) for key in ("idem-a", "idem-b"))
+    assert first.status_code == second.status_code == 200
+    assert first.json()["outcome"] == second.json()["outcome"] == "step_up"
+    assert first.json()["challenge_id"] != second.json()["challenge_id"]
+
+
+def test_concurrent_duplicate_write_is_409_not_500() -> None:
+    from orchestrator.domain.audit import DuplicateEntryError
+
+    class _Journal:
+        async def record(self, **_: Any) -> None:
+            raise DuplicateEntryError("seq taken")
+
+    runtime = build_runtime(Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0))
+    runtime.decisions.journal = _Journal()  # type: ignore[assignment]
+    response = _post(TestClient(create_app(runtime)), _body())
+    assert response.status_code == 409
+    assert response.json()["error"] == "DUPLICATE_ENTRY"

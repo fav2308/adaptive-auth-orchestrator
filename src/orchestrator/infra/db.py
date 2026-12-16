@@ -65,7 +65,8 @@ challenge = Table(
     "challenge",
     metadata,
     Column("challenge_id", Uuid, primary_key=True),
-    Column("event_id", Uuid, nullable=False, unique=True),
+    # Not unique: each decision of an event may open its own challenge (migration 0008).
+    Column("event_id", Uuid, nullable=False),
     Column("consumer_id", String(64), nullable=False),
     Column("cost_center", String(64), nullable=False),
     Column("business_unit", String(64), nullable=False),
@@ -78,6 +79,7 @@ challenge = Table(
     Column("max_attempts", SmallInteger, nullable=False),
     Column("max_dispatches", SmallInteger, nullable=False),
     Index("ix_challenge_consumer_created", "consumer_id", "created_at"),
+    Index("ix_challenge_event_id", "event_id"),
 )
 
 #: Append-only log of what happened in a challenge. Never the user's answer.

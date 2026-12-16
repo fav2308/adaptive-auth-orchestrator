@@ -78,7 +78,7 @@ async def test_challenge_and_attempts_round_trip(engine: AsyncEngine) -> None:
 @pytest.mark.parametrize(
     "kw",
     [
-        {"challenge": CHALLENGE},  # duplicate challenge id / event id
+        {"challenge": CHALLENGE},  # duplicate challenge id
         {"attempts": [_attempt(1)]},  # seq taken
         {"attempts": [_attempt(3)]},  # gap
         {"attempts": [_attempt(2), _attempt(2)]},  # duplicate within one write
@@ -91,6 +91,17 @@ async def test_violations_write_nothing(engine: AsyncEngine, kw: dict[str, objec
         await _record(engine, **kw)
     assert len(await PostgresChallengeStore(engine).attempts(CID)) == 1
     assert len(await PostgresAuditLog(engine).read()) == 1
+
+
+async def test_a_new_decision_of_the_same_event_opens_its_own_challenge(
+    engine: AsyncEngine,
+) -> None:
+    store = PostgresChallengeStore(engine)
+    second = CHALLENGE.model_copy(update={"challenge_id": uuid4()})
+    await _record(engine, challenge=CHALLENGE)
+    await _record(engine, challenge=second)  # same event_id, decided again with a new key
+    assert await store.get(CID) == CHALLENGE
+    assert await store.get(second.challenge_id) == second
 
 
 async def test_concurrent_attempts_with_same_seq_one_wins(engine: AsyncEngine) -> None:

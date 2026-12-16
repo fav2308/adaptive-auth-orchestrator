@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from orchestrator.domain.api_key import AuthenticationError
+from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.idempotency import IdempotencyConflictError, IdempotencyErrorCode
@@ -51,9 +52,17 @@ async def _challenge_error(_: Request, exc: Exception) -> JSONResponse:
     return _error(status, exc.code, exc.message)
 
 
+async def _duplicate_entry(_: Request, exc: Exception) -> JSONResponse:
+    """A concurrent writer took an id or sequence first: nothing was written; retry."""
+    if not isinstance(exc, DuplicateEntryError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(409, "DUPLICATE_ENTRY", "a concurrent request was recorded first; retry")
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
     app.add_exception_handler(IdempotencyConflictError, _idempotency_conflict)
     app.add_exception_handler(ChallengeNotFoundError, _challenge_not_found)
     app.add_exception_handler(ChallengeError, _challenge_error)
+    app.add_exception_handler(DuplicateEntryError, _duplicate_entry)
