@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator.adapters.demo_profiles import DEMO_API_KEYS
 from orchestrator.bootstrap import build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
@@ -33,8 +34,18 @@ def _body(**overrides: Any) -> dict[str, Any]:
     return body
 
 
-def _post(client: TestClient, body: dict[str, Any], key: str = "idem-1") -> Any:
-    return client.post("/v1/decisions", json=body, headers={"Idempotency-Key": key})
+def _auth(consumer: str = "cards-app") -> dict[str, str]:
+    return {"Authorization": f"Bearer {DEMO_API_KEYS[consumer]}"}
+
+
+def _post(
+    client: TestClient, body: dict[str, Any], key: str = "idem-1", consumer: str | None = None
+) -> Any:
+    who = consumer or (
+        body.get("consumer_id") if body.get("consumer_id") in DEMO_API_KEYS else None
+    )
+    headers = {"Idempotency-Key": key, **_auth(who or "cards-app")}
+    return client.post("/v1/decisions", json=body, headers=headers)
 
 
 def test_decision_happy_path(client: TestClient) -> None:
@@ -66,7 +77,8 @@ def test_key_reuse_with_different_body_is_422(client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("overrides", "code"),
     [
-        ({"consumer_id": "ghost"}, "UNKNOWN_CONSUMER"),
+        ({"consumer_id": "ghost"}, "CONSUMER_MISMATCH"),
+        ({"consumer_id": "pix-app"}, "CONSUMER_MISMATCH"),
         ({"cost_center": "CC-9999"}, "COST_CENTER_MISMATCH"),
         ({"use_case": "pix", "value_brl": "10.00"}, "USE_CASE_NOT_ALLOWED"),
     ],
@@ -74,7 +86,7 @@ def test_key_reuse_with_different_body_is_422(client: TestClient) -> None:
 def test_consumer_rejections_are_403(
     client: TestClient, overrides: dict[str, Any], code: str
 ) -> None:
-    response = _post(client, _body(**overrides))
+    response = _post(client, _body(**overrides), consumer="cards-app")
     assert response.status_code == 403
     assert response.json()["error"] == code
 
@@ -82,12 +94,12 @@ def test_consumer_rejections_are_403(
 @pytest.mark.parametrize(
     "body",
     [
-        _body(consumer_id=None),
+        _body(cost_center=None),
         _body(value_brl=10.5),
         _body(timestamp="2026-12-15T12:00:00"),
         _body(cpf="000.000.000-00"),
     ],
-    ids=["missing-consumer", "float-money", "naive-timestamp", "unknown-field"],
+    ids=["missing-cost-center", "float-money", "naive-timestamp", "unknown-field"],
 )
 def test_invalid_bodies_are_422(client: TestClient, body: dict[str, Any]) -> None:
     assert _post(client, body).status_code == 422
@@ -114,7 +126,34 @@ def test_pix_with_string_value_is_accepted(client: TestClient) -> None:
 
 
 def test_missing_idempotency_key_is_422(client: TestClient) -> None:
-    assert client.post("/v1/decisions", json=_body()).status_code == 422
+    assert client.post("/v1/decisions", json=_body(), headers=_auth()).status_code == 422
+
+
+def test_consumer_comes_from_the_api_key(client: TestClient) -> None:
+    body = {k: v for k, v in _body().items() if k != "consumer_id"}
+    response = _post(client, body, consumer="cards-app")
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    [
+        None,
+        "Bearer",
+        "Basic dXNlcjpwYXNz",
+        "Bearer aao_democards_wrong-secret-wrong-secret-wrong-secret",
+        "Bearer aao_unknown01_demo-cards-app-synthetic-not-secret",
+        "Bearer not-a-key",
+    ],
+)
+def test_missing_or_bad_key_is_401(client: TestClient, authorization: str | None) -> None:
+    headers = {"Idempotency-Key": "k"}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    response = client.post("/v1/decisions", json=_body(), headers=headers)
+    assert response.status_code == 401
+    assert response.json()["error"] == "UNAUTHENTICATED"
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 def test_p95_latency_within_budget_with_simulated_providers() -> None:

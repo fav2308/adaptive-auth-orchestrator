@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
+from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, UseCase
@@ -17,12 +18,15 @@ router = APIRouter(prefix="/v1", tags=["decisions"])
 
 
 class DecisionRequest(BaseModel):
-    """Money is sent as a string (e.g. ``"150.00"``): JSON numbers are floats."""
+    """Money is sent as a string (e.g. ``"150.00"``): JSON numbers are floats.
+
+    The consumer comes from the API key. ``consumer_id`` is optional and, if sent, must match.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     event_id: UUID
-    consumer_id: Identifier
+    consumer_id: Identifier | None = None
     cost_center: Identifier
     business_unit: Identifier
     use_case: UseCase
@@ -32,12 +36,12 @@ class DecisionRequest(BaseModel):
     value_brl: BRL | None = None
     timestamp: AwareDatetime
 
-    def to_event(self, idempotency_key: str) -> AuthEvent:
+    def to_event(self, idempotency_key: str, consumer_id: str) -> AuthEvent:
         return AuthEvent(
             event_id=self.event_id,
             idempotency_key=idempotency_key,
             context=ConsumptionContext(
-                consumer_id=self.consumer_id,
+                consumer_id=consumer_id,
                 cost_center=self.cost_center,
                 business_unit=self.business_unit,
                 use_case=self.use_case,
@@ -84,9 +88,11 @@ async def create_decision(
     response: Response,
     idempotency_key: Annotated[Identifier, Header(alias="Idempotency-Key")],
     service: Annotated[DecisionService, Depends(get_decision_service)],
+    consumer: AuthenticatedConsumer,
 ) -> DecisionResponse:
+    consumer_id = resolve_consumer(consumer, body.consumer_id)
     try:
-        event = body.to_event(idempotency_key)
+        event = body.to_event(idempotency_key, consumer_id)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False)) from exc
     result = await service.decide(event)

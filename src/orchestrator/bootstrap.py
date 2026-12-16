@@ -8,6 +8,8 @@ from typing import Protocol
 
 from redis.asyncio import Redis
 
+from orchestrator.adapters.api_keys_memory import demo_api_key_store
+from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository, PostgresApiKeyStore
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.adapters.consumer_registry_memory import synthetic_registry
@@ -47,12 +49,14 @@ from orchestrator.adapters.simulators import (
     DeviceFingerprintSimulator,
     SimulatorConfig,
 )
+from orchestrator.application.auth import Authenticator
 from orchestrator.application.challenge_service import ChallengeService
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
 from orchestrator.config import Settings
 from orchestrator.infra.db import create_engine
+from orchestrator.ports.api_keys import ApiKeyStore
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.challenge_store import ChallengeStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
@@ -69,6 +73,7 @@ class Runtime:
     decisions: DecisionService
     challenges: ChallengeService
     inspection: InspectionService
+    authenticator: Authenticator
 
 
 #: Storage handles: audit log, cost ledger, journal (atomic writer) and challenge reads.
@@ -127,6 +132,7 @@ def build_runtime(
     idempotency: IdempotencyStore | None = None,
     prices: PriceCatalog | None = None,
     consumers: ConsumerRegistry | None = None,
+    api_keys: ApiKeyStore | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services."""
     if stores is None:
@@ -150,6 +156,8 @@ def build_runtime(
         decisions=decisions,
         challenges=_challenge_service(settings, journal, challenge_store, idem, prices),
         inspection=InspectionService(audit=audit_log, costs=cost_ledger),
+        # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
+        authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
     )
 
 
@@ -180,6 +188,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         idempotency: IdempotencyStore | None = None
         prices: PriceCatalog | None = None
         consumers: ConsumerRegistry | None = None
+        api_keys: ApiKeyStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -193,12 +202,19 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             await _serve_refreshed(prices, "prices catalog", settings, stack)
             consumers = PostgresConsumerRegistry(PostgresConsumerRepository(engine))
             await _serve_refreshed(consumers, "consumers registry", settings, stack)
+            api_keys = PostgresApiKeyStore(PostgresApiKeyRepository(engine))
+            await _serve_refreshed(api_keys, "apikeys store", settings, stack, allow_empty=True)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
             idempotency = RedisIdempotencyStore(client)
         yield build_runtime(
-            settings, stores=stores, idempotency=idempotency, prices=prices, consumers=consumers
+            settings,
+            stores=stores,
+            idempotency=idempotency,
+            prices=prices,
+            consumers=consumers,
+            api_keys=api_keys,
         )
 
 
@@ -209,10 +225,15 @@ class _Refreshable(Protocol):
 
 
 async def _serve_refreshed(
-    catalog: _Refreshable, name: str, settings: Settings, stack: AsyncExitStack
+    catalog: _Refreshable,
+    name: str,
+    settings: Settings,
+    stack: AsyncExitStack,
+    *,
+    allow_empty: bool = False,
 ) -> None:
     """Load a catalog before serving (fail fast if empty) and keep it refreshed."""
-    if await catalog.refresh() == 0:
+    if await catalog.refresh() == 0 and not allow_empty:
         msg = f"{name} is empty: run `python -m orchestrator.cli {name.split()[0]} seed ...`"
         raise RuntimeError(msg)
     task = asyncio.create_task(catalog.refresh_forever(settings.catalog_refresh_seconds))

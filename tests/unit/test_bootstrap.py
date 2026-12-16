@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator.adapters.api_keys_postgres import PostgresApiKeyStore
 from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRegistry
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
@@ -39,6 +40,7 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
 
     monkeypatch.setattr(PostgresPriceCatalog, "refresh", _loaded)
     monkeypatch.setattr(PostgresConsumerRegistry, "refresh", _loaded)
+    monkeypatch.setattr(PostgresApiKeyStore, "refresh", _loaded)
     async with app_runtime(_PG_SETTINGS) as runtime:
         assert isinstance(runtime.decisions.journal, PostgresDecisionJournal)
         assert isinstance(runtime.decisions.idempotency, RedisIdempotencyStore)
@@ -47,6 +49,7 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
         assert isinstance(runtime.decisions.prices, PostgresPriceCatalog)
         assert runtime.challenges.prices is runtime.decisions.prices
         assert isinstance(runtime.decisions.consumers, PostgresConsumerRegistry)
+        assert isinstance(runtime.authenticator.keys, PostgresApiKeyStore)
 
 
 @pytest.mark.parametrize("empty", ["prices catalog", "consumers registry"])
@@ -58,6 +61,7 @@ async def test_postgres_runtime_refuses_to_start_with_an_empty_catalog(
 
     monkeypatch.setattr(PostgresPriceCatalog, "refresh", _count)
     monkeypatch.setattr(PostgresConsumerRegistry, "refresh", _count)
+    monkeypatch.setattr(PostgresApiKeyStore, "refresh", _count)
     with pytest.raises(RuntimeError, match=f"{empty} is empty"):
         async with app_runtime(_PG_SETTINGS):
             pass  # pragma: no cover
@@ -91,3 +95,15 @@ def test_inspect_page_disabled_by_default() -> None:
     with TestClient(create_app()) as client:
         assert client.get("/inspect").status_code == 404
         assert client.get("/inspect/api/decisions").status_code == 404
+
+
+async def test_empty_api_key_store_does_not_block_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _count(self: object) -> int:
+        return 0 if isinstance(self, PostgresApiKeyStore) else 1
+
+    for cls in (PostgresPriceCatalog, PostgresConsumerRegistry, PostgresApiKeyStore):
+        monkeypatch.setattr(cls, "refresh", _count)
+    async with app_runtime(_PG_SETTINGS) as runtime:
+        assert isinstance(runtime.authenticator.keys, PostgresApiKeyStore)

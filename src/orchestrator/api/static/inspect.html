@@ -191,7 +191,8 @@ async function loadScenarios() {
 async function run(s) {
   const body = { ...s.body, event_id: crypto.randomUUID(), timestamp: new Date().toISOString() };
   const r = await fetch("/v1/decisions", { method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": "inspect-" + body.event_id },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": "inspect-" + body.event_id,
+               "Authorization": "Bearer " + s.api_key },
     body: JSON.stringify(body) });
   const data = await r.json();
   if (!r.ok) { toast(`${s.title}: erro ${r.status} ${data.error ?? ""}`); return; }

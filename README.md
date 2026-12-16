@@ -61,10 +61,15 @@ reason codes, the cost per cost center and whether the audit chain is intact.
 
 ### Try a decision
 Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).
+The API key decides which consumer is calling. The demo keys are public and SYNTHETIC
+(`src/orchestrator/adapters/demo_profiles.py`). They are accepted only locally
+(`AAO_ENVIRONMENT=local`). Real keys come from
+`python -m orchestrator.cli apikeys create --consumer <id> --approved-by <name>`.
 ```bash
 curl -X POST localhost:8000/v1/decisions \
+  -H 'Authorization: Bearer aao_demopix0_demo-pix-app-synthetic-not-secret-00' \
   -H 'Idempotency-Key: demo-1' -H 'Content-Type: application/json' \
-  -d '{"event_id":"8c2d6c64-2b8f-4a1b-9a57-2f3b6f0a1c11","consumer_id":"pix-app",
+  -d '{"event_id":"8c2d6c64-2b8f-4a1b-9a57-2f3b6f0a1c11",
        "cost_center":"CC-3300","business_unit":"payments","use_case":"pix","channel":"app",
        "subject_id":"subj-42","device_id":"dev-42","value_brl":"2500.00",
        "timestamp":"2026-12-15T12:00:00Z"}'
