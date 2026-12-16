@@ -133,3 +133,57 @@ def test_idempotency_key_is_required(client: TestClient) -> None:
     cid = _step_up(client)["challenge_id"]
     response = client.post(f"/v1/challenges/{cid}/dispatch", headers=AUTH)
     assert response.status_code == 422
+
+
+def test_showback_json_and_csv_are_scoped_to_the_key(client: TestClient) -> None:
+    from orchestrator.application.clock import utc_now
+    from orchestrator.domain.budget import budget_period
+
+    cid = _step_up(client)["challenge_id"]
+    _post(client, f"/v1/challenges/{cid}/dispatch", None)  # factor cost (OTP sent)
+    pix = {"Authorization": f"Bearer {DEMO_API_KEYS['pix-app']}"}
+    pix_body = {
+        "event_id": str(uuid4()),
+        "cost_center": "CC-3300",
+        "business_unit": "payments",
+        "use_case": "pix",
+        "channel": "app",
+        "subject_id": "subj-synthetic-0001",
+        "device_id": "dev-synthetic-0001",
+        "value_brl": "10.00",
+        "timestamp": "2026-12-15T12:00:00Z",
+    }
+    headers = {"Idempotency-Key": str(uuid4()), **pix}
+    assert client.post("/v1/decisions", json=pix_body, headers=headers).status_code == 200
+
+    period = budget_period(utc_now())
+    report = client.get("/v1/showback", headers=AUTH).json()
+    assert report["period"] == period
+    assert report["cost_center"] == "CC-4120"
+    assert {line["consumer_id"] for line in report["lines"]} == {"cards-app"}
+    assert {line["category"] for line in report["lines"]} == {"enrichment", "factor"}
+    assert report["budget_brl"] == "50000.0000"
+    assert report["alerts"] == []
+    total = sum(float(line["total_brl"]) for line in report["lines"])
+    assert float(report["spent_brl"]) == pytest.approx(total)
+
+    pix_report = client.get(f"/v1/showback?period={period}", headers=pix).json()
+    assert pix_report["cost_center"] == "CC-3300"
+    assert {line["consumer_id"] for line in pix_report["lines"]} == {"pix-app"}
+
+    response = client.get("/v1/showback?format=csv", headers=AUTH)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert f'filename="showback-CC-4120-{period}.csv"' in response.headers["content-disposition"]
+    header, *rows = response.text.strip().split("\n")
+    assert header.startswith("period,cost_center,business_unit,consumer_id,use_case")
+    assert len(rows) == len(report["lines"])
+    assert all(row.startswith(f"{period},CC-4120,cards,cards-app,login,") for row in rows)
+
+
+def test_showback_requires_a_key_and_a_valid_period(client: TestClient) -> None:
+    assert client.get("/v1/showback").status_code == 401
+    assert client.get("/v1/showback?period=2026-13", headers=AUTH).status_code == 422
+    assert client.get("/v1/showback?format=xml", headers=AUTH).status_code == 422
+    empty = client.get("/v1/showback?period=2020-01", headers=AUTH).json()
+    assert (empty["lines"], empty["spent_brl"], empty["consumed_pct"]) == ([], "0.0000", "0.00")

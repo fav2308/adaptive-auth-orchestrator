@@ -97,6 +97,16 @@ Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its ac
 budget are flagged `over_budget`, and each audit entry carries a `budget` section. Reaching the
 budget **never changes a decision**: no factor is downgraded and no request is refused.
 
+### Showback
+`GET /v1/showback?period=YYYY-MM` returns what the caller's cost center spent in a month: the
+budget, the spend, the percentage used, the alerts and one line for each combination of consumer,
+use case, item and price version. The API key decides the cost center, so a consumer never sees
+another cost center's spend. Add `format=csv` to get the same lines as a spreadsheet.
+```bash
+curl -s 'localhost:8000/v1/showback?format=csv' \
+  -H 'Authorization: Bearer aao_democards_demo-cards-app-synthetic-not-secret'
+```
+
 ## Roadmap
 Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets →
 3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).

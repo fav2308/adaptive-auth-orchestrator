@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import func, insert, select, text, tuple_
+from sqlalchemy import case, func, insert, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -30,6 +30,7 @@ from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.enums import AssuranceLevel
+from orchestrator.domain.showback import ShowbackLine
 from orchestrator.infra.db import audit_event, budget_alert, cost_event, factor_attempt
 from orchestrator.infra.db import challenge as challenge_table
 
@@ -265,6 +266,37 @@ class PostgresCostLedger:
         )
         async with self._engine.connect() as conn:
             return {r.cost_center: Decimal(r.total) for r in await conn.execute(query)}
+
+    async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
+        start, end = period_bounds(period)
+        keys = (
+            cost_event.c.consumer_id,
+            cost_event.c.use_case,
+            cost_event.c.category,
+            cost_event.c.item,
+            cost_event.c.provider,
+            cost_event.c.price_version,
+        )
+        over = case((cost_event.c.over_budget, cost_event.c.cost_brl), else_=0)
+        query = (
+            select(
+                *keys,
+                func.count().label("events"),
+                func.sum(cost_event.c.cost_brl).label("total_brl"),
+                func.sum(over).label("over_budget_brl"),
+            )
+            .where(
+                cost_event.c.cost_center == cost_center,
+                cost_event.c.timestamp >= start,
+                cost_event.c.timestamp < end,
+            )
+            .group_by(*keys)
+            .order_by(*keys)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(
+                ShowbackLine.model_validate(dict(r._mapping)) for r in await conn.execute(query)
+            )
 
     async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
         query = select(budget_alert).order_by(budget_alert.c.raised_at, budget_alert.c.period)
