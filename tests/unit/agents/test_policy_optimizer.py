@@ -207,9 +207,12 @@ async def test_a_security_regression_is_proposed_but_not_submitted() -> None:
 
     def metrics(rate: float, allowed: str) -> dict[str, JsonValue]:
         return {
+            "fraud_stop_rate": rate,
+            "attack_stop_rate": None,
             "fraud_intercept_rate": rate,
             "attack_intercept_rate": None,
             "fraud_value_allowed_brl": allowed,
+            "fraud_value_unstopped_brl": allowed,
             "events": 10,
         }
 
@@ -231,8 +234,10 @@ async def test_a_security_regression_is_proposed_but_not_submitted() -> None:
     result = await env.service.optimize(UseCase.LOGIN, requested_by="analyst-01")
     assert result.registered is None and not result.submitted
     assert result.regressions == (
+        "overall.fraud_stop_rate: 0.5 -> 0.4",
         "overall.fraud_intercept_rate: 0.5 -> 0.4",
         "overall.fraud_value_allowed_brl: 10.00 -> 90.00",
+        "overall.fraud_value_unstopped_brl: 10.00 -> 90.00",
     )
     assert result.candidate.version not in env.repo.statuses()
     (proposal,) = await env.store.proposals(result.run_id)
@@ -242,9 +247,12 @@ async def test_a_security_regression_is_proposed_but_not_submitted() -> None:
 def test_gate_treats_missing_rates() -> None:
     def seg(rate: float | None) -> dict[str, Any]:
         return {
+            "fraud_stop_rate": 0.5,
+            "attack_stop_rate": 0.5,
             "fraud_intercept_rate": rate,
             "attack_intercept_rate": rate,
             "fraud_value_allowed_brl": "0.00",
+            "fraud_value_unstopped_brl": "0.00",
         }
 
     assert gate({"overall": seg(None)}, {"overall": seg(None)}) == []

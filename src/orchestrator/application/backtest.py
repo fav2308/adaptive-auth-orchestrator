@@ -6,8 +6,12 @@ time at the start of each refresh window (default daily), like a batch materiali
 candidate never sees events after its feature ``as_of``. Labels are only used to count.
 
 Costs are estimates at one price instant (default: now) for every candidate: enrichment for
-each provider call with a result, plus the expected cost of the chosen factor. Attackers who
-pass a step-up are not modelled: an intercepted fraud is one that was not simply allowed.
+each provider call with a result, plus the expected cost of the chosen factor.
+
+Two views of fraud (ADR-0025):
+- *intercepted*: the fraud was not simply allowed (any step-up counts);
+- *stopped*: denied, sent to review, or stepped up with a factor that resists the attack in the
+  attack x factor matrix. A step-up with a factor the attacker defeats is not a stop.
 """
 
 from collections import Counter, defaultdict
@@ -20,6 +24,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
 
 from orchestrator.application.enrichment import BILLABLE_STATUSES
+from orchestrator.domain.attack_matrix import ATTACK_MATRIX_V1, AttackMatrix
 from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, Outcome
@@ -98,6 +103,12 @@ class Metrics(BaseModel):
     #: Sum of the friction legitimate users felt: the factor's friction (0-5), 5 for a deny or
     #: a manual review.
     legit_friction_points: int
+    #: Fraud denied, reviewed or stepped up with a factor that resists the attack (ADR-0025).
+    #: Defaults keep reports saved before the attack matrix loadable.
+    fraud_stopped: int = 0
+    attacks_stopped: int = 0
+    #: Fraud value allowed plus the value stepped up with a factor the attacker defeats.
+    fraud_value_unstopped_brl: Decimal = Decimal(0)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -108,6 +119,16 @@ class Metrics(BaseModel):
     @property
     def attack_intercept_rate(self) -> float | None:
         return _rate(self.attacks_intercepted, self.attacks)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def fraud_stop_rate(self) -> float | None:
+        return _rate(self.fraud_stopped, self.fraud_events)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def attack_stop_rate(self) -> float | None:
+        return _rate(self.attacks_stopped, self.attacks)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -141,12 +162,20 @@ class _Tally:
     legit_friction: int = 0
     attacks: set[str] = field(default_factory=set)
     attacks_hit: set[str] = field(default_factory=set)
+    attacks_stopped: set[str] = field(default_factory=set)
     fraud_value: Decimal = Decimal(0)
     fraud_value_allowed: Decimal = Decimal(0)
+    fraud_value_unstopped: Decimal = Decimal(0)
     enrichment: Decimal = Decimal(0)
     factor_cost: Decimal = Decimal(0)
 
-    def add(self, item: LabeledEvent, decision: Decision, choice: FactorChoice | None) -> None:
+    def add(
+        self,
+        item: LabeledEvent,
+        decision: Decision,
+        choice: FactorChoice | None,
+        matrix: AttackMatrix,
+    ) -> None:
         outcome = decision.outcome
         kind = "fraud" if item.is_fraud else "legit"
         self.counts["events"] += 1
@@ -168,10 +197,21 @@ class _Tally:
             self.fraud_value_allowed += value
         if factor is not None:
             self.factors[factor.value] += 1
+        stopped = outcome in _BLOCKING or (
+            outcome is Outcome.STEP_UP
+            and factor is not None
+            and matrix.resists(item.scenario, factor)
+        )
+        if stopped:
+            self.counts["fraud_stopped"] += 1
+        else:
+            self.fraud_value_unstopped += value
         if item.attack_id is not None:
             self.attacks.add(item.attack_id)
             if outcome is not Outcome.ALLOW:
                 self.attacks_hit.add(item.attack_id)
+            if stopped:
+                self.attacks_stopped.add(item.attack_id)
 
     def metrics(self) -> Metrics:
         c = self.counts
@@ -190,8 +230,11 @@ class _Tally:
                     "legit_step_up",
                     "legit_denied",
                     "legit_review",
+                    "fraud_stopped",
                 )
             },
+            attacks_stopped=len(self.attacks_stopped),
+            fraud_value_unstopped_brl=self.fraud_value_unstopped.quantize(_CENTS),
             attacks=len(self.attacks),
             attacks_intercepted=len(self.attacks_hit),
             fraud_value_brl=self.fraud_value.quantize(_CENTS),
@@ -233,6 +276,8 @@ class BacktestReport(BaseModel):
     refresh_hours: int
     feature_set_version: str
     price_version: str
+    #: Empty in reports saved before ADR-0025.
+    attack_matrix_version: str = ""
     events: int
     candidates: list[CandidateReport]
 
@@ -261,6 +306,7 @@ class Backtester:
     consumers: Iterable[Consumer]
     prices: PriceCatalog
     factor_catalog: tuple[FactorSpec, ...] = FACTOR_CATALOG_V1
+    attack_matrix: AttackMatrix = ATTACK_MATRIX_V1
     enrichment_items: Mapping[str, str] = field(default_factory=lambda: dict(ENRICHMENT_ITEMS))
 
     def run(
@@ -311,6 +357,7 @@ class Backtester:
             refresh_hours=int(refresh.total_seconds() // 3600),
             feature_set_version=FEATURE_SET_VERSION,
             price_version=",".join(sorted(prices_used)),
+            attack_matrix_version=self.attack_matrix.version,
             events=total,
             candidates=[r.report() for r in runs],
         )
@@ -358,12 +405,15 @@ class Backtester:
             run.by_scenario[item.scenario],
         ):
             tally.enrichment += enrichment
-            tally.add(item, decision, choice)
+            tally.add(item, decision, choice, self.attack_matrix)
 
 
 _ROWS: tuple[tuple[str, str, str], ...] = (
-    ("fraud_intercept_rate", "Fraud events intercepted", "rate"),
-    ("attack_intercept_rate", "Attacks intercepted (any event)", "rate"),
+    ("fraud_stop_rate", "Fraud events stopped (attack matrix)", "rate"),
+    ("attack_stop_rate", "Attacks stopped (any event, attack matrix)", "rate"),
+    ("fraud_value_unstopped_brl", "Fraud value not stopped (BRL)", "number"),
+    ("fraud_intercept_rate", "Fraud events challenged or blocked (any step-up)", "rate"),
+    ("attack_intercept_rate", "Attacks challenged or blocked (any event)", "rate"),
     ("fraud_value_allowed_brl", "Fraud value allowed (BRL)", "number"),
     ("legit_friction_rate", "Legit events with friction", "rate"),
     ("legit_mean_friction", "Legit mean friction (0-5)", "number"),
@@ -423,6 +473,8 @@ def render_markdown(report: BacktestReport) -> str:
         f"- Events: {report.events} ({base.fraud_events} fraud in {base.attacks} attacks)",
         f"- Features: {report.feature_set_version}, recomputed every {report.refresh_hours} h",
         f"- Prices: {report.price_version} (same instant for every candidate)",
+        f"- Attack matrix: {report.attack_matrix_version or 'none'} (a step-up stops a fraud "
+        "only with a factor that resists the attack)",
         f"- Baseline for deltas: {reports[0].name}",
         "",
         "## Overall",

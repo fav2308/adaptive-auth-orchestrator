@@ -117,11 +117,14 @@ async def run_optimize(
 
 
 _SHOWN = (
+    "fraud_stop_rate",
+    "attack_stop_rate",
     "fraud_intercept_rate",
     "attack_intercept_rate",
     "legit_friction_rate",
     "legit_mean_friction",
     "fraud_value_allowed_brl",
+    "fraud_value_unstopped_brl",
     "cost_per_1k_events_brl",
 )
 

@@ -28,3 +28,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0022 | Policy optimizer: bounded diffs, backtested, submitted as drafts only | Accepted |
 | 0023 | Habitual context lowers login risk (scorer v3, features-v2) | Accepted |
 | 0024 | On login, a bureau-only outage is not "degraded" (policy-v3) | Accepted |
+| 0025 | Attack x factor matrix; a fraud is stopped only by a factor that resists it | Accepted |
