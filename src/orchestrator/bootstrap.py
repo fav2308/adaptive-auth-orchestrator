@@ -302,6 +302,7 @@ def build_runtime(
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
         bureau_selfie=FACE_BUREAU_SPEC,
+        face_onboarding_since=settings.face_onboarding_since,
     )
     return Runtime(
         decisions=decisions,
@@ -406,6 +407,7 @@ def build_decision_service(
         feature_store=runtime.decisions.feature_store,
         feature_timeout_ms=runtime.decisions.feature_timeout_ms,
         bureau_selfie=runtime.decisions.bureau_selfie,
+        face_onboarding_since=runtime.decisions.face_onboarding_since,
     )
 
 

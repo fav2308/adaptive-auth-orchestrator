@@ -150,6 +150,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     shadow report section and examples, `/inspect` label; backtest report
     `docs/backtests/2026-12-17-face-bureau.md` (sensitivity to the go-live and to decision B);
     runbook `docs/runbooks/shadow-policy-v5.md`
+  - Mandatory face at onboarding (ADR-0032): an account opened since `AAO_FACE_ONBOARDING_SINCE`
+    (SYNTHETIC 2026-12-17) must have a bureau-checked face; a lookup that contradicts it adds
+    `NEW_ACCOUNT_FACE_INCONSISTENT` (no face: manual review, never a bureau selfie; face not
+    checked: no face instead of review); audit section `face_onboarding`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

@@ -87,6 +87,11 @@ REASON_GLOSSARY: dict[str, str] = {
         "O cliente não tem face cadastrada: pede-se uma selfie validada no bureau de faces "
         "no lugar da revisão manual (falhou, vai para revisão)."
     ),
+    "NEW_ACCOUNT_FACE_INCONSISTENT": (
+        "Conta aberta depois que o onboarding passou a exigir face validada no bureau, mas o "
+        "cadastro de face não está assim (falha de onboarding ou fraude): sem face, vai para "
+        "revisão manual, sem selfie; com face não validada, não troca a revisão por face."
+    ),
     "FACE_ENROLLED_BY_BUREAU": (
         "A selfie foi validada no bureau de faces e passou a ser a face cadastrada do cliente."
     ),

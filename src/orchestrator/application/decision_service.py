@@ -47,6 +47,12 @@ from orchestrator.domain.face_instead_of_review import (
     face_instead_of_review,
     swaps,
 )
+from orchestrator.domain.face_onboarding import (
+    flag,
+    inconsistent,
+    is_new_account,
+    review_new_account_without_face,
+)
 from orchestrator.domain.factor_results import bureau_checked_iso
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
@@ -115,6 +121,8 @@ class DecisionService:
     #: The bureau selfie offered to a customer without a face (ADR-0031); ``None``: no face
     #: bureau is configured, so such a customer goes to manual review.
     bureau_selfie: FactorSpec | None = None
+    #: Since when onboarding enrolls a bureau-checked face (ADR-0032); ``None``: no check.
+    face_onboarding_since: datetime | None = None
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -253,6 +261,7 @@ class DecisionService:
         now = lookups.now
         decision, choice = self._finalize(event, assessment, result, now)
         sections: dict[str, JsonValue] = {
+            "face_onboarding": None,
             "pix_limit": None,
             "otp_suspended": None,
             "sim_check": None,
@@ -260,18 +269,22 @@ class DecisionService:
         }
         costs: tuple[CostEvent, ...] = ()
 
+        age = signals.bureau.account_age_days if signals.bureau else None
+        new_account = is_new_account(age, now, self.face_onboarding_since)
         swap = policy.face_instead_of_review
         if eligible(swap, event.context.use_case, result, assessment.reason_codes):
             lookup = await lookups.face_enrollment()
             sections["face_enrollment"] = _face_section(lookup)
+            sections["face_onboarding"] = self._onboarding_section(lookup, new_account)
             swapped = swaps(lookup.enrollment)
             sections["face_instead_of_review"] = {"applied": swapped}
             if swapped:
                 result = face_instead_of_review(result)
                 decision, choice = self._finalize(event, assessment, result, now, NOT_FACE)
+            elif inconsistent(lookup.enrollment, new_account=new_account):
+                decision = flag(decision)
 
         limit = policy.new_account_pix_limit
-        age = signals.bureau.account_age_days if signals.bureau else None
         if limit is not None and event.value_brl is not None and applies(limit, event, age):
             total = await lookups.pix_total(limit.window_hours)
             reason = limit_reason(limit, event.value_brl, total)
@@ -328,8 +341,14 @@ class DecisionService:
         ):
             lookup = await lookups.face_enrollment()
             sections["face_enrollment"] = _face_section(lookup)
+            sections["face_onboarding"] = self._onboarding_section(lookup, new_account)
             # No answer keeps the face challenge: it still has to be passed (never fails open).
-            if lookup.enrolled is False:
+            if lookup.enrolled is False and new_account:
+                # ADR-0032: a new account always has a face; no bureau selfie on a fresh account.
+                decision, choice = review_new_account_without_face(decision), None
+            elif inconsistent(lookup.enrollment, new_account=new_account):
+                decision = flag(decision)
+            elif lookup.enrolled is False:
                 selfie = self._bureau_selfie(policy, event.context.use_case, now)
                 if policy.bureau_selfie is not None:
                     sections["bureau_selfie"] = {"offered": selfie is not None}
@@ -453,6 +472,17 @@ class DecisionService:
             return FeatureView.unavailable()
         return FeatureView(available=True, subject=subject, device=device)
 
+    def _onboarding_section(self, lookup: FaceEnrollmentResult, new_account: bool) -> JsonValue:
+        """The ADR-0032 check of the lookup; ``None`` when no go-live is configured."""
+        since = self.face_onboarding_since
+        if since is None:
+            return None
+        return {
+            "since": since.isoformat(),
+            "new_account": new_account,
+            "inconsistent": inconsistent(lookup.enrollment, new_account=new_account),
+        }
+
     def _bureau_selfie(
         self, policy: Policy, use_case: UseCase, now: datetime
     ) -> FactorChoice | None:
@@ -521,7 +551,8 @@ class _Applied:
     #: Billable calls made on the way (the SIM check), active decision only.
     cost_events: tuple[CostEvent, ...]
     #: Audit sections: ``pix_limit``, ``otp_suspended``, ``sim_check``, ``face_enrollment``
-    #: and, only under a policy with the rule, ``face_instead_of_review`` and ``bureau_selfie``.
+    #: ``face_onboarding`` (ADR-0032) and, only under a policy with the rule,
+    #: ``face_instead_of_review`` and ``bureau_selfie``.
     sections: dict[str, JsonValue]
 
 
