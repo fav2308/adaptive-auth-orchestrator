@@ -117,6 +117,15 @@ def _below_floor(spec: OutcomeSpec, score: int, floor: SecurityFloor) -> bool:
     )
 
 
+def weakened_below_floor(
+    before: tuple[ScoreBand, ...], after: tuple[ScoreBand, ...], floor: SecurityFloor
+) -> list[int]:
+    """Scores whose outcome changes from ``before`` to ``after`` into one weaker than
+    ``floor``. Unchanged scores do not count: the engine applies the floor at decision time."""
+    old, new = _per_score(before), _per_score(after)
+    return [s for s in range(MAX_SCORE + 1) if old[s] != new[s] and _below_floor(new[s], s, floor)]
+
+
 class PolicyDiff(BaseModel):
     """New bands for one use case of ``base_version``."""
 
@@ -187,8 +196,7 @@ def check_diff(
         violations.append(
             f"scores {_ranges(shifted)} move more than {max_rank_shift} strictness ranks"
         )
-    floor = floors[diff.use_case]
-    weak = [s for s in changed if _below_floor(new[s], s, floor)]
+    weak = weakened_below_floor(diff.before, diff.after, floors[diff.use_case])
     if weak:
         violations.append(f"scores {_ranges(weak)} would be weaker than the security floor")
     return violations

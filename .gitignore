@@ -21,3 +21,6 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Eval runs with the template LLM (ADR-0036); real runs are kept.
+evals/runs/*-fake.json

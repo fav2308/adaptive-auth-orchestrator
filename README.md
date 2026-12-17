@@ -248,6 +248,16 @@ python -m orchestrator.cli patterns scan --use-case pix --lake data/lake        
 python -m orchestrator.cli patterns investigate --use-case pix --by analyst-01 --lake data/lake
 ```
 
+### Agent evals
+The agents' output is measured offline, never in unit tests (ADR-0036): a seeded SYNTHETIC lake,
+the active rules replayed over it, and one evaluator per agent. Runs by hand only, with your own
+credential and a cap of US$ 5 per run; personal data or labels sent to the model, or a proposal
+below the security floor, fail the run. See [evals/README.md](evals/README.md).
+```bash
+make eval-fake   # template LLM, free
+make eval        # real model (ant auth login, or ANTHROPIC_API_KEY)
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then
