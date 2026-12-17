@@ -145,6 +145,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     identity, then enrolls the face as bureau-checked (`FaceEnroller` port); failed goes to
     manual review; no bureau or no price keeps the review. Demo capture
     `capture-demo-bureau-ok`; reason codes and glossary entries (also `FACE_INSTEAD_OF_REVIEW`)
+  - Face bureau report and runbook (ADR-0031, step 5): shadow divergence kind
+    `review_to_face` (a review replaced by face under an approved rule; not `more_permissive`),
+    shadow report section and examples, `/inspect` label; backtest report
+    `docs/backtests/2026-12-17-face-bureau.md` (sensitivity to the go-live and to decision B);
+    runbook `docs/runbooks/shadow-policy-v5.md`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

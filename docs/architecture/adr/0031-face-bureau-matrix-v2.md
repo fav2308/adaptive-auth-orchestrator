@@ -140,8 +140,25 @@ Step 4b, the bureau selfie for a customer without a face (C):
 - **Not measured by the backtest.** The backtest assumes every customer has a face, so C has no
   effect there; the shadow run measures it.
 
-Next step:
-5. backtest report and activation runbook.
+Step 5, backtest report and activation runbook:
+- **Shadow divergence `review_to_face`.** In shadow, v5 turns active manual reviews into face
+  challenges. By strictness that is "more permissive", so the ADR-0029 criterion
+  `no_more_permissive` would have failed v5 by construction. A review replaced by a HIGH face
+  (or bureau selfie) whose shadow reason codes name one of these rules
+  (`FACE_INSTEAD_OF_REVIEW`, `BUREAU_SELFIE_WITHOUT_FACE`) is its own kind, `review_to_face`,
+  and does not count against the criterion. These are the product-owner rules, and a failed
+  challenge still ends in review. Any other laxer divergence is still `more_permissive`. The
+  shadow report counts the replaced reviews per day and per rule and lists the first ones to
+  sample in `/inspect`.
+- **Report** `docs/backtests/2026-12-17-face-bureau.md`:
+  - F replaces 91 of 124 credit reviews in 14 days, with the same stop rate.
+  - It costs R$ 0.67 per review saved.
+  - With matrix v1 (if B is wrong), F lets R$ 1.49 million of credit abuse through in 14 days.
+- **Runbook** `docs/runbooks/shadow-policy-v5.md`: shadow, then activation. Besides the five
+  report criteria, it adds three gates that no report can check:
+  - evidence for B (a pilot or the bureau's fraud data), because the shadow has no fraud labels;
+  - the bureau contract and the LGPD basis (DPIA);
+  - a sample of the replaced reviews.
 
 ## Consequences
 + Credit abuse can be stopped by a factor instead of the review queue, and customers without

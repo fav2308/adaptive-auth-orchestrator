@@ -118,7 +118,8 @@ review (ADR-0028; the rolling counter is in Redis with `AAO_IDEMPOTENCY_BACKEND=
 `policy-v5` (ADR-0031, draft, to be measured in shadow first) asks for face instead of manual
 review on a credit request when the customer's face was checked against the bureau, and a
 selfie checked against the face bureau, instead of manual review, for a profile change by a
-customer without an enrolled face (a pass enrolls the face).
+customer without an enrolled face (a pass enrolls the face). Shadow and activation, with the
+extra gates it needs: [`docs/runbooks/shadow-policy-v5.md`](docs/runbooks/shadow-policy-v5.md).
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -160,7 +161,8 @@ users and cost, overall, per use case and per attack scenario (ADR-0017). Report
 [attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md),
 [SIM check](docs/backtests/2026-12-16-sim-check.md),
 [face on profile change](docs/backtests/2026-12-16-profile-change-face.md),
-[new-account Pix limit](docs/backtests/2026-12-16-new-account-pix-limit.md). A fraud counts as
+[new-account Pix limit](docs/backtests/2026-12-16-new-account-pix-limit.md),
+[face bureau, `policy-v5`](docs/backtests/2026-12-17-face-bureau.md). A fraud counts as
 *stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
 (ADR-0025); a step-up with a factor the attacker defeats is only *challenged*. Matrix v2
 (ADR-0031, the default) counts a face as resisting credit abuse when the account was opened

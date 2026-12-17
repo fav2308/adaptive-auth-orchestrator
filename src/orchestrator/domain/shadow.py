@@ -3,13 +3,21 @@
 Pure: it reads the strings the audit trail stores, so decisions audited before ADR-0029 (no
 shadow factor) classify too. The promotion criterion "no divergence toward a more permissive
 decision" (ADR-0029) is ``kind == MORE_PERMISSIVE``.
+
+A manual review that the shadow replaces with a HIGH face challenge, because of a rule the
+product owner approved (ADR-0031: face instead of review on credit, bureau selfie for a
+customer without a face), is its own kind, ``REVIEW_TO_FACE``: it is what that policy is for,
+and a failed challenge still ends in manual review. Any other laxer outcome stays
+``MORE_PERMISSIVE``.
 """
 
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from orchestrator.domain.enums import AssuranceLevel, Outcome
+from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome
+from orchestrator.domain.face_instead_of_review import FACE_INSTEAD_OF_REVIEW
+from orchestrator.domain.otp_suspension import BUREAU_SELFIE_WITHOUT_FACE
 from orchestrator.domain.policy import OutcomeSpec
 
 
@@ -23,6 +31,13 @@ class DivergenceKind(StrEnum):
     FACTOR = "factor"
     #: The shadow failed or timed out: nothing to compare.
     ERROR = "error"
+    #: A manual review replaced by a HIGH face challenge under an approved rule (ADR-0031).
+    REVIEW_TO_FACE = "review_to_face"
+
+
+#: Reason codes of the rules that replace a manual review with a face challenge (ADR-0031).
+REVIEW_TO_FACE_REASONS = frozenset({FACE_INSTEAD_OF_REVIEW, BUREAU_SELFIE_WITHOUT_FACE})
+_FACES = frozenset({FactorType.FACE_BIOMETRICS.value, FactorType.FACE_BUREAU.value})
 
 
 #: ``(outcome, required_assurance, selected_factor)``; the assurance as its name
@@ -46,11 +61,16 @@ def _spec(outcome: str, assurance: str | int | None) -> OutcomeSpec:
 
 
 def divergence_kind(
-    active: Triple, shadow: Triple, *, compare_factor: bool = True
+    active: Triple,
+    shadow: Triple,
+    *,
+    compare_factor: bool = True,
+    shadow_reasons: tuple[str, ...] = (),
 ) -> DivergenceKind:
     """Compare both decisions; ``compare_factor=False`` for shadows audited before ADR-0029.
 
-    A shadow without an outcome (``{"error": ...}``) is ``ERROR``.
+    A shadow without an outcome (``{"error": ...}``) is ``ERROR``. ``shadow_reasons`` are
+    the shadow's reason codes, to recognize a review replaced by face (ADR-0031).
     """
     if shadow[0] is None or active[0] is None:
         return DivergenceKind.ERROR
@@ -59,10 +79,22 @@ def divergence_kind(
     if mine > theirs:
         return DivergenceKind.STRICTER
     if mine < theirs:
+        if _review_to_face(active, shadow, shadow_reasons):
+            return DivergenceKind.REVIEW_TO_FACE
         return DivergenceKind.MORE_PERMISSIVE
     if compare_factor and shadow[2] != active[2]:
         return DivergenceKind.FACTOR
     return DivergenceKind.NONE
+
+
+def _review_to_face(active: Triple, shadow: Triple, reasons: tuple[str, ...]) -> bool:
+    return (
+        active[0] == Outcome.MANUAL_REVIEW.value
+        and shadow[0] == Outcome.STEP_UP.value
+        and _level(shadow[1]) is AssuranceLevel.HIGH
+        and shadow[2] in _FACES
+        and not REVIEW_TO_FACE_REASONS.isdisjoint(reasons)
+    )
 
 
 def _field(data: object, key: str) -> Any:
@@ -84,4 +116,10 @@ def payload_divergence(payload: Mapping[str, Any]) -> DivergenceKind | None:
         _field(shadow, "required_assurance"),
         _field(shadow, "selected_factor"),
     )
-    return divergence_kind(active, mine, compare_factor="selected_factor" in shadow)
+    reasons = _field(shadow, "reason_codes")
+    return divergence_kind(
+        active,
+        mine,
+        compare_factor="selected_factor" in shadow,
+        shadow_reasons=tuple(str(c) for c in reasons) if isinstance(reasons, list) else (),
+    )
