@@ -64,8 +64,26 @@ Step 2, enrollment provenance:
 - The lookup still runs only where it ran before: a face challenge on the use cases named in
   `face_enrollment` (ADR-0027). Step 4 asks it for credit requests too (F).
 
+Step 3, matrix v2:
+- `attack-matrix-v2` keeps v1's `defeated` and adds `defeated_if_bureau_checked`. For credit
+  abuse, a bureau-checked face drops out of the defeated factors; nothing else changes. A
+  check can only remove defeated factors (validated), and an unknown attack still defeats
+  everything.
+- **Backtest provenance.** The plan was a new lake version with the provenance. It is
+  simpler, and needs no new lake, to derive it in the backtest: onboarding enrolls the face,
+  so an account opened (event time minus the bureau's account age) on or after a
+  counterfactual go-live (`--face-bureau-since`) has a checked face. Unknown age (bureau down)
+  counts as not checked (fail safe).
+- `backtest --attack-matrix` defaults to `attack-matrix-v2`. With no `--face-bureau-since`,
+  v2 judges exactly like v1 (the bureau is not live).
+- **Finding.** 14 days ending 2026-12-15, seed 42, bureau live since 2026-09-17, candidates
+  `rules-v3+policy-v3` and `rules-v3+policy-v4`: v2 gives the same numbers as v1 (stop rate
+  47.21% and 76.98%). All 93 credit-abuse events are on accounts the bureau would have
+  checked (they are new), against 6 of 1,358 legitimate credit requests. But every credit
+  abuse already goes to manual review, so no step-up reaches the matrix. Matrix v2 pays off
+  only when a policy asks for face instead of review, which is step 4 (F).
+
 Next steps:
-3. matrix v2, synthetic lake with provenance, backtest of v1 against v2;
 4. `policy-v5` in draft: the bureau selfie for customers without a face, and face instead of
    review on credit requests with a bureau-checked enrollment;
 5. backtest report and activation runbook.

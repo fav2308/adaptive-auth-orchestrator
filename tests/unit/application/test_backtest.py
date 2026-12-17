@@ -394,3 +394,70 @@ def test_the_new_account_pix_limit_holds_the_pix_over_the_limit() -> None:
     assert after.fraud_review == 1
     assert after.fraud_stopped == before.fraud_stopped + 1
     assert "Pix held by the new-account limit" in render_markdown(report)
+
+
+def _aged(days: int | None) -> Signals:
+    signals = _signals()
+    bureau = signals.bureau
+    assert bureau is not None
+    if days is None:
+        return signals.model_copy(update={"bureau": None})
+    return signals.model_copy(
+        update={"bureau": bureau.model_copy(update={"account_age_days": days})}
+    )
+
+
+def test_a_bureau_checked_face_counts_by_account_opening_date() -> None:
+    """ADR-0031: accounts opened since the bureau went live have a bureau-checked face."""
+    since = START - timedelta(days=30)
+    checked_only = AttackMatrix(
+        version="m-bureau",
+        defeated={"credit_abuse": frozenset({FactorType.TRANSACTIONAL_PASSWORD})},
+        defeated_if_bureau_checked={"credit_abuse": frozenset()},
+    )
+    items = [
+        _item(  # opened 10 days ago: checked, the password now resists
+            1,
+            fraud=True,
+            scenario="credit_abuse",
+            use_case=UseCase.CREDIT_REQUEST,
+            value="2000.00",
+            signals=_aged(10),
+            attack="a1",
+        ),
+        _item(  # opened long before the bureau: not checked
+            2,
+            fraud=True,
+            scenario="credit_abuse",
+            use_case=UseCase.CREDIT_REQUEST,
+            value="3000.00",
+            signals=_aged(900),
+            attack="a2",
+        ),
+    ]
+    backtester = Backtester(
+        _Source(items),
+        SYNTHETIC_CONSUMERS,
+        synthetic_price_catalog(),
+        attack_matrix=checked_only,
+        face_bureau_since=since,
+    )
+    assert [backtester.bureau_checked(i) for i in items] == [True, False]
+    assert not backtester.bureau_checked(_item(3, signals=_aged(None)))  # unknown age
+    report = backtester.run([V1], START, END, priced_at=FIXED_NOW)
+    overall = report.candidates[0].overall
+    assert overall.fraud_step_up_factors == {"transactional_password": 2}
+    assert overall.fraud_stopped == 1
+    assert overall.fraud_value_unstopped_brl == Decimal("3000.0000")
+    assert report.face_bureau_since == since
+    text = render_markdown(report)
+    assert f"accounts opened since {since.date().isoformat()} have a bureau-checked face" in text
+
+    # Not live: nobody is checked, and the report says so.
+    off = Backtester(
+        _Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog(), attack_matrix=checked_only
+    )
+    assert not off.bureau_checked(items[0])
+    report = off.run([V1], START, END, priced_at=FIXED_NOW)
+    assert report.candidates[0].overall.fraud_stopped == 0
+    assert "not live (no bureau-checked face)" in render_markdown(report)

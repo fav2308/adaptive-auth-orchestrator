@@ -420,6 +420,14 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "rules-v3+policy-v3",
         "rules-v3+policy-v4",
     ]
+    # Matrix v2 by default (ADR-0031); the bureau is not live unless a go-live is given.
+    assert saved["attack_matrix_version"] == "attack-matrix-v2"
+    assert saved["face_bureau_since"] is None
+    v1 = [*args[:-2], "--attack-matrix", "attack-matrix-v1", "--face-bureau-since", "2026-09-01"]
+    assert cli.main([*v1, "--candidate", "rules-v1:policy-v1"]) == 0
+    out = capsys.readouterr().out
+    assert "Attack matrix: attack-matrix-v1" in out
+    assert "accounts opened since 2026-09-01 have a bureau-checked face" in out
 
     custom = ["backtest", "--lake", str(lake), "--days", "99", "--end-date", "2026-12-14"]
     assert cli.main([*custom, "--refresh-hours", "6", "--candidate", "rules-v2:policy-v2"]) == 0
