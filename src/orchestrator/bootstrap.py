@@ -45,6 +45,7 @@ from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.llm_anthropic import AnthropicLlm
 from orchestrator.adapters.llm_fake import FakeLlm
+from orchestrator.adapters.llm_tracer_langfuse import LangfuseTracer
 from orchestrator.adapters.pix_volume_memory import InMemoryPixVolumeStore
 from orchestrator.adapters.pix_volume_redis import RedisPixVolumeStore
 from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
@@ -378,6 +379,22 @@ def llm_client(settings: Settings) -> LlmClient | None:
     return None
 
 
+def llm_tracer(settings: Settings) -> LangfuseTracer | None:
+    """The Langfuse tracer when host and both keys are set (ADR-0037); ``None``: off."""
+    parts = (settings.langfuse_host, settings.langfuse_public_key, settings.langfuse_secret_key)
+    if not any(parts):
+        return None
+    if not all(parts) or settings.langfuse_secret_key is None:
+        msg = "set AAO_LANGFUSE_HOST, AAO_LANGFUSE_PUBLIC_KEY and AAO_LANGFUSE_SECRET_KEY together"
+        raise ValueError(msg)
+    return LangfuseTracer(
+        str(settings.langfuse_host),
+        str(settings.langfuse_public_key),
+        settings.langfuse_secret_key.get_secret_value(),
+        timeout_s=settings.langfuse_timeout_s,
+    )
+
+
 def _explanations(
     settings: Settings,
     llm: LlmClient | None,
@@ -402,6 +419,8 @@ def _explanations(
         prices=prices,
         journal=journal,
         timeout_s=settings.llm_timeout_s,
+        tracer=llm_tracer(settings),
+        tracer_timeout_s=settings.langfuse_timeout_s,
     )
     return ExplanationService(
         audit=audit_log,

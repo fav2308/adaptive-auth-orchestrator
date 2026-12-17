@@ -31,6 +31,7 @@ from orchestrator.agents.runtime import AgentRunner
 from orchestrator.agents.tools import ScanWindow, pattern_tools
 from orchestrator.application.clock import utc_now
 from orchestrator.application.llm_gateway import LlmGateway
+from orchestrator.bootstrap import llm_tracer
 from orchestrator.cli_optimize import lake_window
 from orchestrator.config import Settings
 from orchestrator.domain.agents import RunTrigger
@@ -101,6 +102,8 @@ async def run_investigate(
             prices=prices,
             journal=PostgresDecisionJournal(engine),
             timeout_s=settings.llm_timeout_s,
+            tracer=llm_tracer(settings),
+            tracer_timeout_s=settings.langfuse_timeout_s,
         )
         runner = AgentRunner(
             gateway=gateway,

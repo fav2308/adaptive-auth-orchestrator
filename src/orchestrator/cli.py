@@ -28,6 +28,7 @@ from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRep
 from orchestrator.adapters.feature_store_redis import RedisFeatureStore
 from orchestrator.adapters.lake_backtest import LakeBacktestSource
 from orchestrator.adapters.lake_features import compute_snapshot
+from orchestrator.adapters.llm_tracer_langfuse import LangfuseError
 from orchestrator.adapters.policy_registry_memory import (
     DEFAULT_ACTIVE_VERSION,
     POLICIES_DIR,
@@ -73,6 +74,7 @@ from orchestrator.cli_otp import add_otp_commands, run_otp
 from orchestrator.cli_patterns import add_pattern_commands, run_investigate, run_scan
 from orchestrator.cli_providers import SlaBreachAlertError, add_provider_commands, run_providers
 from orchestrator.cli_review import add_review_commands, run_review
+from orchestrator.cli_tracing import add_tracing_commands, run_tracing
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
 from orchestrator.domain.attack_matrix import ATTACK_MATRICES, ATTACK_MATRIX_V3
@@ -664,6 +666,7 @@ def _parser() -> argparse.ArgumentParser:
     add_review_commands(groups)
     add_otp_commands(groups)
     add_provider_commands(groups)
+    add_tracing_commands(groups)
     return parser
 
 
@@ -699,6 +702,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
         return await run_investigate(args, url, settings, llm_client(settings))
     if args.group == "providers":
         return await run_providers(args)
+    if args.group == "tracing":
+        return await run_tracing(args, get_settings())
     if args.group == "lake":
         if args.command == "export":
             if args.batch_size < 1:
@@ -755,6 +760,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         InvestigationUnavailableError,
         DuplicateEntryError,
         NotSuspendedError,
+        LangfuseError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

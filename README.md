@@ -248,6 +248,16 @@ python -m orchestrator.cli patterns scan --use-case pix --lake data/lake        
 python -m orchestrator.cli patterns investigate --use-case pix --by analyst-01 --lake data/lake
 ```
 
+### LLM tracing (optional)
+Every LLM call can be traced to a self-hosted Langfuse for debugging prompts: one trace per
+agent run, masked text only, kept 30 days (ADR-0037). Off by default; the decision path is
+never traced.
+```bash
+make up-tracing      # the stack plus Langfuse on http://localhost:3000 (local SYNTHETIC login)
+# uncomment the AAO_LANGFUSE_* lines in .env, then: docker compose up -d api
+make trace-purge     # daily: delete traces older than 30 days
+```
+
 ### Agent evals
 The agents' output is measured offline, never in unit tests (ADR-0036): a seeded SYNTHETIC lake,
 the active rules replayed over it, and one evaluator per agent. Runs by hand only, with your own
