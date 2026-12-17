@@ -1,4 +1,5 @@
-.PHONY: install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
+PHONY_WEB := web-install web-dev web-check
+.PHONY: $(PHONY_WEB) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -91,3 +92,14 @@ down:
 
 run:
 	uvicorn orchestrator.main:app --reload
+
+# Operator dashboard (web/, Next.js). web-dev needs the API (make run) and an operator key, e.g.
+# AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 make web-dev
+web-install:
+	cd web && npm ci
+
+web-dev:
+	cd web && npm run dev
+
+web-check:
+	cd web && npm run check && npm run build

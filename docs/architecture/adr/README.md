@@ -43,3 +43,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0037 | LLM tracing to a self-hosted Langfuse: optional, masked text only, 30 days | Accepted |
 | 0038 | Operator access for the dashboard: keys with a role, separate from consumers | Accepted |
 | 0039 | Operator API (`/ops`): FinOps view of every cost center and the review desk | Accepted |
+| 0040 | Operator dashboard: Next.js as a BFF, pt-BR/en-US toggle, one role per instance | Accepted |

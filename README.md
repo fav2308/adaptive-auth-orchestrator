@@ -68,7 +68,17 @@ proposals, and the LLM spend by agent and cost center.
 
 ![Inspection page](docs/assets/inspect-page.png)
 
-### Operators (dashboard)
+### Operator dashboard
+`make up` also starts the dashboard, in Portuguese or English (switch at the top right):
+- FinOps: <http://localhost:3100>
+- Fraud analyst: <http://localhost:3101>
+
+Each instance acts with one operator key held on its server (SYNTHETIC demo keys by default).
+There is no login in v0.1, so keep it on a private network (ADR-0040). For development:
+`make web-install`, then `AAO_OPERATOR_KEY=<key> make web-dev` (port 3100, API at
+`AAO_API_URL`, default `http://localhost:8000`).
+
+### Operators (dashboard keys)
 People who use the dashboard have their own keys, separate from consumer keys, each with one
 role: `analyst` (review queue) or `finops` (spend of every cost center). See ADR-0038.
 ```bash
