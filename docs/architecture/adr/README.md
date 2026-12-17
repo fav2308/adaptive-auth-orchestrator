@@ -37,3 +37,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0031 | Face bureau; matrix v2 makes face resist credit abuse when the enrollment was checked | Accepted |
 | 0032 | A new account must have a bureau-checked face | Accepted |
 | 0033 | Legitimate new accounts in the synthetic lake | Accepted |
+| 0034 | A held Pix has a review deadline; past it, the Pix is denied | Accepted |

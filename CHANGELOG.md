@@ -165,6 +165,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Backtest segment by account age (`under_30_days`, `30_days_or_more`, `unknown`) and report
     `docs/backtests/2026-12-17-new-accounts.md`: `ACCOUNT_NEW`, the new-account Pix limit and
     face instead of review measured on legitimate new customers
+  - Review deadline for a held Pix (ADR-0034, step 1): 30 min by day (06:00-20:00 Brasília) and
+    60 min at night, `AAO_PIX_REVIEW_DEADLINE_DAY_MINUTES` / `_NIGHT_MINUTES`; the decision
+    returns and audits `review_deadline`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

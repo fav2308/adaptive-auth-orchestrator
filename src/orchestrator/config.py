@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     #: Since when onboarding enrolls a face checked against the face bureau (ADR-0032): an
     #: account opened from then on must have one. SYNTHETIC date, the bureau's go-live.
     face_onboarding_since: AwareDatetime | None = datetime(2026, 12, 17, tzinfo=UTC)
+    #: Deadline of a Pix held for manual review (ADR-0034): by day (06:00-20:00 Brasília) and
+    #: at night, in minutes. The Central Bank's fraud-analysis window; to confirm with legal.
+    pix_review_deadline_day_minutes: int = Field(default=30, ge=1, le=1440)
+    pix_review_deadline_night_minutes: int = Field(default=60, ge=1, le=1440)
 
     # Postgres-backed catalogs (prices, consumers) are served from memory and reloaded
     # at this interval; a deactivated consumer is rejected within one interval.
