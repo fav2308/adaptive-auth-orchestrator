@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     shadow_timeout_ms: int = 50
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
     factor_timeout_ms: int | None = None
+    # Face bureau (ADR-0031), in a challenge too; default: its contracted p99.
+    face_bureau_timeout_ms: int | None = None
 
     # Postgres-backed catalogs (prices, consumers) are served from memory and reloaded
     # at this interval; a deactivated consumer is rejected within one interval.

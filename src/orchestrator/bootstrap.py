@@ -155,6 +155,7 @@ def resolve_timeouts(settings: Settings) -> Timeouts:
         sim_check_ms=settings.sim_check_timeout_ms or contracted.sim_check_ms,
         face_enrollment_ms=settings.face_enrollment_timeout_ms or contracted.face_enrollment_ms,
         factor_ms=settings.factor_timeout_ms or contracted.factor_ms,
+        face_bureau_ms=settings.face_bureau_timeout_ms or contracted.face_bureau_ms,
     )
     stages = budget_stages(
         timeouts,

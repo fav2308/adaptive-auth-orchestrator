@@ -12,7 +12,11 @@ from uuid import UUID
 
 from orchestrator.adapters.simulators import SimulatorConfig, simulate_call, stable_unit
 from orchestrator.domain.enums import FactorType
-from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
+from orchestrator.domain.factor_results import (
+    BiometricVerification,
+    FaceBureauMatch,
+    OtpDispatch,
+)
 from orchestrator.domain.sla import SlaService
 from orchestrator.ports.providers import ProviderError
 
@@ -105,6 +109,44 @@ class BiometricsSimulator:
             passed=passed,
             provider_reference=_reference("bio", self.config.seed, subject_id, capture_reference),
             liveness_score=round(liveness, 4),
+        )
+
+
+@dataclass(frozen=True)
+class FaceBureauSimulator:
+    """Face bureau (ADR-0031): 1:1 with the document photo and a 1:N search. SYNTHETIC.
+
+    ``overrides`` pin the answer for specific capture references (demos and tests).
+    """
+
+    config: SimulatorConfig = _NO_LATENCY
+    match_rate: float = 0.97
+    overrides: Mapping[str, FaceBureauMatch] = field(default_factory=dict)
+    #: Capture references for which the bureau always fails.
+    failing_keys: frozenset[str] = frozenset()
+    name: str = "face-bureau-sim"
+    billable_item: str = SlaService.FACE_BUREAU_MATCH.value
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.match_rate <= 1.0:
+            msg = "match_rate must be in [0, 1]"
+            raise ValueError(msg)
+
+    async def match(self, subject_id: str, capture_reference: str) -> FaceBureauMatch:
+        await simulate_call(
+            self.config,
+            self.name,
+            capture_reference,
+            self.failing_keys,
+            SlaService.FACE_BUREAU_MATCH,
+        )
+        reference = _reference("fbu", self.config.seed, subject_id, capture_reference)
+        if capture_reference in self.overrides:
+            pinned = self.overrides[capture_reference]
+            return pinned.model_copy(update={"provider_reference": reference})
+        u = stable_unit(self.config.seed, self.name, "match", subject_id, capture_reference)
+        return FaceBureauMatch(
+            matched=u < self.match_rate, other_identities=0, provider_reference=reference
         )
 
 

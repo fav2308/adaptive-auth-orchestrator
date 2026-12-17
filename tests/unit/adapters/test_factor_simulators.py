@@ -3,18 +3,21 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from orchestrator.adapters.demo_profiles import DEMO_BUREAU_CAPTURES
 from orchestrator.adapters.factor_simulators import (
     DEMO_OTP_CODE,
     DEMO_TRANSACTIONAL_PASSWORD,
     BiometricsSimulator,
+    FaceBureauSimulator,
     OtpSimulator,
     TransactionalPasswordSimulator,
 )
 from orchestrator.adapters.simulators import SimulatorConfig
 from orchestrator.domain.enums import FactorType
-from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
+from orchestrator.domain.factor_results import BiometricVerification, FaceBureauMatch, OtpDispatch
 from orchestrator.ports.factors import (
     BiometricsProvider,
+    FaceBureauProvider,
     OtpProvider,
     TransactionalPasswordVerifier,
 )
@@ -135,3 +138,40 @@ def test_result_models_validate() -> None:
         OtpDispatch(channel=FactorType.OTP_SMS, provider_reference="")
     with pytest.raises(ValidationError):
         BiometricVerification(passed=True, provider_reference="bio-1", liveness_score=1.5)
+
+
+# --- Face bureau (ADR-0031) ---------------------------------------------------------------
+
+
+async def test_face_bureau_is_deterministic_and_keeps_only_a_reference() -> None:
+    bureau: FaceBureauProvider = FaceBureauSimulator()
+    assert bureau.billable_item == "face_bureau_match"
+    first = await bureau.match("subj-1", "capture-1")
+    assert first == await bureau.match("subj-1", "capture-1")
+    assert first.provider_reference.startswith("fbu-")
+    assert first.other_identities == 0
+    assert set(FaceBureauMatch.model_fields) == {
+        "matched", "other_identities", "provider_reference"
+    }  # fmt: skip
+    results = [
+        (await FaceBureauSimulator().match(f"subj-{n}", f"cap-{n}")).matched for n in range(400)
+    ]
+    assert 0.93 < sum(results) / len(results) < 1.0  # match_rate 0.97
+    assert not (await FaceBureauSimulator(match_rate=0.0).match("subj-1", "c")).matched
+
+
+async def test_face_bureau_pinned_answers_and_failures() -> None:
+    bureau = FaceBureauSimulator(overrides=DEMO_BUREAU_CAPTURES, failing_keys=frozenset({"down"}))
+    mismatch = await bureau.match("subj-1", "capture-demo-bureau-mismatch")
+    assert not mismatch.matched
+    duplicate = await bureau.match("subj-1", "capture-demo-bureau-duplicate")
+    assert duplicate.matched and duplicate.other_identities == 3
+    assert duplicate.provider_reference.startswith("fbu-")  # the consultation's own reference
+    with pytest.raises(ProviderError):
+        await bureau.match("subj-1", "down")
+    with pytest.raises(ProviderError):
+        await FaceBureauSimulator(config=ALWAYS_FAIL).match("subj-1", "c")
+    with pytest.raises(ValueError, match="match_rate"):
+        FaceBureauSimulator(match_rate=1.5)
+    with pytest.raises(ValidationError):
+        FaceBureauMatch(matched=True, other_identities=-1, provider_reference="fbu-x")

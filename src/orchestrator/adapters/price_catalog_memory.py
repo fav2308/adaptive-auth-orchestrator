@@ -25,6 +25,7 @@ SYNTHETIC_PRICE_FILES: tuple[Path, ...] = (
     SYNTHETIC_PRICE_FILE,
     CATALOGS_DIR / "prices/synthetic-llm-2026-12.toml",
     CATALOGS_DIR / "prices/synthetic-sim-2026-12.toml",
+    CATALOGS_DIR / "prices/synthetic-bureau-2026-12.toml",
 )
 
 

@@ -6,7 +6,11 @@ from uuid import uuid4
 import pytest
 
 from orchestrator.adapters import factor_simulators, simulators
-from orchestrator.adapters.factor_simulators import BiometricsSimulator, OtpSimulator
+from orchestrator.adapters.factor_simulators import (
+    BiometricsSimulator,
+    FaceBureauSimulator,
+    OtpSimulator,
+)
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,
@@ -88,6 +92,7 @@ async def test_each_call_samples_its_own_service(monkeypatch: pytest.MonkeyPatch
     face = BiometricsSimulator()
     await face.enrolled("subj-1")
     await face.verify("subj-1", "cap-1")
+    await FaceBureauSimulator().match("subj-1", "cap-1")
     otp = OtpSimulator()
     await otp.send(FactorType.OTP_WHATSAPP, uuid4(), "subj-1", 1)
     await otp.verify("otp-x", "123456")
@@ -97,6 +102,7 @@ async def test_each_call_samples_its_own_service(monkeypatch: pytest.MonkeyPatch
         ("sim-swap-sim", "sim_swap_check"),
         ("biometrics-sim", "face_enrollment"),
         ("biometrics-sim", "face_biometrics"),
+        ("face-bureau-sim", "face_bureau_match"),
         ("otp-sim", "otp_whatsapp"),
         ("otp-sim", "otp_sms"),  # the verify API follows the slower channel's contract
     ]
