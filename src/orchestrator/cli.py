@@ -279,6 +279,7 @@ DEFAULT_CANDIDATES = (
     "rules-v2:policy-v1",
     "rules-v3:policy-v1",
     "rules-v3:policy-v3",
+    "rules-v3:policy-v4",
 )
 
 

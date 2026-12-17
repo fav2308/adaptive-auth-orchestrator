@@ -15,6 +15,7 @@ from orchestrator.adapters.lake_generator import (
     GENERATOR_VERSION,
     LEGITIMATE,
     SCENARIOS,
+    SIM_SWAP,
     LakeBatch,
     LakeConfig,
     generate,
@@ -180,4 +181,27 @@ def test_networks_and_places_are_habitual_for_customers_and_new_for_attackers(
     event, _ = row_to_event(next(r for r in legit if r["geo_lat"] is not None))
     assert event.location is not None
     assert event.network_id is not None
-    assert GENERATOR_VERSION == "synthetic-lake-v3"
+    assert GENERATOR_VERSION == "synthetic-lake-v4"
+
+
+def test_the_carrier_answer_marks_sim_swaps() -> None:
+    """ADR-0026: SIM-swap rows show a change hours before; others rarely; some get no answer."""
+    rows = _rows(generate(SMALL.model_copy(update={"sim_check_outage_rate": 0.05})))
+    up = [r for r in rows if r["sim_check_up"]]
+    assert 0.9 < len(up) / len(rows) < 0.99
+    assert all(r["sim_days_since_change"] is None for r in rows if not r["sim_check_up"])
+    swaps = [r for r in up if r["label_scenario"] == SIM_SWAP]
+    assert swaps
+    assert {r["sim_days_since_change"] for r in swaps} <= {0, 1}
+    others = [r for r in up if r["label_scenario"] != SIM_SWAP]
+    changed = [r for r in others if r["sim_days_since_change"] is not None]
+    assert len(changed) < 0.02 * len(others)
+    assert all(0 <= r["sim_days_since_change"] < 30 for r in changed)
+
+
+def test_the_carrier_answer_does_not_move_the_other_columns(batch: LakeBatch) -> None:
+    """Hashed, not drawn: changing its rates leaves every other column as it was."""
+    other = generate(SMALL.model_copy(update={"sim_check_outage_rate": 0.3}))
+    for name in COLUMNS:
+        if not name.startswith("sim_"):
+            assert other.columns[name] == batch.columns[name], name

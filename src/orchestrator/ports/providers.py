@@ -1,8 +1,9 @@
-"""Ports for enrichment providers (device fingerprint, bureau/KYC)."""
+"""Ports for enrichment providers (device fingerprint, bureau/KYC, carrier SIM check)."""
 
 from typing import Protocol
 
 from orchestrator.domain.signals import BureauSignals, DeviceSignals
+from orchestrator.domain.sim_check import SimSignal
 
 
 class ProviderError(Exception):
@@ -30,4 +31,18 @@ class BureauProvider(Protocol):
 
     async def check(self, subject_id: str) -> BureauSignals:
         """Return KYC/fraud data for a pseudonymous subject, or raise ``ProviderError``."""
+        ...
+
+
+class SimSwapProvider(Protocol):
+    """Carrier SIM-change check for the subject's registered number (ADR-0026)."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def billable_item(self) -> str: ...
+
+    async def last_change(self, subject_id: str) -> SimSignal:
+        """When the SIM behind the subject's number last changed, or raise ``ProviderError``."""
         ...

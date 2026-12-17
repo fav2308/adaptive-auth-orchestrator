@@ -27,6 +27,7 @@ from orchestrator.adapters.demo_profiles import (
     DEMO_DEVICES,
     DEMO_FAILING_DEVICES,
     DEMO_FAILING_SUBJECTS,
+    DEMO_SIM_SWAPS,
     DEMO_SUBJECTS,
 )
 from orchestrator.adapters.factor_simulators import (
@@ -59,6 +60,7 @@ from orchestrator.adapters.price_catalog_postgres import (
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,
+    SimSwapSimulator,
     SimulatorConfig,
 )
 from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
@@ -131,6 +133,15 @@ def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
         ),
         prices=prices,
         timeout_ms=settings.provider_timeout_ms,
+        sim=SimSwapSimulator(
+            config=SimulatorConfig(
+                latency_ms=settings.sim_simswap_latency_ms,
+                failure_rate=settings.sim_failure_rate,
+                seed=settings.sim_seed,
+            ),
+            overrides=DEMO_SIM_SWAPS,
+        ),
+        sim_timeout_ms=settings.sim_check_timeout_ms,
     )
 
 

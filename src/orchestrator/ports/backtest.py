@@ -11,6 +11,10 @@ from typing import Protocol
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.features import FeatureSnapshot
 from orchestrator.domain.signals import Signals
+from orchestrator.domain.sim_check import SimSignal
+
+#: The carrier's answer when nothing is known: no change on record.
+NO_SIM_CHANGE = SimSignal()
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,9 @@ class LabeledEvent:
     is_fraud: bool
     scenario: str
     attack_id: str | None = None
+    #: What the carrier would answer about the SIM (ADR-0026); ``None``: no answer. Lakes
+    #: without this information read as "no change on record".
+    sim: SimSignal | None = NO_SIM_CHANGE
 
 
 class BacktestSource(Protocol):

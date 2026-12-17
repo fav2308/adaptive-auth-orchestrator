@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
+from orchestrator.domain.sim_check import SimSignal
 
 DEMO_DEVICES: Mapping[str, DeviceSignals] = MappingProxyType(
     {
@@ -48,6 +49,10 @@ DEMO_SUBJECTS: Mapping[str, BureauSignals] = MappingProxyType(
 #: Keys for which the simulated provider is always down.
 DEMO_FAILING_DEVICES: frozenset[str] = frozenset({"dev-demo-offline"})
 DEMO_FAILING_SUBJECTS: frozenset[str] = frozenset({"subj-demo-bureau-offline"})
+#: The carrier reports a SIM swap yesterday for this subject (ADR-0026).
+DEMO_SIM_SWAPS: Mapping[str, SimSignal] = MappingProxyType(
+    {"subj-demo-sim-swap": SimSignal(days_since_change=1)}
+)
 
 
 #: SYNTHETIC demo API keys, public on purpose: accepted only in memory mode or, once loaded

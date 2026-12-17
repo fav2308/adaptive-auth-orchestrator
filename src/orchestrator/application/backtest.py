@@ -38,12 +38,15 @@ from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, score
 from orchestrator.domain.scoring_v2 import RULES_V2, RULES_V3, FeatureView, score_v2
 from orchestrator.domain.signals import Signals
+from orchestrator.domain.sim_check import OTP_FACTORS, sim_check_exclusions
 from orchestrator.ports.backtest import BacktestSource, LabeledEvent
 from orchestrator.ports.price_catalog import PriceCatalog
 
 _CENTS = Decimal("0.0001")
 #: Billable item of each enrichment provider (the simulators of ADR-0004).
 ENRICHMENT_ITEMS: Mapping[str, str] = {"device-sim": "device_lookup", "bureau-sim": "bureau_check"}
+#: Billable item and provider of the carrier SIM check (ADR-0026).
+SIM_CHECK_ITEM: tuple[str, str] = ("sim_swap_check", "sim-swap-sim")
 
 
 @dataclass(frozen=True)
@@ -336,6 +339,11 @@ class Backtester:
             provider: self.prices.price_for(item, provider, priced_at).unit_cost_brl
             for provider, item in self.enrichment_items.items()
         }
+        sim_price = (
+            self.prices.price_for(*SIM_CHECK_ITEM, priced_at).unit_cost_brl
+            if any(r.candidate.policy.sim_check for r in runs)
+            else Decimal(0)
+        )
         needs_features = any(r.candidate.scorer.uses_features for r in runs)
         total = 0
         window = start
@@ -348,7 +356,7 @@ class Backtester:
                 enrichment = self._enrichment_cost(item.signals, enrichment_prices)
                 view = views.get(item.event.event_id, FeatureView(available=True))
                 for run in runs:
-                    self._decide(run, item, view, consumers, factor_costs, enrichment)
+                    self._decide(run, item, view, consumers, factor_costs, enrichment, sim_price)
             window = window_end
         prices_used = {entry.price_version for entry in unit_costs.values()}
         return BacktestReport(
@@ -392,6 +400,7 @@ class Backtester:
         consumers: Mapping[str, Consumer],
         factor_costs: Mapping[FactorType, Decimal],
         enrichment: Decimal,
+        sim_price: Decimal,
     ) -> None:
         event = item.event
         consumer = consumers.get(event.context.consumer_id)
@@ -399,6 +408,21 @@ class Backtester:
         assessment = run.candidate.scorer.run(event, item.signals, view)
         result = evaluate(event, assessment, run.candidate.policy, override=override)
         decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
+        rule = run.candidate.policy.sim_check
+        if rule is not None and decision.selected_factor in OTP_FACTORS:
+            if item.sim is not None:
+                enrichment += sim_price
+            excluded, reason = sim_check_exclusions(rule, item.sim)
+            if reason is not None:
+                decision, choice = finalize(
+                    event,
+                    assessment,
+                    result,
+                    self.factor_catalog,
+                    factor_costs,
+                    excluded=excluded,
+                    extra_reasons=(reason,),
+                )
         for tally in (
             run.overall,
             run.by_use_case[event.context.use_case.value],

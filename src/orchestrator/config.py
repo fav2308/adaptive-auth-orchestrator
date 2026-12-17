@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # Decision engine guardrails (see ADR-0002)
     decision_timeout_ms: int = 300
     provider_timeout_ms: int = 150
+    # Carrier SIM check (ADR-0026): only before an OTP, after enrichment, so its own timeout.
+    sim_check_timeout_ms: int = 100
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
     factor_timeout_ms: int = 2000
 
@@ -48,6 +50,7 @@ class Settings(BaseSettings):
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20
     sim_bureau_latency_ms: int = 40
+    sim_simswap_latency_ms: int = 30
     sim_failure_rate: float = 0.0
     sim_seed: int = 42
 

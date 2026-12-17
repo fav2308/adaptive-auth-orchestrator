@@ -28,6 +28,7 @@ from orchestrator.domain.signals import (
     ProviderStatus,
     Signals,
 )
+from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.backtest import LabeledEvent
 from tests.factories import FIXED_NOW, make_context, make_event
 from tests.unit.domain.test_features import device, subject
@@ -279,3 +280,47 @@ def test_reports_saved_before_the_attack_matrix_still_load() -> None:
     old = BacktestReport.model_validate(data)
     assert old.attack_matrix_version == ""
     assert old.candidates[0].overall.fraud_stopped == 0
+
+
+def test_the_sim_check_moves_a_sim_swap_off_otp() -> None:
+    """ADR-0026: with policy-v4, an OTP after a recent SIM change becomes biometrics."""
+    v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
+    v4 = load_policy_file(POLICIES_DIR / "policy-v4.toml")
+
+    def change(hour: int, sim: SimSignal | None, scenario: str = "sim_swap") -> LabeledEvent:
+        item = _item(hour, fraud=scenario != "legitimate", scenario=scenario, attack="s1")
+        context = make_context(
+            consumer_id="registry-app",
+            cost_center="CC-2210",
+            business_unit="registry",
+            use_case=UseCase.PROFILE_CHANGE,
+        )
+        event = item.event.model_copy(update={"context": context})
+        return LabeledEvent(
+            event=event,
+            signals=item.signals,
+            is_fraud=item.is_fraud,
+            scenario=item.scenario,
+            attack_id=item.attack_id if item.is_fraud else None,
+            sim=sim,
+        )
+
+    items = [
+        change(1, SimSignal(days_since_change=0)),
+        change(2, None),  # the carrier did not answer
+        change(3, SimSignal(), scenario="legitimate"),
+    ]
+    report = Backtester(_Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog()).run(
+        [Candidate(SCORERS["rules-v1"], v3), Candidate(SCORERS["rules-v1"], v4)],
+        START,
+        END,
+        priced_at=FIXED_NOW,
+    )
+    before, after = (c.overall for c in report.candidates)
+    assert before.fraud_step_up_factors == {"otp_whatsapp": 2}
+    assert before.fraud_stopped == 0
+    assert after.fraud_step_up_factors == {"face_biometrics": 2}
+    assert after.fraud_stopped == 2
+    # The legitimate user keeps the OTP; only the answered checks are billed (R$ 0.04 each).
+    assert after.legit_step_up_factors == {"otp_whatsapp": 1}
+    assert after.enrichment_cost_brl - before.enrichment_cost_brl == Decimal("0.0800")

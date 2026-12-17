@@ -59,6 +59,13 @@ REASON_GLOSSARY: dict[str, str] = {
     "SECURITY_FLOOR_BLOCK": "O piso de segurança bloqueou por um motivo grave.",
     "SECURITY_FLOOR_DENY": "O piso de segurança negou por score muito alto.",
     "NO_ELIGIBLE_FACTOR": "Nenhum fator disponível atinge a garantia exigida.",
+    "SIM_CHANGED_RECENTLY": (
+        "A operadora informa troca de chip recente: código por SMS ou WhatsApp não é usado."
+    ),
+    "SIM_CHECK_UNAVAILABLE": (
+        "A operadora não respondeu sobre o chip: por segurança, código por SMS ou WhatsApp "
+        "não é usado."
+    ),
 }
 
 _MAX_FACTORS = 32

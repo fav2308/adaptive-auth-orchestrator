@@ -60,9 +60,18 @@ _ALLOWED_FROM: Mapping[PolicyStatus, frozenset[PolicyStatus]] = {
 }
 
 
+#: Policy fields added after versions were registered. Left out of the hash when unset, so a
+#: version registered before them keeps its hash.
+_ADDED_LATER = ("sim_check",)
+
+
 def content_hash(policy: Policy) -> str:
     """SHA-256 of the canonical JSON of a policy (label included)."""
-    canonical = json.dumps(policy.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    data = policy.model_dump(mode="json")
+    for key in _ADDED_LATER:
+        if data.get(key) is None:
+            data.pop(key, None)
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 

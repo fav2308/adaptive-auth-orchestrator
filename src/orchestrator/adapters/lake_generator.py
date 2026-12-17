@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 
 from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
+from orchestrator.adapters.simulators import stable_unit
 from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, ProviderStatus, UseCase
@@ -43,7 +44,7 @@ from orchestrator.domain.signals import (
 #: subject with 15,000 events and 286 devices in 90 days).
 #: v3 (ADR-0023): network fingerprint and coarse location per event; subjects have habitual
 #: networks and places, attackers come from new ones.
-GENERATOR_VERSION = "synthetic-lake-v3"
+GENERATOR_VERSION = "synthetic-lake-v4"
 #: Most active legitimate subject, relative to the weight floor (Pareto minimum 1).
 MAX_ACTIVITY_WEIGHT = 40.0
 #: Chance that a legitimate event comes from the subject's new phone.
@@ -116,6 +117,10 @@ class LakeConfig(BaseModel):
     #: Share of events where each provider was down (signal missing, fail-safe paths).
     device_outage_rate: float = Field(default=0.01, ge=0.0, le=0.5)
     bureau_outage_rate: float = Field(default=0.005, ge=0.0, le=0.5)
+    #: Carrier SIM check (ADR-0026): share of events with no answer, and share of legitimate
+    #: events whose SIM changed in the last 30 days (new phone, lost chip).
+    sim_check_outage_rate: float = Field(default=0.005, ge=0.0, le=0.5)
+    sim_recent_change_rate: float = Field(default=0.004, ge=0.0, le=0.5)
 
     @property
     def start(self) -> datetime:
@@ -152,6 +157,8 @@ COLUMNS: tuple[str, ...] = (
     "network_id",
     "geo_lat",
     "geo_lon",
+    "sim_days_since_change",
+    "sim_check_up",
     "label_is_fraud",
     "label_scenario",
     "label_attack_id",
@@ -387,12 +394,27 @@ class _Generator:
             "network_id": context.network_id,
             "geo_lat": context.place[0] if context.place else None,
             "geo_lon": context.place[1] if context.place else None,
+            **self._sim(scenario),
             "label_is_fraud": scenario != LEGITIMATE,
             "label_scenario": scenario,
             "label_attack_id": attack_id,
         }
         for name, value in row.items():
             self.out.data[name].append(value)
+
+    def _sim(self, scenario: str) -> dict[str, Any]:
+        """The carrier's answer for this event. Hashed, not drawn: the other columns of the lake
+        stay the same as in synthetic-lake-v3."""
+        key = (self.config.seed, "sim", len(self.out.data["event_id"]))
+        up = stable_unit(*key, "up") >= self.config.sim_check_outage_rate
+        u = stable_unit(*key, "change")
+        if scenario == SIM_SWAP:
+            days: int | None = 0 if u < 0.7 else 1  # swapped at the carrier hours before
+        elif u < self.config.sim_recent_change_rate:
+            days = int(u / self.config.sim_recent_change_rate * 30)
+        else:
+            days = None
+        return {"sim_days_since_change": days if up else None, "sim_check_up": up}
 
     def _legitimate(self, subject: _Subject) -> None:
         rng = self.rng
