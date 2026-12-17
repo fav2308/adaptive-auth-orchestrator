@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration migrate seed lake lake-export features backtest up down run
+.PHONY: install lint type test test-integration migrate seed lake lake-export features backtest shadow-report up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -47,6 +47,11 @@ features:
 # Compare scorer+policy candidates on the last 14 days of data/lake (labels count, never decide).
 backtest:
 	python -m orchestrator.cli backtest --lake data/lake
+
+# Shadow policy report and promotion criteria over data/lake (ADR-0029); export first.
+REVIEW_CAPACITY ?= 40
+shadow-report:
+	python -m orchestrator.cli policies shadow-report --lake data/lake --review-capacity $(REVIEW_CAPACITY)
 
 up:
 	cp -n .env.example .env || true
