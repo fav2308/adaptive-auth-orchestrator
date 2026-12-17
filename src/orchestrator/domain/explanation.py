@@ -79,6 +79,14 @@ REASON_GLOSSARY: dict[str, str] = {
         "a alteração foi negada e o envio de códigos ficou suspenso."
     ),
     "OTP_RESTORED_BY_FACE": "A validação facial passou: o envio de códigos voltou a valer.",
+    "NEW_ACCOUNT_PIX_LIMIT": (
+        "Conta aberta há pouco tempo com Pix acima do limite das últimas 24 horas: "
+        "o Pix fica em espera para revisão manual."
+    ),
+    "NEW_ACCOUNT_PIX_VOLUME_UNAVAILABLE": (
+        "Conta aberta há pouco tempo e o total de Pix das últimas 24 horas não pôde ser lido: "
+        "por segurança, o Pix fica em espera para revisão manual."
+    ),
     "OTP_RESTORED_BY_ANALYST": ("Um analista liberou o envio de códigos após análise manual."),
 }
 

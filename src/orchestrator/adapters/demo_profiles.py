@@ -43,6 +43,10 @@ DEMO_SUBJECTS: Mapping[str, BureauSignals] = MappingProxyType(
         "subj-demo-kyc-rejected": BureauSignals(
             kyc_status=KycStatus.REJECTED, fraud_flags=2, account_age_days=10
         ),
+        # Account opened 5 days ago: its Pix fall under the new-account limit (ADR-0028).
+        "subj-demo-new-account": BureauSignals(
+            kyc_status=KycStatus.VERIFIED, fraud_flags=0, account_age_days=5
+        ),
     }
 )
 

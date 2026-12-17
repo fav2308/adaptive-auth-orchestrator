@@ -31,3 +31,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0025 | Attack x factor matrix; a fraud is stopped only by a factor that resists it | Accepted |
 | 0026 | Carrier SIM check before an OTP (policy-v4) | Accepted |
 | 0027 | Face on every profile change; a failed face suspends OTP (policy-v4) | Accepted |
+| 0028 | New-account Pix limit with manual review (policy-v4) | Accepted |

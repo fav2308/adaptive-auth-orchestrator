@@ -1,5 +1,8 @@
 # Backtest 2026-12-16: face on profile change and OTP suspension (SYNTHETIC data)
 
+> `policy-v4` later also got the new-account Pix limit (ADR-0028); its current numbers are in
+> [`2026-12-16-new-account-pix-limit.md`](2026-12-16-new-account-pix-limit.md).
+
 How it was produced (ADR-0027):
 ```bash
 make lake                       # default SYNTHETIC lake: seed 42, synthetic-lake-v4, ends 2026-12-16

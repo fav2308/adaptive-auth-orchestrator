@@ -42,6 +42,8 @@ from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.llm_anthropic import AnthropicLlm
 from orchestrator.adapters.llm_fake import FakeLlm
+from orchestrator.adapters.pix_volume_memory import InMemoryPixVolumeStore
+from orchestrator.adapters.pix_volume_redis import RedisPixVolumeStore
 from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
 from orchestrator.adapters.policy_registry_postgres import (
     PostgresPolicyRegistry,
@@ -91,6 +93,7 @@ from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.llm import LlmClient, LlmUnavailableError
+from orchestrator.ports.pix_volume import PixVolumeStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
 
@@ -199,6 +202,7 @@ def build_runtime(
     features: FeatureStore | None = None,
     llm: LlmClient | None = None,
     agent_store: AgentStore | None = None,
+    pix_volume: PixVolumeStore | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services.
 
@@ -225,6 +229,8 @@ def build_runtime(
         idempotency=idem,
         policies=policies,
         suspensions=challenge_store,
+        pix_volume=pix_volume or InMemoryPixVolumeStore(),
+        pix_volume_timeout_ms=settings.pix_volume_timeout_ms,
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
     )
@@ -344,6 +350,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         policies: PolicyRegistry | None = None
         features: FeatureStore | None = None
         agent_store: AgentStore | None = None
+        pix_volume: PixVolumeStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -370,6 +377,8 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             challenge_locks = RedisIdempotencyStore(
                 client, ttl=challenge_lock_ttl(settings), prefix="aao:challenge-lock"
             )
+            # Shared too: the new-account Pix limit sees every process's Pix (ADR-0028).
+            pix_volume = RedisPixVolumeStore(client)
         if settings.shadow_scoring:
             feature_client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(feature_client.aclose)
@@ -387,6 +396,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             policies=policies,
             features=features,
             agent_store=agent_store,
+            pix_volume=pix_volume,
         )
 
 

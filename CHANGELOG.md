@@ -79,6 +79,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `otp_suspension_event` (migration 0013) written by the journal; challenge dispatch never
     sends an OTP to a suspended subject; backtest simulates suspensions (`otp_suspensions`,
     `legit_otp_suspended_events`). Report `docs/backtests/2026-12-16-profile-change-face.md`
+  - New-account Pix limit (ADR-0028): `[new_account_pix_limit]` in `policy-v4` (account under
+    30 days, rolling 24 h Pix over R$ 3,000 → `manual_review`, `NEW_ACCOUNT_PIX_LIMIT`); online
+    counter `PixVolumeStore` (Redis sorted set per subject, in-memory locally) counting Pix
+    allowed or stepped up; unknown age counts as new, an unreadable counter sends a new account
+    to review (`NEW_ACCOUNT_PIX_VOLUME_UNAVAILABLE`); `AAO_PIX_VOLUME_TIMEOUT_MS`. Report
+    `docs/backtests/2026-12-16-new-account-pix-limit.md`: mule value not stopped R$ 220k → R$ 35k
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

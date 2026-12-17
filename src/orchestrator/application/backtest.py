@@ -15,7 +15,7 @@ Two views of fraud (ADR-0025):
 """
 
 import hashlib
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -29,12 +29,13 @@ from orchestrator.domain.attack_matrix import ATTACK_MATRIX_V1, AttackMatrix
 from orchestrator.domain.challenge import DEFAULT_MAX_ATTEMPTS
 from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.enums import FactorType, Outcome
+from orchestrator.domain.enums import FactorType, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factors import FACTOR_CATALOG_V1, FactorChoice, FactorSpec
 from orchestrator.domain.features import FEATURE_SET_VERSION
 from orchestrator.domain.finalize import finalize
 from orchestrator.domain.otp_suspension import OTP_SUSPENDED
+from orchestrator.domain.pix_limit import COUNTED_OUTCOMES, applies, hold_for_review, limit_reason
 from orchestrator.domain.policy import Policy, evaluate
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.risk import RiskAssessment
@@ -119,6 +120,9 @@ class Metrics(BaseModel):
     #: off OTP because of one (ADR-0027). Defaults keep older reports loadable.
     otp_suspensions: int = 0
     legit_otp_suspended_events: int = 0
+    #: Pix held for review by the new-account limit (ADR-0028), all and legitimate only.
+    pix_limit_reviews: int = 0
+    legit_pix_limit_reviews: int = 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -243,6 +247,8 @@ class _Tally:
                     "fraud_stopped",
                     "otp_suspensions",
                     "legit_otp_suspended_events",
+                    "pix_limit_reviews",
+                    "legit_pix_limit_reviews",
                 )
             },
             attacks_stopped=len(self.attacks_stopped),
@@ -309,6 +315,10 @@ class _Run:
     candidate: Candidate
     #: Subjects whose OTP is suspended in this replay (ADR-0027).
     suspended: set[str] = field(default_factory=set)
+    #: Counted Pix per subject, oldest first, for the new-account limit (ADR-0028).
+    pix: defaultdict[str, deque[tuple[datetime, Decimal]]] = field(
+        default_factory=lambda: defaultdict(deque)
+    )
     overall: _Tally = field(default_factory=_Tally)
     by_use_case: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
     by_scenario: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
@@ -429,6 +439,10 @@ class Backtester:
         assessment = run.candidate.scorer.run(event, item.signals, view)
         result = evaluate(event, assessment, run.candidate.policy, override=override)
         decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
+        held = self._pix_limit(run, item, decision)
+        limited = held is not decision
+        if limited:
+            decision, choice = held, None
         excluded: frozenset[FactorType] = frozenset()
         reasons: tuple[str, ...] = ()
         moved_off_otp = False
@@ -459,6 +473,12 @@ class Backtester:
                     extra_reasons=(*reasons, reason),
                 )
         suspended_now = self._face_outcome(run, item, decision)
+        if (
+            event.context.use_case is UseCase.PIX
+            and event.value_brl is not None
+            and decision.outcome in COUNTED_OUTCOMES
+        ):
+            run.pix[event.subject_id].append((event.timestamp, event.value_brl))
         for tally in (
             run.overall,
             run.by_use_case[event.context.use_case.value],
@@ -468,6 +488,25 @@ class Backtester:
             tally.add(item, decision, choice, self.attack_matrix)
             tally.counts["otp_suspensions"] += suspended_now
             tally.counts["legit_otp_suspended_events"] += moved_off_otp and not item.is_fraud
+            tally.counts["pix_limit_reviews"] += limited
+            tally.counts["legit_pix_limit_reviews"] += limited and not item.is_fraud
+
+    @staticmethod
+    def _pix_limit(run: _Run, item: LabeledEvent, decision: Decision) -> Decision:
+        """The new-account Pix limit (ADR-0028) on the replay's own rolling window."""
+        rule = run.candidate.policy.new_account_pix_limit
+        event = item.event
+        bureau = item.signals.bureau
+        age = bureau.account_age_days if bureau else None
+        if rule is None or event.value_brl is None or not applies(rule, event, age):
+            return decision
+        window = run.pix[event.subject_id]
+        since = event.timestamp - timedelta(hours=rule.window_hours)
+        while window and window[0][0] <= since:
+            window.popleft()
+        total = sum((value for _, value in window), Decimal(0))
+        reason = limit_reason(rule, event.value_brl, total)
+        return decision if reason is None else hold_for_review(decision, reason)
 
     def _face_outcome(self, run: _Run, item: LabeledEvent, decision: Decision) -> bool:
         """Simulate the face challenge's end and its effect on OTP (ADR-0027).
@@ -511,6 +550,8 @@ _ROWS: tuple[tuple[str, str, str], ...] = (
     ("legit_mean_friction", "Legit mean friction (0-5)", "number"),
     ("legit_denied", "Legit events denied", "number"),
     ("legit_review", "Legit events sent to review", "number"),
+    ("pix_limit_reviews", "Pix held by the new-account limit", "number"),
+    ("legit_pix_limit_reviews", "Legit Pix held by the new-account limit", "number"),
     ("otp_suspensions", "OTP suspensions (failed face on profile change)", "number"),
     ("legit_otp_suspended_events", "Legit events moved off OTP by a suspension", "number"),
     ("cost_per_1k_events_brl", "Estimated cost per 1k events (BRL)", "number"),
