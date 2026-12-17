@@ -14,8 +14,11 @@ from typing import Any
 from pydantic import JsonValue
 
 from orchestrator.application.backtest import Backtester, Candidate, Metrics, Scorer
+from orchestrator.domain.enums import UseCase
+from orchestrator.domain.patterns import PatternThresholds
 from orchestrator.domain.policy import Policy
 from orchestrator.ports.lake_reader import LakeReader, LakeReadError
+from orchestrator.ports.pattern_source import PatternSource
 
 ToolFn = Callable[..., Awaitable[JsonValue]]
 
@@ -162,12 +165,45 @@ def backtest_tools(
     return {tool.name: tool}
 
 
+@dataclass(frozen=True, slots=True)
+class ScanWindow:
+    start: datetime
+    end: datetime
+    thresholds: PatternThresholds = field(default_factory=PatternThresholds)
+
+
+def pattern_tools(source: PatternSource, window: ScanWindow) -> dict[str, AgentTool]:
+    """``pattern_scan``: the deterministic detectors over one use case and a fixed window."""
+
+    async def pattern_scan(use_case: str) -> JsonValue:
+        findings = await asyncio.to_thread(
+            source.scan, UseCase(use_case), window.start, window.end, window.thresholds
+        )
+        return {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "use_case": use_case,
+            "thresholds": window.thresholds.model_dump(mode="json"),
+            "findings": [f.model_dump(mode="json") for f in findings],
+        }
+
+    tool = AgentTool(
+        "pattern_scan",
+        "Run the fixed pattern detectors (no labels) over one use case of the window.",
+        pattern_scan,
+        {"use_case": "the use case to scan"},
+    )
+    return {tool.name: tool}
+
+
 __all__ = [
     "BACKTEST_METRICS",
     "AgentTool",
     "BacktestWindow",
     "LakeReadError",
+    "ScanWindow",
     "backtest_tools",
     "lake_tools",
     "metrics_view",
+    "pattern_tools",
 ]

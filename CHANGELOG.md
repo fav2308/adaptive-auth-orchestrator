@@ -174,6 +174,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     after the deadline is recorded with `late` (migration 0015, lake column) and does not
     release the Pix. The review queue puts live deadlines first; `review queue` and `/inspect`
     show the deadline
+  - Pattern investigator (ADR-0035, Phase 3 step 11): five fixed DuckDB detectors without
+    labels (shared device, shared network, Pix burst, young accounts with high Pix volume,
+    daily risk-signal spikes) and an agent whose hypotheses must cite the findings (one retry,
+    then the run fails); the model gets no example ids; a `pattern_report` proposal changes
+    nothing; `patterns scan` and `patterns investigate`
   - Review queue sizing (ADR-0034, step 3): `review-load` replays the lake and reports held Pix
     by Brasília hour, analysts by Erlang C and a replay of the real arrivals through 1, 2, ...
     analysts on duty (expired held Pix, legitimate ones among them); `Backtester.observer`;

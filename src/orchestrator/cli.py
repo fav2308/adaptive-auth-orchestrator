@@ -43,6 +43,7 @@ from orchestrator.adapters.price_catalog_memory import (
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
 from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
+from orchestrator.agents.pattern_investigator import InvestigationUnavailableError
 from orchestrator.agents.policy_optimizer import (
     OptimizationUnavailableError,
     PolicyNotFoundError,
@@ -69,6 +70,7 @@ from orchestrator.application.shadow_report import render_markdown as render_sha
 from orchestrator.bootstrap import llm_client
 from orchestrator.cli_optimize import add_optimize_command, run_optimize
 from orchestrator.cli_otp import add_otp_commands, run_otp
+from orchestrator.cli_patterns import add_pattern_commands, run_investigate, run_scan
 from orchestrator.cli_providers import SlaBreachAlertError, add_provider_commands, run_providers
 from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
@@ -655,6 +657,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     k_seed.add_argument("--approved-by", required=True)
     _add_policy_commands(groups)
+    add_pattern_commands(groups)
     _add_lake_commands(groups)
     _add_feature_commands(groups)
     _add_backtest_command(groups)
@@ -689,6 +692,11 @@ async def _run(args: argparse.Namespace, url: str) -> str:
         return _backtest(args)
     if args.group == "review-load":
         return _review_load(args)
+    if args.group == "patterns":
+        if args.command == "scan":
+            return run_scan(args)
+        settings = get_settings()
+        return await run_investigate(args, url, settings, llm_client(settings))
     if args.group == "providers":
         return await run_providers(args)
     if args.group == "lake":
@@ -744,6 +752,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         OpinionUnavailableError,
         PolicyNotFoundError,
         OptimizationUnavailableError,
+        InvestigationUnavailableError,
         DuplicateEntryError,
         NotSuspendedError,
     ) as exc:

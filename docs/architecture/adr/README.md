@@ -38,3 +38,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0032 | A new account must have a bureau-checked face | Accepted |
 | 0033 | Legitimate new accounts in the synthetic lake | Accepted |
 | 0034 | A held Pix has a review deadline; past it, the Pix is denied | Accepted |
+| 0035 | Pattern investigator: fixed detectors find, the model only explains | Accepted |
