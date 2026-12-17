@@ -227,6 +227,14 @@ class CaseReviewService:
         pending = await self.reviews.pending(limit, now=self.clock())
         return [await self._case(e) for e in pending]
 
+    async def pending_case(self, event_id: UUID) -> tuple[PendingCase, DecisionFacts]:
+        """The pending case of ``event_id`` and the facts of its decision.
+
+        Raises ``CaseNotFoundError`` when there is none, or it was already reviewed."""
+        entry = await self._pending(event_id)
+        facts = DecisionFacts.from_audit(entry.audit_id, entry.timestamp, entry.payload)
+        return await self._case(entry), facts
+
     async def suggest(
         self, event_id: UUID, *, requested_by: str, refresh: bool = False
     ) -> SuggestedOpinion:

@@ -8,6 +8,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     only, append-only (migration 0016); `operators create|revoke|list|seed-demo`; SYNTHETIC demo
     keys per role; `GET /ops/me`; `require_role` dependency (401 without a valid key, 403 with
     the wrong role)
+  - Operator API (ADR-0039): `GET /ops/showback` (every cost center, JSON or CSV, spend of
+    unregistered cost centers included), `GET /ops/llm-costs`, `GET /ops/reviews` (queue by
+    deadline, `deadline_passed`), `GET /ops/reviews/{event_id}` (facts, cached explanation),
+    `POST .../opinion` and `POST .../verdict` with `Idempotency-Key`; the reviewer comes from
+    the operator key
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

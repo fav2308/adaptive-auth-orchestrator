@@ -1,4 +1,4 @@
-"""Showback use case: the report of the caller's cost center for one budget month."""
+"""Showback use cases: the caller's cost center (consumers), or every one (FinOps)."""
 
 from dataclasses import dataclass
 
@@ -35,3 +35,29 @@ class ShowbackService:
             lines=await self.costs.showback(consumer.cost_center, month),
             alerts=await self.costs.budget_alerts(month),
         )
+
+
+#: Business unit shown for spend whose cost center has no active consumer any more.
+UNREGISTERED = "unregistered"
+
+
+async def showback_all(
+    costs: CostLedger, consumers: ConsumerRegistry, period: str
+) -> list[ShowbackReport]:
+    """Showback of every cost center for one month: registered ones, and any other that
+    recorded spend (a cost center whose consumers were all deactivated still shows)."""
+    alerts = await costs.budget_alerts(period)
+    centers = dict(await consumers.cost_centers())
+    for cost_center in await costs.spend_by_cost_center(period):
+        centers.setdefault(cost_center, UNREGISTERED)
+    return [
+        build_report(
+            period=period,
+            cost_center=cost_center,
+            business_unit=business_unit,
+            budget=await consumers.budget_for(cost_center),
+            lines=await costs.showback(cost_center, period),
+            alerts=alerts,
+        )
+        for cost_center, business_unit in sorted(centers.items())
+    ]

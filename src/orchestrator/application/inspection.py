@@ -1,5 +1,6 @@
 """Read-only views over the append-only facts, for the local inspection page."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -8,13 +9,14 @@ from uuid import UUID
 from pydantic import BaseModel, JsonValue
 
 from orchestrator.application.clock import Clock, utc_now
+from orchestrator.application.showback import showback_all
 from orchestrator.domain.agents import AgentRun, RunStatus
 from orchestrator.domain.audit import AuditEntry, verify_chain
 from orchestrator.domain.budget import budget_period
 from orchestrator.domain.challenge import derive_state, final_outcome
 from orchestrator.domain.cost import CostSummaryRow
 from orchestrator.domain.shadow import payload_divergence
-from orchestrator.domain.showback import ShowbackReport, build_report
+from orchestrator.domain.showback import ShowbackReport
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.challenge_store import ChallengeStore
@@ -238,25 +240,7 @@ class InspectionService:
 
     async def agent_costs(self, limit: int = 500) -> AgentCostReport:
         """LLM use and cost of the last ``limit`` runs, by agent and by cost center."""
-        runs = await self.agents.recent_runs(limit) if self.agents else ()
-        by_agent: dict[str, AgentCostRow] = {}
-        by_center: dict[str, Decimal] = {}
-        for run in runs:
-            row = by_agent.setdefault(run.agent, AgentCostRow(agent=run.agent))
-            row.runs += 1
-            row.completed += run.status is RunStatus.COMPLETED
-            row.llm_calls += run.usage.llm_calls
-            row.input_tokens += run.usage.input_tokens
-            row.output_tokens += run.usage.output_tokens
-            row.cost_brl += run.usage.cost_brl
-            center = run.context.cost_center
-            by_center[center] = by_center.get(center, Decimal(0)) + run.usage.cost_brl
-        return AgentCostReport(
-            runs=len(runs),
-            by_agent=sorted(by_agent.values(), key=lambda r: r.agent),
-            by_cost_center=dict(sorted(by_center.items())),
-            total_brl=sum(by_center.values(), Decimal("0.0000")),
-        )
+        return agent_cost_report(await self.agents.recent_runs(limit) if self.agents else ())
 
     async def recent_decisions(self, limit: int = 50) -> list[DecisionView]:
         entries = await self.audit.recent(limit=limit, type=DECISION_AUDIT_TYPE)
@@ -304,20 +288,8 @@ class InspectionService:
         return views
 
     async def budgets(self, period: str | None = None) -> list[ShowbackReport]:
-        """Showback of every registered cost center for one month (FinOps view)."""
-        month = period or budget_period(self.clock())
-        alerts = await self.costs.budget_alerts(month)
-        return [
-            build_report(
-                period=month,
-                cost_center=cost_center,
-                business_unit=business_unit,
-                budget=await self.consumers.budget_for(cost_center),
-                lines=await self.costs.showback(cost_center, month),
-                alerts=alerts,
-            )
-            for cost_center, business_unit in await self.consumers.cost_centers()
-        ]
+        """Showback of every cost center for one month (FinOps view)."""
+        return await showback_all(self.costs, self.consumers, period or budget_period(self.clock()))
 
     async def decision_detail(self, event_id: UUID) -> list[AuditEntry]:
         return list(await self.audit.for_event(event_id))
@@ -341,3 +313,25 @@ class InspectionService:
                 break
             sequence += _VERIFY_PAGE
         return ChainStatus(valid=verify_chain(entries), entries=len(entries))
+
+
+def agent_cost_report(runs: Sequence[AgentRun]) -> AgentCostReport:
+    """LLM use and cost of ``runs``, by agent and by cost center."""
+    by_agent: dict[str, AgentCostRow] = {}
+    by_center: dict[str, Decimal] = {}
+    for run in runs:
+        row = by_agent.setdefault(run.agent, AgentCostRow(agent=run.agent))
+        row.runs += 1
+        row.completed += run.status is RunStatus.COMPLETED
+        row.llm_calls += run.usage.llm_calls
+        row.input_tokens += run.usage.input_tokens
+        row.output_tokens += run.usage.output_tokens
+        row.cost_brl += run.usage.cost_brl
+        center = run.context.cost_center
+        by_center[center] = by_center.get(center, Decimal(0)) + run.usage.cost_brl
+    return AgentCostReport(
+        runs=len(runs),
+        by_agent=sorted(by_agent.values(), key=lambda r: r.agent),
+        by_cost_center=dict(sorted(by_center.items())),
+        total_brl=sum(by_center.values(), Decimal("0.0000")),
+    )

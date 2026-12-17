@@ -129,6 +129,15 @@ def subject_ref(decision_audit_id: UUID) -> str:
     return f"decision:{decision_audit_id}"
 
 
+async def cached_explanation(store: AgentStore, decision_audit_id: UUID) -> Explanation | None:
+    """The explanation already generated for a decision, if any; never calls the model."""
+    agent = DecisionExplainer()
+    cached = await store.latest_proposal(agent.name, KIND, subject_ref(decision_audit_id))
+    if cached is None or cached.payload.get("agent_version") != agent.version:
+        return None
+    return Explanation.model_validate(cached.payload["explanation"])
+
+
 def facts_message(facts: DecisionFacts) -> MaskedText:
     """The user message: the facts as JSON after a fixed marker, masked."""
     body = masked_json(facts.model_dump(mode="json", exclude={"decision_audit_id"}))
