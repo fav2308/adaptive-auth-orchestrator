@@ -23,7 +23,11 @@ from pydantic import BaseModel, Field, model_validator
 from orchestrator.domain.consumer import ConsumerPolicyOverride
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
-from orchestrator.domain.otp_suspension import FaceEnrollmentRule, OtpSuspensionRule
+from orchestrator.domain.otp_suspension import (
+    FaceEnrollmentRule,
+    FaceInsteadOfReviewRule,
+    OtpSuspensionRule,
+)
 from orchestrator.domain.pix_limit import NewAccountPixLimit
 from orchestrator.domain.primitives import BRL, FROZEN, ReasonCode, UnitInterval, VersionLabel
 from orchestrator.domain.risk import MAX_SCORE, RiskAssessment
@@ -118,6 +122,8 @@ class Policy(BaseModel):
     otp_suspension: OtpSuspensionRule | None = None
     #: Without an enrolled face, go to manual review (ADR-0027); ``None``: no check.
     face_enrollment: FaceEnrollmentRule | None = None
+    #: Face instead of a score-band review when the face is bureau-checked (ADR-0031).
+    face_instead_of_review: FaceInsteadOfReviewRule | None = None
     #: Hold the Pix of new accounts above a rolling limit (ADR-0028); ``None``: no limit.
     new_account_pix_limit: NewAccountPixLimit | None = None
 

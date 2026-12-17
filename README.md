@@ -115,6 +115,8 @@ that fails all attempts suspends OTP for the customer until they pass a face cha
 analyst lifts it (`python -m orchestrator.cli otp restore <subject_id> --by <analyst>`). And a
 Pix from an account under 30 days that takes its 24 h Pix total over R$ 3,000 goes to manual
 review (ADR-0028; the rolling counter is in Redis with `AAO_IDEMPOTENCY_BACKEND=redis`).
+`policy-v5` (ADR-0031, draft, to be measured in shadow first) asks for face instead of manual
+review on a credit request when the customer's face was checked against the bureau.
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired

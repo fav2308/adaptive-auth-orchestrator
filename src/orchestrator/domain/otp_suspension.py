@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
@@ -60,6 +60,20 @@ class FaceEnrollmentRule(BaseModel):
     manual_review_without_face: tuple[UseCase, ...]
 
     @field_validator("manual_review_without_face")
+    @classmethod
+    def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
+        return _canonical_use_cases(value)
+
+
+class FaceInsteadOfReviewRule(BaseModel):
+    """Part of a policy: on these use cases, a score-band manual review becomes a face 1:1
+    challenge when the customer's face was checked against the bureau (ADR-0031)."""
+
+    model_config = FROZEN
+
+    use_cases: tuple[UseCase, ...] = Field(min_length=1)
+
+    @field_validator("use_cases")
     @classmethod
     def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
         return _canonical_use_cases(value)

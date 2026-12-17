@@ -134,6 +134,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Attack matrix v2 (ADR-0031, step 3): a bureau-checked face resists credit abuse;
     `backtest --attack-matrix` (default `attack-matrix-v2`) and `--face-bureau-since`
     (counterfactual go-live; accounts opened since then have a checked face)
+  - Face instead of review on credit (ADR-0031, step 4a, decision F): `policy-v5` (draft) adds
+    `[face_instead_of_review]`; a credit request in the manual-review band asks for face 1:1
+    when the enrollment is bureau-checked (degraded signals, floor blocks and no answer keep the
+    review); reason code `FACE_INSTEAD_OF_REVIEW`, audit section `face_instead_of_review`;
+    backtest rows for swapped reviews; `rules-v3:policy-v5` among the default candidates
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

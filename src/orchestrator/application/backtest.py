@@ -31,6 +31,11 @@ from orchestrator.domain.consumer import Consumer
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.face_instead_of_review import (
+    NOT_FACE,
+    eligible,
+    face_instead_of_review,
+)
 from orchestrator.domain.factors import FACTOR_CATALOG_V1, FactorChoice, FactorSpec
 from orchestrator.domain.features import FEATURE_SET_VERSION
 from orchestrator.domain.finalize import finalize
@@ -123,6 +128,10 @@ class Metrics(BaseModel):
     #: Pix held for review by the new-account limit (ADR-0028), all and legitimate only.
     pix_limit_reviews: int = 0
     legit_pix_limit_reviews: int = 0
+    #: Score-band reviews swapped for face on a bureau-checked face (ADR-0031), all and
+    #: legitimate only. Defaults keep older reports loadable.
+    reviews_swapped_for_face: int = 0
+    legit_reviews_swapped_for_face: int = 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -251,6 +260,8 @@ class _Tally:
                     "legit_otp_suspended_events",
                     "pix_limit_reviews",
                     "legit_pix_limit_reviews",
+                    "reviews_swapped_for_face",
+                    "legit_reviews_swapped_for_face",
                 )
             },
             attacks_stopped=len(self.attacks_stopped),
@@ -447,6 +458,17 @@ class Backtester:
         assessment = run.candidate.scorer.run(event, item.signals, view)
         result = evaluate(event, assessment, run.candidate.policy, override=override)
         decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
+        swapped = eligible(
+            run.candidate.policy.face_instead_of_review,
+            event.context.use_case,
+            result,
+            assessment.reason_codes,
+        ) and self.bureau_checked(item)
+        if swapped:
+            result = face_instead_of_review(result)
+            decision, choice = finalize(
+                event, assessment, result, self.factor_catalog, factor_costs, excluded=NOT_FACE
+            )
         held = self._pix_limit(run, item, decision)
         limited = held is not decision
         if limited:
@@ -500,6 +522,8 @@ class Backtester:
             tally.counts["legit_otp_suspended_events"] += moved_off_otp and not item.is_fraud
             tally.counts["pix_limit_reviews"] += limited
             tally.counts["legit_pix_limit_reviews"] += limited and not item.is_fraud
+            tally.counts["reviews_swapped_for_face"] += swapped
+            tally.counts["legit_reviews_swapped_for_face"] += swapped and not item.is_fraud
 
     def bureau_checked(self, item: LabeledEvent) -> bool:
         """Was the subject's face checked against the bureau when the account was opened?
@@ -577,6 +601,8 @@ _ROWS: tuple[tuple[str, str, str], ...] = (
     ("legit_review", "Legit events sent to review", "number"),
     ("pix_limit_reviews", "Pix held by the new-account limit", "number"),
     ("legit_pix_limit_reviews", "Legit Pix held by the new-account limit", "number"),
+    ("reviews_swapped_for_face", "Reviews swapped for face (bureau-checked face)", "number"),
+    ("legit_reviews_swapped_for_face", "Legit reviews swapped for face", "number"),
     ("otp_suspensions", "OTP suspensions (failed face on profile change)", "number"),
     ("legit_otp_suspended_events", "Legit events moved off OTP by a suspension", "number"),
     ("cost_per_1k_events_brl", "Estimated cost per 1k events (BRL)", "number"),
