@@ -114,6 +114,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `latency_ms` (migration `0014`); the challenge audit entry carries the consumption context;
     new lake table `provider_calls`, one row per lookup, dispatch or verify (decision, shadow,
     challenge)
+  - `providers sla-report` (ADR-0030, step 3): per month, provider and service, availability,
+    p95/p99, timeout rate and factor success against the contract in force, breaches and
+    estimated service credits (never in the ledger); `--month`, `--sla-version`,
+    `--min-calls`, `--fail-on-breach` (exit 2), `--json`; `make sla-report`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
