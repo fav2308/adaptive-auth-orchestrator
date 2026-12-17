@@ -66,6 +66,7 @@ def _labeled(row: dict[str, Any]) -> LabeledEvent:
         scenario=str(row["label_scenario"]),
         attack_id=row["label_attack_id"],
         sim=_sim(row),
+        face_enrolled=row.get("face_enrolled") is not False,
     )
 
 

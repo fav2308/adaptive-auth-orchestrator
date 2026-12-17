@@ -7,7 +7,7 @@ import duckdb
 import pytest
 
 from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
-from orchestrator.adapters.lake_backtest import LakeBacktestSource, _sim
+from orchestrator.adapters.lake_backtest import LakeBacktestSource, _labeled, _sim
 from orchestrator.adapters.lake_features import compute_snapshot
 from orchestrator.adapters.lake_generator import LakeBatch, LakeConfig, generate
 from orchestrator.adapters.policy_registry_memory import POLICIES_DIR, load_policy_file
@@ -101,3 +101,14 @@ def test_the_carrier_answer_reaches_the_backtest(source: LakeBacktestSource) -> 
     assert _sim({"sim_check_up": True, "sim_days_since_change": 3}) == SimSignal(
         days_since_change=3
     )
+
+
+def test_face_enrollment_reaches_the_backtest(batch: LakeBatch, source: LakeBacktestSource) -> None:
+    """ADR-0032: the lake's answer, and lakes from before it read as enrolled."""
+    items = source.events(START, END)
+    rows = [r for r in _rows(batch) if START <= r["occurred_at"] < END]
+    assert sum(not i.face_enrolled for i in items) == sum(not r["face_enrolled"] for r in rows)
+    assert any(not i.face_enrolled for i in items)
+    old = {k: v for k, v in rows[0].items() if k != "face_enrolled"}
+    assert _labeled(old).face_enrolled
+    assert not _labeled({**old, "face_enrolled": False}).face_enrolled

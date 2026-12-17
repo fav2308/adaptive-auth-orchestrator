@@ -61,7 +61,7 @@ from orchestrator.cli_providers import SlaBreachAlertError, add_provider_command
 from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
-from orchestrator.domain.attack_matrix import ATTACK_MATRICES, ATTACK_MATRIX_V2
+from orchestrator.domain.attack_matrix import ATTACK_MATRICES, ATTACK_MATRIX_V3
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.policy_lifecycle import (
     PolicyLifecycleError,
@@ -389,8 +389,8 @@ def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentP
     backtest.add_argument(
         "--attack-matrix",
         choices=sorted(ATTACK_MATRICES),
-        default=ATTACK_MATRIX_V2.version,
-        help="which factors each attack defeats (ADR-0025, ADR-0031)",
+        default=ATTACK_MATRIX_V3.version,
+        help="which factors each attack defeats (ADR-0025, ADR-0031, ADR-0032)",
     )
     backtest.add_argument(
         "--face-bureau-since",

@@ -25,7 +25,7 @@ Product-owner answers (2026-12-17):
   age (bureau down) is not a new account, so it is never an inconsistency either.
 - **D-i.** The SYNTHETIC generator models face enrollment: every new account has a
   bureau-checked face, and 5% of older accounts have none, so the bureau selfie can be measured
-  in the backtest. That is the next step, in its own change.
+  in the backtest (implemented in a second change, below).
 
 Implementation:
 - `domain/face_onboarding.py` is pure: `is_new_account`, `inconsistent`, the decisions and the
@@ -37,6 +37,27 @@ Implementation:
   holds whatever policy is active. It only adds reviews: under `policy-v4`, a new account
   without a face already went to review, and now it says why.
 
+Implementation of D-i (backtest):
+- `synthetic-lake-v5` adds `face_enrolled` to each event. An account opened on or after
+  `LakeConfig.face_onboarding_since` (2026-12-17, as in the configuration) always has a face.
+  An older one has none with `no_face_rate` (5%, SYNTHETIC). The rate is decided by a hash of
+  the subject, not drawn, so every other column stays as in `synthetic-lake-v4`. Lakes without
+  the column read as "enrolled", as every backtest assumed before.
+- The backtester applies the face enrollment rule (ADR-0027) and the bureau selfie (ADR-0031 C)
+  as the decision service does. A subject has a face if the lake says so, if the account is
+  bureau-checked (opened since `--face-bureau-since`: a new account always has a face), or if a
+  bureau selfie enrolled it earlier in the same replay. A selfie is simulated like face 1:1:
+  the attacker fails it when the matrix says it resists; anyone else fails it for good only
+  if all 3 attempts fail (success 0.97 each). A pass enrolls a bureau-checked face. A failure
+  goes to manual review and leaves OTP alone (only face 1:1 suspends it).
+- New metrics: reviews for no enrolled face, bureau selfies (all and legitimate) and selfies
+  failed for good.
+- `attack-matrix-v3` judges the selfie, and the backtest uses it by default. It is v2 plus one
+  entry: a mule account also defeats the bureau selfie, because its owner cooperates (v1:
+  "every factor passes"). Under v1 and v2 the selfie is in no defeated set, so it resists
+  every known attack, which overstates it for mules.
+- First measurement: `docs/backtests/2026-12-17-face-onboarding.md`.
+
 ## Consequences
 + A fresh account cannot get a face through the bureau selfie, and an inconsistent onboarding
   shows up in the review queue with its own reason code.
@@ -46,6 +67,8 @@ Implementation:
   treated as old (selfie offered); if earlier, some old ones are flagged.
 − Accounts opened before the go-live keep ADR-0031's behavior: a customer without a face takes
   the bureau selfie.
+− The 5% of old accounts without a face is a SYNTHETIC placeholder: the selfie's volume and cost
+  in the backtest scale with it. The real share comes from the enrollment base.
 
 ## Alternatives
 - Infer a bureau-checked face from the account's age when the lookup does not answer (C-ii):

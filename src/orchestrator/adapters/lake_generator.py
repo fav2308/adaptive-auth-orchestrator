@@ -23,7 +23,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from orchestrator.adapters.consumer_registry_memory import SYNTHETIC_CONSUMERS
 from orchestrator.adapters.simulators import stable_unit
@@ -44,7 +44,9 @@ from orchestrator.domain.signals import (
 #: subject with 15,000 events and 286 devices in 90 days).
 #: v3 (ADR-0023): network fingerprint and coarse location per event; subjects have habitual
 #: networks and places, attackers come from new ones.
-GENERATOR_VERSION = "synthetic-lake-v4"
+#: v4 (ADR-0026): what the carrier would answer about the SIM.
+#: v5 (ADR-0032): whether the subject has a face enrolled; hashed, other columns as in v4.
+GENERATOR_VERSION = "synthetic-lake-v5"
 #: Most active legitimate subject, relative to the weight floor (Pareto minimum 1).
 MAX_ACTIVITY_WEIGHT = 40.0
 #: Chance that a legitimate event comes from the subject's new phone.
@@ -121,6 +123,11 @@ class LakeConfig(BaseModel):
     #: events whose SIM changed in the last 30 days (new phone, lost chip).
     sim_check_outage_rate: float = Field(default=0.005, ge=0.0, le=0.5)
     sim_recent_change_rate: float = Field(default=0.004, ge=0.0, le=0.5)
+    #: Face enrollment (ADR-0032): every account opened since onboarding started enrolling a
+    #: bureau-checked face has a face (``None``: onboarding never did); of the older accounts,
+    #: this share never enrolled one. SYNTHETIC placeholder (product owner, decision D-i).
+    face_onboarding_since: AwareDatetime | None = datetime(2026, 12, 17, tzinfo=UTC)
+    no_face_rate: float = Field(default=0.05, ge=0.0, le=1.0)
 
     @property
     def start(self) -> datetime:
@@ -159,6 +166,7 @@ COLUMNS: tuple[str, ...] = (
     "geo_lon",
     "sim_days_since_change",
     "sim_check_up",
+    "face_enrolled",
     "label_is_fraud",
     "label_scenario",
     "label_attack_id",
@@ -395,6 +403,9 @@ class _Generator:
             "geo_lat": context.place[0] if context.place else None,
             "geo_lon": context.place[1] if context.place else None,
             **self._sim(scenario),
+            "face_enrolled": self._face_enrolled(
+                subject, at, max(subject.account_age_at_start + elapsed, 0)
+            ),
             "label_is_fraud": scenario != LEGITIMATE,
             "label_scenario": scenario,
             "label_attack_id": attack_id,
@@ -415,6 +426,15 @@ class _Generator:
         else:
             days = None
         return {"sim_days_since_change": days if up else None, "sim_check_up": up}
+
+    def _face_enrolled(self, subject: _Subject, at: datetime, age_days: int) -> bool:
+        """Does the subject have a face enrolled (ADR-0032)? An account opened since onboarding
+        enrolled faces always does; an older one did not with ``no_face_rate``, by a hash of the
+        subject (the same answer on every event, and the rng draws stay as in v4)."""
+        since = self.config.face_onboarding_since
+        if since is not None and at - timedelta(days=age_days) >= since:
+            return True
+        return stable_unit(self.config.seed, "face", subject.subject_id) >= self.config.no_face_rate
 
     def _legitimate(self, subject: _Subject) -> None:
         rng = self.rng

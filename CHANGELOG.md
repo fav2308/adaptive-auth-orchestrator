@@ -154,6 +154,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     (SYNTHETIC 2026-12-17) must have a bureau-checked face; a lookup that contradicts it adds
     `NEW_ACCOUNT_FACE_INCONSISTENT` (no face: manual review, never a bureau selfie; face not
     checked: no face instead of review); audit section `face_onboarding`
+  - Face enrollment in the backtest (ADR-0032, D-i): `synthetic-lake-v5` with `face_enrolled`
+    (every new account has a face, 5% of older ones none, SYNTHETIC); the backtest applies the
+    face enrollment rule and the bureau selfie, with new metrics (reviews for no face, bureau
+    selfies, selfies failed); `attack-matrix-v3` (a mule also defeats the bureau selfie) is the
+    backtest default; report `docs/backtests/2026-12-17-face-onboarding.md`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

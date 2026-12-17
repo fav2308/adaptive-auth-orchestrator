@@ -84,6 +84,18 @@ ATTACK_MATRIX_V2 = AttackMatrix(
     defeated=ATTACK_MATRIX_V1.defeated,
     defeated_if_bureau_checked={"credit_abuse": _KNOWLEDGE_AND_PHONE},
 )
+#: ADR-0032 (decision D-i): the bureau selfie of a customer without a face joins the matrix.
+#: It is checked against the document photo and the bureau's faces under other identities, so
+#: it resists what face 1:1 resists and the farm too; a mule account still defeats it, since
+#: its owner cooperates (v1: "every factor passes"). Otherwise as v2.
+ATTACK_MATRIX_V3 = AttackMatrix(
+    version="attack-matrix-v3",
+    defeated={
+        **ATTACK_MATRIX_V2.defeated,
+        "mule_account": _EVERYTHING | {FactorType.FACE_BUREAU},
+    },
+    defeated_if_bureau_checked=ATTACK_MATRIX_V2.defeated_if_bureau_checked,
+)
 ATTACK_MATRICES: dict[str, AttackMatrix] = {
-    m.version: m for m in (ATTACK_MATRIX_V1, ATTACK_MATRIX_V2)
+    m.version: m for m in (ATTACK_MATRIX_V1, ATTACK_MATRIX_V2, ATTACK_MATRIX_V3)
 }
