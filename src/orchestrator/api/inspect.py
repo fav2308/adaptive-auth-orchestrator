@@ -1,4 +1,4 @@
-"""Local inspection page: decisions, challenges, budgets, costs and audit integrity.
+"""Local inspection page: decisions, challenges, budgets, costs, agents and audit integrity.
 
 Mounted only when ``AAO_INSPECT_ENABLED=true``. It has no authentication and must never be
 enabled in production. The page itself calls the real API (decisions, challenges) with the
@@ -21,6 +21,8 @@ from orchestrator.adapters.demo_profiles import (
 )
 from orchestrator.adapters.factor_simulators import DEMO_OTP_CODE, DEMO_TRANSACTIONAL_PASSWORD
 from orchestrator.application.inspection import (
+    AgentCostReport,
+    AgentRunView,
     ChainStatus,
     ChallengeView,
     CostReport,
@@ -61,6 +63,30 @@ async def decision_detail(event_id: UUID, inspection: Inspection) -> list[dict[s
     if not entries:
         raise HTTPException(status_code=404, detail="no audit entries for this event")
     return [e.model_dump(mode="json") for e in entries]
+
+
+@router.get("/api/agents/runs", response_model=list[AgentRunView])
+async def agent_runs(
+    inspection: Inspection,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    agent: Annotated[str | None, Query(max_length=64)] = None,
+) -> list[AgentRunView]:
+    return await inspection.agent_runs(limit, agent)
+
+
+@router.get("/api/agents/runs/{run_id}")
+async def agent_run(run_id: UUID, inspection: Inspection) -> dict[str, Any]:
+    detail = await inspection.agent_run(run_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="no agent run with this id")
+    return detail
+
+
+@router.get("/api/agents/costs", response_model=AgentCostReport)
+async def agent_costs(
+    inspection: Inspection, limit: Annotated[int, Query(ge=1, le=5000)] = 500
+) -> AgentCostReport:
+    return await inspection.agent_costs(limit)
 
 
 @router.get("/api/costs", response_model=CostReport)

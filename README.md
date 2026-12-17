@@ -6,7 +6,7 @@
 
 ![CI](https://github.com/fav2308/adaptive-auth-orchestrator/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Status](https://img.shields.io/badge/status-phase%202%20done-green)
+![Status](https://img.shields.io/badge/status-phase%203%20done-green)
 
 > **Portfolio project.** Built from zero with AI-assisted development (vibecoding + agentic AI)
 > under human product ownership. See [`docs/ai-development-log.md`](docs/ai-development-log.md)
@@ -62,7 +62,9 @@ With `make up`, open **http://localhost:8000/inspect**. It is local only and has
 authentication (ADR-0007). Run the demo scenarios with one click, answer the step-up challenges
 (send the code, answer right or wrong with the demo values), and see each decision with its
 reason codes and shadow-policy result, the month's budget per cost center, spend by category,
-decisions by outcome, the cost per cost center and whether the audit chain is intact.
+decisions by outcome, the cost per cost center and whether the audit chain is intact. The
+Agents section lists the agent runs (status, LLM calls, tokens, cost) with their steps and
+proposals, and the LLM spend by agent and cost center.
 
 ![Inspection page](docs/assets/inspect-page.png)
 
@@ -287,7 +289,7 @@ curl -s 'localhost:8000/v1/showback?format=csv' -H "Authorization: Bearer $DEMO_
 
 ## Roadmap
 Phase 0 foundation → 1 decision engine + simulators (done) → 2 factors, policies, budgets (done) →
-3 lake + agents + evals → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
+3 lake + agents + evals (done) → 4 dashboard + deploy. Details in [roadmap](docs/product/roadmap.md).
 
 ## License
 MIT

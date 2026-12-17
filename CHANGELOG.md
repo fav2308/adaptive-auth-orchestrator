@@ -3,7 +3,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
-- Phase 3 (in progress):
+- Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
     day, DuckDB views; `python -m orchestrator.cli lake generate` and `make lake`
@@ -192,6 +192,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     run, one generation per call); compose profile `tracing` with a self-hosted Langfuse;
     `tracing purge` / `make trace-purge` keep 30 days (`AAO_TRACE_RETENTION_DAYS`); off unless
     `AAO_LANGFUSE_HOST` and both keys are set; `httpx` is now a runtime dependency
+  - Agent views in `/inspect` (Phase 3 step 13b): recent agent runs (status, trigger, LLM
+    calls, tokens, cost, error) with their steps and proposals, and LLM spend by agent and cost
+    center; `/inspect/api/agents/runs`, `/inspect/api/agents/runs/{run_id}`,
+    `/inspect/api/agents/costs`. The in-memory runtime shares one agent store between the
+    explainer and the page
   - Review queue sizing (ADR-0034, step 3): `review-load` replays the lake and reports held Pix
     by Brasília hour, analysts by Erlang C and a replay of the real arrivals through 1, 2, ...
     analysts on duty (expired held Pix, legitimate ones among them); `Backtester.observer`;

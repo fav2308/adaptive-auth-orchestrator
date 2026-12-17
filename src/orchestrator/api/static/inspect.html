@@ -152,6 +152,27 @@
     </table>
   </section>
 
+  <section>
+    <h2>Agentes (fora do caminho da decisão)</h2>
+    <p class="hint">Execuções dos agentes LLM (explicador, revisão de casos, otimizador de política,
+      investigador de padrões), lidas do registro append-only. Nenhum agente decide: só propõem.
+      Clique numa execução para ver os passos e as propostas no detalhe. Custo em R$ do catálogo
+      sintético, cobrado ao cost center do contexto.</p>
+    <table>
+      <thead><tr><th>Agente</th><th class="num">Execuções</th><th class="num">Concluídas</th>
+        <th class="num">Chamadas LLM</th><th class="num">Tokens entrada</th><th class="num">Tokens saída</th>
+        <th class="num">Custo (R$)</th></tr></thead>
+      <tbody id="agent-costs"></tbody>
+      <tfoot><tr><td colspan="6" id="agent-centers"></td><td class="num" id="agent-total"></td></tr></tfoot>
+    </table>
+    <table>
+      <thead><tr><th>Início (UTC)</th><th>Agente</th><th>Status</th><th>Gatilho</th><th>Pedido por</th>
+        <th>Use case</th><th>Cost center</th><th class="num">Duração</th><th class="num">LLM</th>
+        <th class="num">Tokens</th><th class="num">Custo (R$)</th><th>Erro</th></tr></thead>
+      <tbody id="agent-runs"></tbody>
+    </table>
+  </section>
+
   <div class="grid2">
     <section>
       <h2>Custos por cost center (showback)</h2>
@@ -167,7 +188,7 @@
     </section>
     <section>
       <h2>Detalhe</h2>
-      <p class="hint" id="detail-hint">Selecione uma decisão.</p>
+      <p class="hint" id="detail-hint">Selecione uma decisão ou uma execução de agente.</p>
       <pre id="detail" hidden></pre>
     </section>
   </div>
@@ -425,6 +446,47 @@ async function loadCosts() {
   $("cost-total").textContent = money(report.total_brl);
 }
 
+function emptyRow(body, cols, text) {
+  const tr = el("tr"); const td = el("td", text, "empty"); td.colSpan = cols; tr.append(td); body.append(tr);
+}
+
+async function loadAgents() {
+  const [report, runs] = await Promise.all([getJSON("/inspect/api/agents/costs"),
+                                            getJSON("/inspect/api/agents/runs?limit=50")]);
+  const costs = $("agent-costs"); costs.replaceChildren();
+  if (!report.by_agent.length) emptyRow(costs, 7, "Nenhuma execução de agente ainda.");
+  for (const r of report.by_agent) {
+    const tr = el("tr");
+    tr.append(el("td", r.agent), el("td", r.runs, "num"), el("td", r.completed, "num"),
+              el("td", r.llm_calls, "num"), el("td", r.input_tokens, "num"),
+              el("td", r.output_tokens, "num"), el("td", money(r.cost_brl), "num"));
+    costs.append(tr);
+  }
+  const centers = Object.entries(report.by_cost_center).map(([cc, v]) => `${cc}: R$ ${money(v)}`);
+  $("agent-centers").textContent = `Últimas ${report.runs} execuções` + (centers.length ? " · " + centers.join(" · ") : "");
+  $("agent-total").textContent = money(report.total_brl);
+  const body = $("agent-runs"); body.replaceChildren();
+  if (!runs.length) emptyRow(body, 12, "Sem execuções.");
+  for (const r of runs) {
+    const tr = el("tr");
+    tr.append(el("td", r.started_at.slice(0, 19).replace("T", " ")), el("td", r.agent),
+              el("td", r.status, r.status === "completed" ? "status ok" : "status bad"), el("td", r.trigger),
+              el("td", r.requested_by), el("td", r.use_case), el("td", r.cost_center),
+              el("td", (r.duration_ms / 1000).toFixed(1) + " s", "num"), el("td", r.llm_calls, "num"),
+              el("td", r.tokens, "num"), el("td", money(r.cost_brl), "num"), el("td", r.error ?? ""));
+    tr.addEventListener("click", () => showRun(r.run_id, tr));
+    body.append(tr);
+  }
+}
+
+async function showRun(runId, row) {
+  document.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+  row.classList.add("selected");
+  const detail = await getJSON("/inspect/api/agents/runs/" + encodeURIComponent(runId));
+  $("detail-hint").textContent = `Execução ${runId}: passos e propostas`;
+  const pre = $("detail"); pre.hidden = false; pre.textContent = JSON.stringify(detail, null, 2);
+}
+
 async function loadScenarios() {
   const list = await getJSON("/inspect/api/scenarios");
   const box = $("scenarios"); box.replaceChildren();
@@ -449,7 +511,7 @@ async function run(s) {
 }
 
 async function refresh() {
-  try { await Promise.all([loadChain(), loadDecisions(), loadCosts(), loadBudgets(), loadChallenges()]); }
+  try { await Promise.all([loadChain(), loadDecisions(), loadCosts(), loadBudgets(), loadChallenges(), loadAgents()]); }
   catch (e) { toast("Falha ao carregar: " + e.message); }
 }
 
