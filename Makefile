@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration migrate seed lake lake-export features backtest shadow-report sla-report up down run
+.PHONY: install lint type test test-integration migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -57,6 +57,10 @@ shadow-report:
 # Provider SLA report over data/lake (ADR-0030): breaches and estimated credits; export first.
 sla-report:
 	python -m orchestrator.cli providers sla-report --lake data/lake
+
+# Decision p95 under SYNTHETIC load, simulators calibrated on the SLAs (ADR-0030); in memory.
+load-check:
+	python -m orchestrator.cli providers load-check --events 1000 --concurrency 50
 
 up:
 	cp -n .env.example .env || true

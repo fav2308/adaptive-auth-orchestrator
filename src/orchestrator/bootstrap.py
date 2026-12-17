@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Protocol
 
@@ -65,6 +65,7 @@ from orchestrator.adapters.simulators import (
     DeviceFingerprintSimulator,
     SimSwapSimulator,
     SimulatorConfig,
+    calibrated_profiles,
 )
 from orchestrator.adapters.sla_catalog_file import select_sla, shipped_sla_catalogs
 from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
@@ -84,7 +85,13 @@ from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.domain.llm import LlmRequest
-from orchestrator.domain.sla import Timeouts, budget_stages, check_budget, derive_timeouts
+from orchestrator.domain.sla import (
+    SlaCatalog,
+    Timeouts,
+    budget_stages,
+    check_budget,
+    derive_timeouts,
+)
 from orchestrator.infra.db import create_engine
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.api_keys import ApiKeyStore
@@ -118,14 +125,30 @@ class Runtime:
 Stores = tuple[AuditLog, CostLedger, DecisionJournal, ChallengeStore]
 
 
+def _sla_catalog(settings: Settings) -> SlaCatalog:
+    return select_sla(shipped_sla_catalogs(), version=settings.sla_version, at=utc_now())
+
+
+def simulator_config(settings: Settings) -> SimulatorConfig:
+    """Failure rate, seed and, with ``sim_latency_profile=sla``, the calibrated latencies."""
+    profiles = (
+        calibrated_profiles(_sla_catalog(settings)) if settings.sim_latency_profile == "sla" else {}
+    )
+    return SimulatorConfig(
+        failure_rate=settings.sim_failure_rate,
+        seed=settings.sim_seed,
+        profiles=profiles,
+        latency_scale=settings.sim_latency_scale,
+    )
+
+
 def resolve_timeouts(settings: Settings) -> Timeouts:
     """Timeouts from the SLA catalog's p99 (ADR-0030), with the operator's overrides.
 
     Raises ``SlaBudgetError`` when the decision's sequential stages, at their worst, do not
     fit ``decision_timeout_ms``: the process must not start with a budget it cannot keep.
     """
-    catalog = select_sla(shipped_sla_catalogs(), version=settings.sla_version, at=utc_now())
-    contracted = derive_timeouts(catalog)
+    contracted = derive_timeouts(_sla_catalog(settings))
     timeouts = Timeouts(
         device_ms=settings.provider_timeout_ms or contracted.device_ms,
         bureau_ms=settings.provider_timeout_ms or contracted.bureau_ms,
@@ -144,23 +167,17 @@ def resolve_timeouts(settings: Settings) -> Timeouts:
     return timeouts
 
 
-def _enricher(settings: Settings, prices: PriceCatalog, timeouts: Timeouts) -> Enricher:
+def _enricher(
+    settings: Settings, prices: PriceCatalog, timeouts: Timeouts, sims: SimulatorConfig
+) -> Enricher:
     return Enricher(
         device=DeviceFingerprintSimulator(
-            config=SimulatorConfig(
-                latency_ms=settings.sim_device_latency_ms,
-                failure_rate=settings.sim_failure_rate,
-                seed=settings.sim_seed,
-            ),
+            config=replace(sims, latency_ms=settings.sim_device_latency_ms),
             overrides=DEMO_DEVICES,
             failing_keys=DEMO_FAILING_DEVICES,
         ),
         bureau=BureauSimulator(
-            config=SimulatorConfig(
-                latency_ms=settings.sim_bureau_latency_ms,
-                failure_rate=settings.sim_failure_rate,
-                seed=settings.sim_seed,
-            ),
+            config=replace(sims, latency_ms=settings.sim_bureau_latency_ms),
             overrides=DEMO_SUBJECTS,
             failing_keys=DEMO_FAILING_SUBJECTS,
         ),
@@ -169,28 +186,23 @@ def _enricher(settings: Settings, prices: PriceCatalog, timeouts: Timeouts) -> E
         device_timeout_ms=timeouts.device_ms,
         bureau_timeout_ms=timeouts.bureau_ms,
         sim=SimSwapSimulator(
-            config=SimulatorConfig(
-                latency_ms=settings.sim_simswap_latency_ms,
-                failure_rate=settings.sim_failure_rate,
-                seed=settings.sim_seed,
-            ),
+            config=replace(sims, latency_ms=settings.sim_simswap_latency_ms),
             overrides=DEMO_SIM_SWAPS,
         ),
         sim_timeout_ms=timeouts.sim_check_ms,
-        face=_biometrics(settings),
+        face=_biometrics(sims),
         face_timeout_ms=timeouts.face_enrollment_ms,
     )
 
 
-def _biometrics(settings: Settings) -> BiometricsSimulator:
-    config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
+def _biometrics(sims: SimulatorConfig) -> BiometricsSimulator:
     return BiometricsSimulator(
-        config=config, overrides=DEMO_BIOMETRIC_CAPTURES, not_enrolled=DEMO_NO_FACE_SUBJECTS
+        config=sims, overrides=DEMO_BIOMETRIC_CAPTURES, not_enrolled=DEMO_NO_FACE_SUBJECTS
     )
 
 
 def _challenge_service(
-    settings: Settings,
+    sims: SimulatorConfig,
     timeouts: Timeouts,
     journal: DecisionJournal,
     store: ChallengeStore,
@@ -200,12 +212,11 @@ def _challenge_service(
     consumers: ConsumerRegistry,
     policies: PolicyRegistry,
 ) -> ChallengeService:
-    config = SimulatorConfig(failure_rate=settings.sim_failure_rate, seed=settings.sim_seed)
     return ChallengeService(
         challenges=store,
-        otp=OtpSimulator(config=config),
-        biometrics=_biometrics(settings),
-        password=TransactionalPasswordSimulator(config=config),
+        otp=OtpSimulator(config=sims),
+        biometrics=_biometrics(sims),
+        password=TransactionalPasswordSimulator(config=sims),
         prices=prices,
         consumers=consumers,
         journal=journal,
@@ -251,13 +262,14 @@ def build_runtime(
         stores = (audit, costs, InMemoryDecisionJournal(audit, costs, challenges), challenges)
     audit_log, cost_ledger, journal, challenge_store = stores
     timeouts = resolve_timeouts(settings)
+    sims = simulator_config(settings)
     idem = idempotency or InMemoryIdempotencyStore()
     prices = prices or synthetic_price_catalog()
     consumers = consumers or synthetic_registry()
     policies = policies or InMemoryPolicyRegistry()
     decisions = DecisionService(
         consumers=consumers,
-        enricher=_enricher(settings, prices, timeouts),
+        enricher=_enricher(settings, prices, timeouts, sims),
         prices=prices,
         journal=journal,
         idempotency=idem,
@@ -272,7 +284,7 @@ def build_runtime(
     return Runtime(
         decisions=decisions,
         challenges=_challenge_service(
-            settings,
+            sims,
             timeouts,
             journal,
             challenge_store,

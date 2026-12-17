@@ -71,8 +71,22 @@ and `cost_events` from the lake. It prints one line per month (UTC), provider an
 - Report and alert only (C-i): `--fail-on-breach` exits with code 2 for a scheduled job to
   alert on. Nothing changes routing or timeouts.
 
-Next steps:
-- simulators calibrated from the catalog, and a load check of the p95.
+Calibration and load check (step 4):
+- With `AAO_SIM_LATENCY_PROFILE=sla` (the `.env.example` default; tests keep `fixed`), each
+  simulated service draws its latency from a profile calibrated on its contract. The profile
+  is a piecewise linear quantile function with p95 and p99 at 90% of the contracted values
+  and a maximum below the p99 timeout: a healthy provider with a margin. Draws are
+  deterministic per key (ADR-0004). `AAO_SIM_LATENCY_SCALE` multiplies them to simulate slow
+  providers. The OTP verify API is not per channel, so it follows the slower channel
+  (`otp_sms`).
+- `providers load-check` fires SYNTHETIC decisions through an in-memory runtime, with
+  policy-v3 active and policy-v4 in shadow by default. It measures each decision as the client
+  sees it. It passes when the p95 is under `AAO_DECISION_TIMEOUT_MS` with no failed decision,
+  and exits with code 2 otherwise. It also counts degraded decisions and missing signals.
+  Reference run: p95 about 140 ms. At 2.5 times slower providers, the p95 stays about the
+  same, because timeouts cap each call, but 44% of decisions degrade. The budget holds; the
+  cost is friction.
+- Runbook: `docs/runbooks/provider-slas.md`.
 
 ## Consequences
 + Timeouts follow the contracts. A contract or a setting that cannot keep the 300 ms budget
@@ -86,4 +100,8 @@ Next steps:
   `AAO_DECISION_TIMEOUT_MS`, each one a visible decision.
 − `.env` files with the old fixed timeouts (150/100 ms) are over budget and must drop them;
   `.env.example` now leaves them commented out.
+− The load check runs in memory: it tests the code path against the contracts, not
+  Postgres, Redis or the network of the target environment.
+− Local Docker runs now wait for realistic factor latencies (OTP and face take about a
+  second); `AAO_SIM_LATENCY_PROFILE=fixed` restores the old fixed ones.
 − The catalog ships with the package (no Postgres table): changing a contract is a release.

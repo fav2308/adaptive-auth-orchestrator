@@ -3,6 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -66,6 +67,11 @@ class Settings(BaseSettings):
     sim_simswap_latency_ms: int = 30
     sim_failure_rate: float = 0.0
     sim_seed: int = 42
+    # "sla": each simulated service samples its latency from a profile calibrated on its
+    # contract (ADR-0030), and the fixed latencies above are ignored. "fixed": the fixed ones.
+    sim_latency_profile: Literal["fixed", "sla"] = "fixed"
+    #: With "sla": multiplies every sampled latency (above 1 simulates a slow provider).
+    sim_latency_scale: float = Field(default=1.0, gt=0)
 
 
 @lru_cache
