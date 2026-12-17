@@ -49,6 +49,7 @@ backtest:
 	python -m orchestrator.cli backtest --lake data/lake
 
 # Shadow policy report and promotion criteria over data/lake (ADR-0029); export first.
+# 40 added manual reviews per day: the review team's capacity (product owner, 2026-12-17).
 REVIEW_CAPACITY ?= 40
 shadow-report:
 	python -m orchestrator.cli policies shadow-report --lake data/lake --review-capacity $(REVIEW_CAPACITY)

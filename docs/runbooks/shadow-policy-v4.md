@@ -65,14 +65,15 @@ done
 ```bash
 make lake-export   # incremental: appends new decisions to data/lake
 python -m orchestrator.cli policies shadow-report --lake data/lake \
-  --review-capacity <reviews/day> --json shadow-report.json
+  --review-capacity 40 --json shadow-report.json   # or: make shadow-report
 ```
 Use `--version policy-v4` if another version was shadowed in the same lake. What to look at:
 - **Divergence by use case.** Expected: `stricter` on profile change (face) and on held Pix;
   `none` on login and ordinary Pix.
 - **`more_permissive` must stay at 0.** Open the listed events in `/inspect`. One case is
   enough to stop and investigate.
-- **Added reviews.** The average per day must fit the team's capacity. Also watch the peak day.
+- **Added reviews.** The average per day must fit the team's capacity: 40 reviews per day
+  (product owner). Also watch the peak day.
 - **Shadow errors.** A growing `TimeoutError` usually means a slow Pix counter or face
   enrollment lookup. A constant error on one use case means a bug.
 - **Cost.** v4 asks for face (R$ 0.60, synthetic) where v3 sent an OTP. The report shows the
@@ -89,7 +90,7 @@ The report marks each one `pass` or `FAIL`:
 | Criterion | Rule |
 |---|---|
 | `days_in_shadow` | at least 14 days |
-| `review_capacity` | added reviews per day ≤ `--review-capacity` |
+| `review_capacity` | added reviews per day ≤ 40 (`--review-capacity`) |
 | `p95_latency` | decision p95 < 300 ms with the shadow running |
 | `no_more_permissive` | no decision more permissive than v3 |
 | `shadow_error_rate` | shadow errors < 1% |
@@ -110,6 +111,7 @@ python -m orchestrator.cli policies activate policy-v4 --approved-by <product-ow
 ## Known limits
 - The SIM checks skipped in shadow are not measured: after promotion, some OTPs become face
   where the carrier reports a recent SIM change.
-- The review capacity is a product-owner number still to be set.
+- The review capacity (40 per day) covers only the reviews the shadow adds; the queue already
+  has the reviews `policy-v3` sends today.
 - The synthetic generator has no legitimate young accounts. On real traffic, the Pix-limit
   reviews of legitimate customers are only known from the shadow itself.
