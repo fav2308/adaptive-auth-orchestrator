@@ -42,6 +42,9 @@ Credit requests, 14 days (1,366 requests, 93 credit-abuse events):
   rule: every credit abuser is a young account and almost every legitimate customer an old one
   (open product-owner item). On real traffic, legitimate young accounts in the review band
   would get face (friction 3) instead of a review (friction 5), a gain for them.
+  *Update (ADR-0033):* with legitimate young accounts in `synthetic-lake-v6`, F still replaced
+  only 2 legitimate reviews in 90 days; they rarely land in the credit review band
+  (`2026-12-17-new-accounts.md`).
 
 ### Sensitivity
 

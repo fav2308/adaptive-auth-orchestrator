@@ -461,3 +461,25 @@ def test_a_bureau_checked_face_counts_by_account_opening_date() -> None:
     report = off.run([V1], START, END, priced_at=FIXED_NOW)
     assert report.candidates[0].overall.fraud_stopped == 0
     assert "not live (no bureau-checked face)" in render_markdown(report)
+
+
+def test_the_report_segments_by_account_age() -> None:
+    """ADR-0033: younger than 30 days, older, or unknown (bureau down)."""
+    items = [
+        _item(1, signals=_aged(3)),
+        _item(2, signals=_aged(29), subject_id="subj-b"),
+        _item(3, signals=_aged(30), subject_id="subj-c"),
+        _item(4, signals=_aged(None), subject_id="subj-d"),
+    ]
+    backtester = Backtester(_Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog())
+    report = backtester.run([V1], START, END, priced_at=FIXED_NOW)
+    ages = report.candidates[0].by_account_age
+    assert list(ages) == ["under_30_days", "30_days_or_more", "unknown"]
+    assert [m.events for m in ages.values()] == [2, 1, 1]
+    text = render_markdown(report)
+    assert text.index("## By account age: under_30_days") < text.index(
+        "## By account age: 30_days_or_more"
+    )
+    data = report.model_dump(mode="json")
+    del data["candidates"][0]["by_account_age"]  # a report saved before ADR-0033
+    assert BacktestReport.model_validate(data).candidates[0].by_account_age == {}

@@ -176,3 +176,8 @@ Step 5, backtest report and activation runbook:
   new flow. Deferred until the provenance proves its value.
 - Batch re-check of existing enrollments (D-ii): faster coverage, at R$ 0.90 per customer and
   with no consent moment. Rejected for now.
+
+## Update (ADR-0033, synthetic-lake-v6)
+With legitimate young accounts in the lake, F still replaces almost only fraud reviews (466
+in 90 days, 2 legitimate): legitimate young credit requests rarely land in the review band.
+F's benefit is analyst time, under decision B (`docs/backtests/2026-12-17-new-accounts.md`).
