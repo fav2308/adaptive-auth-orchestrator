@@ -289,6 +289,7 @@ async def test_shadow_result_goes_to_audit_only() -> None:
         "required_assurance": "high",
         "selected_factor": "face_biometrics",
         "reason_codes": [],
+        "estimated_factor_cost_brl": "0.6667",
         "diverges": True,
         "divergence": ["outcome", "required_assurance", "selected_factor"],
         "pix_limit": None,

@@ -142,6 +142,7 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
         "shadow_reason_codes": shadow_codes if isinstance(shadow_codes, list) else None,
         "shadow_divergence_kind": divergence.value if divergence else None,
         "shadow_error": shadow.get("error"),
+        "shadow_estimated_factor_cost_brl": _money(shadow.get("estimated_factor_cost_brl")),
         "shadow_sim_check_status": (
             shadow_sim.get("status") if isinstance(shadow_sim, dict) else None
         ),

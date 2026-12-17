@@ -37,10 +37,24 @@ Shadow plan for `policy-v4`, approved by the product owner ("Vamos conforme o re
   `shadow_pix_limit_reason` (older files read as null); `/inspect` shows the shadow factor,
   the kind (a more permissive one or an error in red) and the shadow codes on hover.
 - **Rollout (plan B-i):** activate `policy-v3`, then put `policy-v4` in shadow against it.
-- **Promotion criteria (plan C)**, checked by the shadow report (next steps):
-  at least 14 days in shadow; the Pix-limit review queue fits the review team's capacity
-  (a parameter); p95 decision latency stays under 300 ms; no divergence toward a decision
-  more permissive than the active one.
+- **Promotion criteria (plan C)**, checked by the shadow report:
+  1. at least 14 days in shadow;
+  2. the manual reviews the shadow adds fit the review team's capacity (a parameter,
+     reviews per day). Counted conservatively: every decision the shadow sends to review and
+     the active policy does not (Pix limit and no enrolled face), averaged over the window;
+     the peak day is shown too;
+  3. p95 decision latency stays under 300 ms with the shadow running;
+  4. no divergence toward a decision more permissive than the active one;
+  5. the shadow fails (error or timeout) on less than 1% of the decisions (product-owner
+     answer, 2026-12-17): a failed shadow decision is a decision v4 was not judged on.
+- **Shadow report (step 3):** `policies shadow-report --lake <dir> --review-capacity <n>`
+  reads the exported lake (`lake export`), for the latest shadowed version or `--version`.
+  It shows the divergence kinds by use case, the added reviews and their reasons, the
+  estimated factor cost of both policies (the shadow's estimate is in its audit section,
+  `estimated_factor_cost_brl`; lake `shadow_estimated_factor_cost_brl`), latency, the SIM
+  checks skipped in shadow, the shadow errors and the first more permissive events, then
+  each criterion as pass or FAIL. Markdown, plus `--json`. It never promotes: activation
+  stays `policies activate --approved-by`.
 
 ## Consequences
 + The shadow shows the factor, reviews and holds v4 would produce, at no provider cost.

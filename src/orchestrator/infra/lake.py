@@ -149,6 +149,7 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("shadow_reason_codes", pa.list_(pa.string())),
                 pa.field("shadow_divergence_kind", pa.string()),
                 pa.field("shadow_error", pa.string()),
+                pa.field("shadow_estimated_factor_cost_brl", _MONEY),
                 pa.field("shadow_sim_check_status", pa.string()),
                 pa.field("shadow_pix_limit_reason", pa.string()),
                 pa.field("shadow_scorer_version", pa.string()),

@@ -357,6 +357,10 @@ class DecisionService:
             "required_assurance": shadow.required_assurance.name.lower(),
             "selected_factor": shadow.selected_factor.value if shadow.selected_factor else None,
             "reason_codes": list(shadow.reason_codes),
+            # Estimate only, like the active one: nothing is billed for the shadow.
+            "estimated_factor_cost_brl": str(
+                applied.choice.expected_cost_brl if applied.choice else Decimal("0.0000")
+            ),
             "diverges": bool(divergence),
             "divergence": divergence,
             **applied.sections,
