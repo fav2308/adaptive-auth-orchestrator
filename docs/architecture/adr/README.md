@@ -36,3 +36,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0030 | Provider SLA catalog; timeouts from the contracted p99, checked against the budget | Accepted |
 | 0031 | Face bureau; matrix v2 makes face resist credit abuse when the enrollment was checked | Accepted |
 | 0032 | A new account must have a bureau-checked face | Accepted |
+| 0033 | Legitimate new accounts in the synthetic lake | Accepted |

@@ -46,9 +46,14 @@ from orchestrator.domain.signals import (
 #: networks and places, attackers come from new ones.
 #: v4 (ADR-0026): what the carrier would answer about the SIM.
 #: v5 (ADR-0032): whether the subject has a face enrolled; hashed, other columns as in v4.
-GENERATOR_VERSION = "synthetic-lake-v5"
+#: v6: legitimate accounts opened inside the window (sign-ups); the rng draws move, so every
+#: column changes against v5.
+GENERATOR_VERSION = "synthetic-lake-v6"
 #: Most active legitimate subject, relative to the weight floor (Pareto minimum 1).
 MAX_ACTIVITY_WEIGHT = 40.0
+#: Activity of an account opened inside the window, relative to an older one with the same
+#: weight, per day it exists (product owner: "a bit lower"). SYNTHETIC.
+NEW_ACCOUNT_ACTIVITY = 0.7
 #: Chance that a legitimate event comes from the subject's new phone.
 NEW_PHONE_RATE = 0.005
 BRASILIA = ZoneInfo("America/Sao_Paulo")
@@ -128,6 +133,10 @@ class LakeConfig(BaseModel):
     #: this share never enrolled one. SYNTHETIC placeholder (product owner, decision D-i).
     face_onboarding_since: AwareDatetime | None = datetime(2026, 12, 17, tzinfo=UTC)
     no_face_rate: float = Field(default=0.05, ge=0.0, le=1.0)
+    #: Share of legitimate subjects whose account was opened inside the window: one device
+    #: first seen at the opening, one habitual network and place, events only after it.
+    #: SYNTHETIC placeholder (product owner, block "new legitimate accounts", decision A).
+    new_account_rate: float = Field(default=0.08, ge=0.0, le=0.5)
 
     @property
     def start(self) -> datetime:
@@ -199,6 +208,8 @@ class _Subject:
     #: Habitual networks (home, work, carrier) and places (coarse cells in one metro area).
     networks: list[str] = field(default_factory=list)
     places: list[tuple[float, float]] = field(default_factory=list)
+    #: When the account was opened, if inside the window (``None``: before it).
+    opened_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,6 +319,24 @@ class _Generator:
             places=self._places(rng.choice(CITIES)),
         )
 
+    def _open_in_window(self, subject: _Subject) -> None:
+        """Turn ``subject`` into an account opened inside the window: a new phone first seen at
+        the opening, one habitual network and place (decision B)."""
+        opened = self._instant(_DAY_HOURS)
+        subject.opened_at = opened
+        subject.account_age_at_start = -self._days_since_start(opened)
+        subject.devices = [_first_seen(self._device(new=True), opened, self.config)]
+        subject.networks = subject.networks[:1]
+        subject.places = subject.places[:1]
+
+    def _activity(self, subject: _Subject) -> float:
+        """Weight factor of a subject: lower per day for a new account, and only the days it
+        exists in the window."""
+        if subject.opened_at is None:
+            return 1.0
+        left = (self.config.end - subject.opened_at) / (self.config.end - self.config.start)
+        return NEW_ACCOUNT_ACTIVITY * left
+
     def _places(self, city: tuple[float, float]) -> list[tuple[float, float]]:
         """Home and, for most, a second cell nearby (work), all within about 30 km."""
         rng = self.rng
@@ -336,14 +365,24 @@ class _Generator:
         return _Context(network, rng.choice(subject.places)), False
 
     # -- time and money ---------------------------------------------------------------------
-    def _instant(self, hours: Sequence[int]) -> datetime:
-        """A random instant in the window whose Brasília hour follows ``hours`` weights."""
+    def _instant(self, hours: Sequence[int], after: datetime | None = None) -> datetime:
+        """A random instant in the window whose Brasília hour follows ``hours`` weights.
+
+        ``after``: not before this instant (an account's opening). On the opening day, an hour
+        drawn before it moves to the hour after the opening.
+        """
         rng = self.rng
-        day = self.config.end_date - timedelta(days=rng.randrange(self.config.days))
+        days = self.config.days
+        if after is not None:
+            days = (self.config.end_date - after.astimezone(BRASILIA).date()).days + 1
+        day = self.config.end_date - timedelta(days=rng.randrange(days))
         hour = rng.choices(range(24), hours)[0]
         local = datetime.combine(day, time(hour), tzinfo=BRASILIA)
         local += timedelta(seconds=rng.randrange(3600))
-        return local.astimezone(UTC)
+        at = local.astimezone(UTC)
+        if after is not None and at < after:
+            at = min(after + timedelta(seconds=rng.randrange(3600)), self.config.end - _SECOND)
+        return at
 
     def _cents(self, median_cents: int, sigma: float, low: int, high: int) -> int:
         cents = int(math.exp(self.rng.gauss(math.log(median_cents), sigma)))
@@ -438,7 +477,7 @@ class _Generator:
 
     def _legitimate(self, subject: _Subject) -> None:
         rng = self.rng
-        at = self._instant(_DAY_HOURS)
+        at = self._instant(_DAY_HOURS, after=subject.opened_at)
         options: list[tuple[UseCase, int]] = [(UseCase.LOGIN, 55), (UseCase.PROFILE_CHANGE, 2)]
         if subject.uses_pix:
             options.append((UseCase.PIX, 35))
@@ -596,8 +635,16 @@ class _Generator:
     def run(self) -> LakeBatch:
         config, rng = self.config, self.rng
         population = [self._subject() for _ in range(config.subjects)]
+        for subject in population:
+            if rng.random() < config.new_account_rate:
+                self._open_in_window(subject)
         # Heavy-tailed activity, capped: a few subjects generate much of the traffic.
-        weights = [min(rng.paretovariate(1.5), MAX_ACTIVITY_WEIGHT) for _ in population]
+        weights = [
+            min(rng.paretovariate(1.5), MAX_ACTIVITY_WEIGHT) * self._activity(s) for s in population
+        ]
+        # Takeover victims are accounts that existed before the window (simplest honest choice:
+        # an attack never starts before its victim's account was opened).
+        victims = [s for s in population if s.opened_at is None]
 
         target_fraud = max(1, round(config.events * config.fraud_rate))
         names = [name for name, _ in ATTACK_MIX]
@@ -605,7 +652,7 @@ class _Generator:
         while len(self.out) < target_fraud:
             scenario = rng.choices(names, shares)[0]
             if scenario in (ACCOUNT_TAKEOVER, SIM_SWAP):
-                self._account_takeover(population, scenario)
+                self._account_takeover(victims, scenario)
             elif scenario == MULE_ACCOUNT:
                 self._mule_account()
             else:
@@ -615,6 +662,9 @@ class _Generator:
         for subject in rng.choices(population, weights, k=config.events - len(self.out)):
             self._legitimate(subject)
         return LakeBatch(columns=_sorted(self.out.data), config=config)
+
+
+_SECOND = timedelta(seconds=1)
 
 
 def _first_seen(device: _Device, at: datetime, config: LakeConfig, age: int = 0) -> _Device:

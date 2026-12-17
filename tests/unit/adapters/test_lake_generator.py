@@ -181,7 +181,7 @@ def test_networks_and_places_are_habitual_for_customers_and_new_for_attackers(
     event, _ = row_to_event(next(r for r in legit if r["geo_lat"] is not None))
     assert event.location is not None
     assert event.network_id is not None
-    assert GENERATOR_VERSION == "synthetic-lake-v5"
+    assert GENERATOR_VERSION == "synthetic-lake-v6"
 
 
 def test_the_carrier_answer_marks_sim_swaps() -> None:
@@ -240,3 +240,46 @@ def test_face_enrollment_follows_the_config(batch: LakeBatch) -> None:
     for name in COLUMNS:
         if name != "face_enrolled":
             assert nobody.columns[name] == batch.columns[name], name
+
+
+def _opened_in_window(rows: list[dict[str, Any]], config: LakeConfig) -> dict[str, list[Any]]:
+    """Legitimate subjects whose account was opened in the window, after its first day."""
+    by_subject: defaultdict[str, list[Any]] = defaultdict(list)
+    for r in rows:
+        if not r["label_is_fraud"] and r["bureau_account_age_days"] is not None:
+            by_subject[r["subject_id"]].append(r)
+    return {
+        subject: subject_rows
+        for subject, subject_rows in by_subject.items()
+        if min(
+            r["occurred_at"] - timedelta(days=r["bureau_account_age_days"]) for r in subject_rows
+        )
+        # After the first day: an older account can be 0 days old when the window starts.
+        >= config.start + timedelta(days=1)
+    }
+
+
+def test_some_legitimate_accounts_are_opened_inside_the_window(batch: LakeBatch) -> None:
+    """Decisions A and B: about 8% of legitimate subjects open their account inside the window,
+    on one new phone, and act only after the opening."""
+    rows = _rows(batch)
+    new = _opened_in_window(rows, SMALL)
+    legit = {r["subject_id"] for r in rows if not r["label_is_fraud"]}
+    assert 0.03 < len(new) / len(legit) < 0.15
+    for subject_rows in new.values():
+        # One opening day for every event (an event before it would break this).
+        opened = {
+            (r["occurred_at"] - timedelta(days=r["bureau_account_age_days"])).date()
+            for r in subject_rows
+        }
+        assert max(opened) - min(opened) <= timedelta(days=1)
+        first = min(subject_rows, key=lambda r: r["occurred_at"])
+        if first["device_age_days"] is not None:
+            assert abs(first["device_age_days"] - first["bureau_account_age_days"]) <= 1
+    devices = [len({r["device_id"] for r in rs}) for rs in new.values()]
+    assert sum(d == 1 for d in devices) / len(devices) > 0.9
+
+
+def test_no_account_is_opened_inside_the_window_at_rate_zero() -> None:
+    config = SMALL.model_copy(update={"new_account_rate": 0.0})
+    assert not _opened_in_window(_rows(generate(config)), config)
