@@ -74,6 +74,8 @@ AUTH_EVENTS_SCHEMA = pa.schema(
         # What the carrier would answer about the SIM (ADR-0026); only read when a policy asks.
         pa.field("sim_days_since_change", pa.int32()),
         pa.field("sim_check_up", pa.bool_()),
+        # Whether the subject has a face enrolled (ADR-0032); older lakes read as enrolled.
+        pa.field("face_enrolled", pa.bool_()),
         pa.field("label_is_fraud", pa.bool_(), nullable=False),
         pa.field("label_scenario", pa.string(), nullable=False),
         pa.field("label_attack_id", pa.string()),

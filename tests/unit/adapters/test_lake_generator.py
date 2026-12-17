@@ -1,6 +1,6 @@
 import re
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -181,7 +181,7 @@ def test_networks_and_places_are_habitual_for_customers_and_new_for_attackers(
     event, _ = row_to_event(next(r for r in legit if r["geo_lat"] is not None))
     assert event.location is not None
     assert event.network_id is not None
-    assert GENERATOR_VERSION == "synthetic-lake-v4"
+    assert GENERATOR_VERSION == "synthetic-lake-v5"
 
 
 def test_the_carrier_answer_marks_sim_swaps() -> None:
@@ -205,3 +205,38 @@ def test_the_carrier_answer_does_not_move_the_other_columns(batch: LakeBatch) ->
     for name in COLUMNS:
         if not name.startswith("sim_"):
             assert other.columns[name] == batch.columns[name], name
+
+
+def test_new_accounts_have_a_face_and_some_old_ones_do_not() -> None:
+    """ADR-0032 (D-i): an account opened since onboarding enrolled faces always has one; of
+    the older accounts, ``no_face_rate`` never enrolled one, the same on every event."""
+    since = datetime(2026, 11, 20, tzinfo=UTC)  # young accounts opened before the window
+    rows = _rows(generate(SMALL.model_copy(update={"face_onboarding_since": since})))
+    by_subject: defaultdict[str, set[bool]] = defaultdict(set)
+    new: list[dict[str, Any]] = []
+    old: list[dict[str, Any]] = []
+    for r in rows:
+        age = r["bureau_account_age_days"]
+        if age is None:
+            continue
+        by_subject[r["subject_id"]].add(r["face_enrolled"])
+        opened = r["occurred_at"] - timedelta(days=age)
+        (new if opened >= since else old).append(r)
+    assert new
+    assert all(r["face_enrolled"] for r in new)
+    old_subjects = {r["subject_id"] for r in old}
+    without = {r["subject_id"] for r in old if not r["face_enrolled"]}
+    assert 0.01 < len(without) / len(old_subjects) < 0.12
+    # The answer is the subject's, except across the go-live day of a new account.
+    assert sum(len(v) > 1 for v in by_subject.values()) <= len(new)
+
+
+def test_face_enrollment_follows_the_config(batch: LakeBatch) -> None:
+    everyone = generate(SMALL.model_copy(update={"no_face_rate": 0.0}))
+    assert all(everyone.columns["face_enrolled"])
+    nobody = generate(SMALL.model_copy(update={"no_face_rate": 1.0, "face_onboarding_since": None}))
+    assert not any(nobody.columns["face_enrolled"])
+    # Hashed, not drawn: the other columns stay as they were.
+    for name in COLUMNS:
+        if name != "face_enrolled":
+            assert nobody.columns[name] == batch.columns[name], name

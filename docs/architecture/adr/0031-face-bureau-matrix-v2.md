@@ -74,8 +74,8 @@ Step 3, matrix v2:
   so an account opened (event time minus the bureau's account age) on or after a
   counterfactual go-live (`--face-bureau-since`) has a checked face. Unknown age (bureau down)
   counts as not checked (fail safe).
-- `backtest --attack-matrix` defaults to `attack-matrix-v2`. With no `--face-bureau-since`,
-  v2 judges exactly like v1 (the bureau is not live).
+- `backtest --attack-matrix` defaults to `attack-matrix-v2` (`attack-matrix-v3` since
+  ADR-0032). With no `--face-bureau-since`, v2 judges exactly like v1 (the bureau is not live).
 - **Finding.** 14 days ending 2026-12-15, seed 42, bureau live since 2026-09-17, candidates
   `rules-v3+policy-v3` and `rules-v3+policy-v4`: v2 gives the same numbers as v1 (stop rate
   47.21% and 76.98%). All 93 credit-abuse events are on accounts the bureau would have

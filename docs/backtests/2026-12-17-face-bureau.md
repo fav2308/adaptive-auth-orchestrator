@@ -18,7 +18,9 @@ Sensitivity runs: the same, with `--face-bureau-since 2026-12-01` and `2026-03-1
     against the bureau instead of manual review.
 - The backtest derives "bureau-checked" from the account's opening date: accounts opened since
   the counterfactual go-live (`--face-bureau-since`) were onboarded with the bureau. It assumes
-  every customer has a face, so **C is not measured here**; the shadow measures it.
+  every customer has a face, so **C is not measured here**; the shadow measures it. (Since
+  ADR-0032, `synthetic-lake-v5` models customers without a face: see
+  `2026-12-17-face-onboarding.md`.)
 
 ### F: the review queue and its cost
 Credit requests, 14 days (1,366 requests, 93 credit-abuse events):

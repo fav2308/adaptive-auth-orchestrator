@@ -30,7 +30,7 @@ def test_face_resists_credit_abuse_only_when_the_enrollment_was_checked() -> Non
     # Unknown attacks still defeat everything; v1 ignores the provenance.
     assert not ATTACK_MATRIX_V2.resists("new_scam", FACE, bureau_checked=True)
     assert not ATTACK_MATRIX_V1.resists("credit_abuse", FACE, bureau_checked=True)
-    assert set(ATTACK_MATRICES) == {"attack-matrix-v1", "attack-matrix-v2"}
+    assert {"attack-matrix-v1", "attack-matrix-v2"} <= set(ATTACK_MATRICES)
 
 
 @pytest.mark.parametrize(

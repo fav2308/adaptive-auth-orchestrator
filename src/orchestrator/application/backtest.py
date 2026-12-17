@@ -36,12 +36,23 @@ from orchestrator.domain.face_instead_of_review import (
     eligible,
     face_instead_of_review,
 )
-from orchestrator.domain.factors import FACTOR_CATALOG_V1, FactorChoice, FactorSpec
+from orchestrator.domain.factors import (
+    FACE_BUREAU_SPEC,
+    FACTOR_CATALOG_V1,
+    FactorChoice,
+    FactorSpec,
+    priced_choice,
+)
 from orchestrator.domain.features import FEATURE_SET_VERSION
 from orchestrator.domain.finalize import finalize
-from orchestrator.domain.otp_suspension import OTP_SUSPENDED
+from orchestrator.domain.otp_suspension import (
+    OTP_SUSPENDED,
+    bureau_selfie_without_face,
+    manual_review_without_face,
+)
 from orchestrator.domain.pix_limit import COUNTED_OUTCOMES, applies, hold_for_review, limit_reason
 from orchestrator.domain.policy import Policy, evaluate
+from orchestrator.domain.pricing import UnknownPriceError
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, score
@@ -132,6 +143,14 @@ class Metrics(BaseModel):
     #: legitimate only. Defaults keep older reports loadable.
     reviews_swapped_for_face: int = 0
     legit_reviews_swapped_for_face: int = 0
+    #: Customers without a face (ADR-0032) on a use case that needs one: sent to review, or
+    #: asked for a bureau selfie (ADR-0031, decision C), and the selfies that failed for good
+    #: (manual review). All and legitimate only. Defaults keep older reports loadable.
+    face_not_enrolled_reviews: int = 0
+    legit_face_not_enrolled_reviews: int = 0
+    bureau_selfies: int = 0
+    legit_bureau_selfies: int = 0
+    bureau_selfie_failures: int = 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -262,6 +281,11 @@ class _Tally:
                     "legit_pix_limit_reviews",
                     "reviews_swapped_for_face",
                     "legit_reviews_swapped_for_face",
+                    "face_not_enrolled_reviews",
+                    "legit_face_not_enrolled_reviews",
+                    "bureau_selfies",
+                    "legit_bureau_selfies",
+                    "bureau_selfie_failures",
                 )
             },
             attacks_stopped=len(self.attacks_stopped),
@@ -331,6 +355,8 @@ class _Run:
     candidate: Candidate
     #: Subjects whose OTP is suspended in this replay (ADR-0027).
     suspended: set[str] = field(default_factory=set)
+    #: Subjects who enrolled a face with a bureau selfie in this replay (ADR-0031).
+    enrolled: set[str] = field(default_factory=set)
     #: Counted Pix per subject, oldest first, for the new-account limit (ADR-0028).
     pix: defaultdict[str, deque[tuple[datetime, Decimal]]] = field(
         default_factory=lambda: defaultdict(deque)
@@ -359,6 +385,8 @@ class Backtester:
     attack_matrix: AttackMatrix = ATTACK_MATRIX_V1
     #: Counterfactual face-bureau go-live (ADR-0031), see ``bureau_checked``.
     face_bureau_since: datetime | None = None
+    #: The bureau selfie offered to a customer without a face (ADR-0031, decision C).
+    bureau_spec: FactorSpec = FACE_BUREAU_SPEC
     enrichment_items: Mapping[str, str] = field(default_factory=lambda: dict(ENRICHMENT_ITEMS))
 
     def run(
@@ -393,6 +421,7 @@ class Backtester:
             if any(r.candidate.policy.sim_check for r in runs)
             else Decimal(0)
         )
+        selfie = self._bureau_selfie(runs, priced_at)
         needs_features = any(r.candidate.scorer.uses_features for r in runs)
         total = 0
         window = start
@@ -405,7 +434,9 @@ class Backtester:
                 enrichment = self._enrichment_cost(item.signals, enrichment_prices)
                 view = views.get(item.event.event_id, FeatureView(available=True))
                 for run in runs:
-                    self._decide(run, item, view, consumers, factor_costs, enrichment, sim_price)
+                    self._decide(
+                        run, item, view, consumers, factor_costs, enrichment, sim_price, selfie
+                    )
             window = window_end
         prices_used = {entry.price_version for entry in unit_costs.values()}
         return BacktestReport(
@@ -436,6 +467,17 @@ class Backtester:
             for i in items
         }
 
+    def _bureau_selfie(self, runs: Iterable[_Run], at: datetime) -> FactorChoice | None:
+        """The priced bureau selfie, if a candidate offers it; no price yet keeps the review."""
+        if not any(r.candidate.policy.bureau_selfie for r in runs):
+            return None
+        spec = self.bureau_spec
+        try:
+            price = self.prices.price_for(spec.factor, spec.provider, at)
+        except UnknownPriceError:
+            return None
+        return priced_choice(spec, price.unit_cost_brl)
+
     def _enrichment_cost(self, signals: Signals, prices: Mapping[str, Decimal]) -> Decimal:
         return sum(
             (prices[o.provider] for o in signals.providers if o.status in BILLABLE_STATUSES),
@@ -451,19 +493,24 @@ class Backtester:
         factor_costs: Mapping[FactorType, Decimal],
         enrichment: Decimal,
         sim_price: Decimal,
+        selfie: FactorChoice | None = None,
     ) -> None:
         event = item.event
+        checked = self._checked(run, item)
         consumer = consumers.get(event.context.consumer_id)
         override = consumer.override_for(event.context.use_case) if consumer else None
         assessment = run.candidate.scorer.run(event, item.signals, view)
         result = evaluate(event, assessment, run.candidate.policy, override=override)
         decision, choice = finalize(event, assessment, result, self.factor_catalog, factor_costs)
-        swapped = eligible(
-            run.candidate.policy.face_instead_of_review,
-            event.context.use_case,
-            result,
-            assessment.reason_codes,
-        ) and self.bureau_checked(item)
+        swapped = (
+            eligible(
+                run.candidate.policy.face_instead_of_review,
+                event.context.use_case,
+                result,
+                assessment.reason_codes,
+            )
+            and checked
+        )
         if swapped:
             result = face_instead_of_review(result)
             decision, choice = finalize(
@@ -502,7 +549,9 @@ class Backtester:
                     excluded=excluded | sim_excluded,
                     extra_reasons=(*reasons, reason),
                 )
-        suspended_now = self._face_outcome(run, item, decision)
+        decision, choice, no_face = self._without_face(run, item, decision, choice, selfie)
+        selfie_failed = no_face == "selfie" and not self._selfie_outcome(run, item)
+        suspended_now = self._face_outcome(run, item, decision, checked=checked)
         if (
             event.context.use_case is UseCase.PIX
             and event.value_brl is not None
@@ -515,15 +564,19 @@ class Backtester:
             run.by_scenario[item.scenario],
         ):
             tally.enrichment += enrichment
-            tally.add(
-                item, decision, choice, self.attack_matrix, bureau_checked=self.bureau_checked(item)
-            )
+            tally.add(item, decision, choice, self.attack_matrix, bureau_checked=checked)
             tally.counts["otp_suspensions"] += suspended_now
             tally.counts["legit_otp_suspended_events"] += moved_off_otp and not item.is_fraud
             tally.counts["pix_limit_reviews"] += limited
             tally.counts["legit_pix_limit_reviews"] += limited and not item.is_fraud
             tally.counts["reviews_swapped_for_face"] += swapped
             tally.counts["legit_reviews_swapped_for_face"] += swapped and not item.is_fraud
+            legit = not item.is_fraud
+            tally.counts["face_not_enrolled_reviews"] += no_face == "review"
+            tally.counts["legit_face_not_enrolled_reviews"] += no_face == "review" and legit
+            tally.counts["bureau_selfies"] += no_face == "selfie"
+            tally.counts["legit_bureau_selfies"] += no_face == "selfie" and legit
+            tally.counts["bureau_selfie_failures"] += selfie_failed
 
     def bureau_checked(self, item: LabeledEvent) -> bool:
         """Was the subject's face checked against the bureau when the account was opened?
@@ -537,6 +590,53 @@ class Backtester:
             return False
         opened = item.event.timestamp - timedelta(days=bureau.account_age_days)
         return opened >= self.face_bureau_since
+
+    def _checked(self, run: _Run, item: LabeledEvent) -> bool:
+        """A bureau-checked face: from onboarding, or enrolled by a bureau selfie in this run."""
+        return self.bureau_checked(item) or item.event.subject_id in run.enrolled
+
+    def has_face(self, run: _Run, item: LabeledEvent) -> bool:
+        """Does the subject have a face enrolled? The lake says so (ADR-0032); an account with a
+        bureau-checked face has one by definition, and so does one enrolled in this run."""
+        return item.face_enrolled or self._checked(run, item)
+
+    def _without_face(
+        self,
+        run: _Run,
+        item: LabeledEvent,
+        decision: Decision,
+        choice: FactorChoice | None,
+        selfie: FactorChoice | None,
+    ) -> tuple[Decision, FactorChoice | None, str | None]:
+        """The face enrollment rule (ADR-0027) and the bureau selfie (ADR-0031) for a customer
+        without a face, as in the decision service. Returns the third element ``"review"`` or
+        ``"selfie"`` when the rule changed the decision."""
+        policy = run.candidate.policy
+        rule, use_case = policy.face_enrollment, item.event.context.use_case
+        if (
+            rule is None
+            or decision.selected_factor is not FactorType.FACE_BIOMETRICS
+            or use_case not in rule.manual_review_without_face
+            or self.has_face(run, item)
+        ):
+            return decision, choice, None
+        offer = policy.bureau_selfie
+        if selfie is None or offer is None or use_case not in offer.use_cases:
+            return manual_review_without_face(decision), None, "review"
+        return bureau_selfie_without_face(decision), selfie, "selfie"
+
+    def _selfie_outcome(self, run: _Run, item: LabeledEvent) -> bool:
+        """Simulate the bureau selfie's end, like ``_face_outcome``: the attacker fails when the
+        matrix says the selfie resists; anyone else fails for good only if every attempt fails.
+        A pass enrolls the face (bureau-checked); a failure goes to manual review and leaves
+        OTP alone (only face 1:1 suspends it, ADR-0027)."""
+        if item.is_fraud and self.attack_matrix.resists(item.scenario, self.bureau_spec.factor):
+            return False
+        fail_for_good = (1 - self.bureau_spec.expected_success_rate) ** _FACE_ATTEMPTS
+        if _stable_unit(item.event.event_id, "bureau-selfie") < fail_for_good:
+            return False
+        run.enrolled.add(item.event.subject_id)
+        return True
 
     @staticmethod
     def _pix_limit(run: _Run, item: LabeledEvent, decision: Decision) -> Decision:
@@ -555,19 +655,21 @@ class Backtester:
         reason = limit_reason(rule, event.value_brl, total)
         return decision if reason is None else hold_for_review(decision, reason)
 
-    def _face_outcome(self, run: _Run, item: LabeledEvent, decision: Decision) -> bool:
+    def _face_outcome(
+        self, run: _Run, item: LabeledEvent, decision: Decision, *, checked: bool
+    ) -> bool:
         """Simulate the face challenge's end and its effect on OTP (ADR-0027).
 
         The attacker fails face when the matrix says face resists the attack; the customer
         (or an attacker face does not stop) fails it for good only if all attempts fail, with
         the factor's success rate per attempt, decided by a stable hash of the event. Returns
-        whether this event suspended OTP. Every subject is assumed to have a face enrolled.
+        whether this event suspended OTP. ``checked``: the face is bureau-checked.
         """
         if decision.selected_factor is not FactorType.FACE_BIOMETRICS:
             return False
         subject = item.event.subject_id
         if item.is_fraud and self.attack_matrix.resists(
-            item.scenario, FactorType.FACE_BIOMETRICS, bureau_checked=self.bureau_checked(item)
+            item.scenario, FactorType.FACE_BIOMETRICS, bureau_checked=checked
         ):
             passed = False
         else:
@@ -603,6 +705,11 @@ _ROWS: tuple[tuple[str, str, str], ...] = (
     ("legit_pix_limit_reviews", "Legit Pix held by the new-account limit", "number"),
     ("reviews_swapped_for_face", "Reviews swapped for face (bureau-checked face)", "number"),
     ("legit_reviews_swapped_for_face", "Legit reviews swapped for face", "number"),
+    ("face_not_enrolled_reviews", "Reviews for no enrolled face", "number"),
+    ("legit_face_not_enrolled_reviews", "Legit reviews for no enrolled face", "number"),
+    ("bureau_selfies", "Bureau selfies (no enrolled face)", "number"),
+    ("legit_bureau_selfies", "Legit bureau selfies", "number"),
+    ("bureau_selfie_failures", "Bureau selfies failed (to manual review)", "number"),
     ("otp_suspensions", "OTP suspensions (failed face on profile change)", "number"),
     ("legit_otp_suspended_events", "Legit events moved off OTP by a suspension", "number"),
     ("cost_per_1k_events_brl", "Estimated cost per 1k events (BRL)", "number"),

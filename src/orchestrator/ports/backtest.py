@@ -29,6 +29,9 @@ class LabeledEvent:
     #: What the carrier would answer about the SIM (ADR-0026); ``None``: no answer. Lakes
     #: without this information read as "no change on record".
     sim: SimSignal | None = NO_SIM_CHANGE
+    #: Whether the subject has a face enrolled (ADR-0032). Lakes without this information
+    #: read as enrolled, as every backtest assumed before.
+    face_enrolled: bool = True
 
 
 class BacktestSource(Protocol):

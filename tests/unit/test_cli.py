@@ -423,7 +423,7 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "rules-v3+policy-v5",
     ]
     # Matrix v2 by default (ADR-0031); the bureau is not live unless a go-live is given.
-    assert saved["attack_matrix_version"] == "attack-matrix-v2"
+    assert saved["attack_matrix_version"] == "attack-matrix-v3"
     assert saved["face_bureau_since"] is None
     v1 = [*args[:-2], "--attack-matrix", "attack-matrix-v1", "--face-bureau-since", "2026-09-01"]
     assert cli.main([*v1, "--candidate", "rules-v1:policy-v1"]) == 0
