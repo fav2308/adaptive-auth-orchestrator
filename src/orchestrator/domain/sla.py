@@ -7,7 +7,7 @@ after the other inside a decision must fit the decision budget (p95 < 300 ms, PR
 process refuses to start otherwise.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from itertools import pairwise
@@ -27,6 +27,14 @@ class SlaService(StrEnum):
     OTP_WHATSAPP = "otp_whatsapp"
     OTP_SMS = "otp_sms"
     FACE_BIOMETRICS = "face_biometrics"
+    #: Selfie against the face bureau: 1:1 with the document photo, 1:N search (ADR-0031).
+    FACE_BUREAU_MATCH = "face_bureau_match"
+
+
+#: Services that joined after the first catalog: required only in catalogs valid from then on.
+SERVICE_SINCE: dict[SlaService, datetime] = {
+    SlaService.FACE_BUREAU_MATCH: datetime(2026, 12, 17, tzinfo=UTC),
+}
 
 
 #: Services called after the decision (a challenge), outside its latency budget.
@@ -108,7 +116,10 @@ class SlaCatalog(BaseModel):
         if len(services) != len(set(services)):
             msg = "one SLA per service"
             raise ValueError(msg)
-        missing = set(SlaService) - set(services)
+        required = {
+            s for s in SlaService if SERVICE_SINCE.get(s, self.valid_from) <= self.valid_from
+        }
+        missing = required - set(services)
         if missing:
             msg = f"no SLA for {', '.join(sorted(missing))}"
             raise ValueError(msg)
@@ -116,6 +127,9 @@ class SlaCatalog(BaseModel):
 
     def for_service(self, service: SlaService) -> ProviderSla:
         return next(p for p in self.providers if p.service is service)
+
+    def has_service(self, service: SlaService) -> bool:
+        return any(p.service is service for p in self.providers)
 
     def for_provider(self, provider: str, service: str) -> ProviderSla | None:
         return next(
@@ -134,17 +148,22 @@ class Timeouts(BaseModel):
     sim_check_ms: int = Field(gt=0)
     face_enrollment_ms: int = Field(gt=0)
     factor_ms: int = Field(gt=0)
+    #: The face bureau runs in a challenge, outside the decision budget (ADR-0031).
+    face_bureau_ms: int = Field(gt=0)
 
 
 def derive_timeouts(catalog: SlaCatalog) -> Timeouts:
     """Each call waits for its provider's contracted p99, no longer (answer B-i)."""
     p99 = {p.service: p.p99_ms for p in catalog.providers}
+    factor_ms = max(p99[s] for s in FACTOR_SERVICES)
     return Timeouts(
         device_ms=p99[SlaService.DEVICE_LOOKUP],
         bureau_ms=p99[SlaService.BUREAU_CHECK],
         sim_check_ms=p99[SlaService.SIM_SWAP_CHECK],
         face_enrollment_ms=p99[SlaService.FACE_ENROLLMENT],
-        factor_ms=max(p99[s] for s in FACTOR_SERVICES),
+        factor_ms=factor_ms,
+        # A catalog from before the bureau joined: wait as long as for a factor.
+        face_bureau_ms=p99.get(SlaService.FACE_BUREAU_MATCH, factor_ms),
     )
 
 

@@ -29,6 +29,8 @@ from orchestrator.domain.sla import (
 )
 
 SYNTHETIC = load_sla_file(SLAS_DIR / "synthetic-sla-2026-12.toml")
+#: Same contracts plus the face bureau, which joined on 2026-12-17 (ADR-0031).
+WITH_BUREAU = load_sla_file(SLAS_DIR / "synthetic-sla-2026-12b.toml")
 
 
 def _sla(**kw: Any) -> ProviderSla:
@@ -45,11 +47,25 @@ def _sla(**kw: Any) -> ProviderSla:
 # -- catalog --------------------------------------------------------------------------------
 def test_the_synthetic_catalog_covers_every_service() -> None:
     assert SYNTHETIC.sla_version == "synthetic-sla-2026-12"
-    assert {p.service for p in SYNTHETIC.providers} == set(SlaService)
+    assert {p.service for p in SYNTHETIC.providers} == set(SlaService) - {
+        SlaService.FACE_BUREAU_MATCH
+    }
+    assert {p.service for p in WITH_BUREAU.providers} == set(SlaService)
+    assert not SYNTHETIC.has_service(SlaService.FACE_BUREAU_MATCH)
+    assert WITH_BUREAU.for_service(SlaService.FACE_BUREAU_MATCH).p99_ms == 1200
     assert SYNTHETIC.for_service(SlaService.BUREAU_CHECK).provider == "bureau-sim"
     assert SYNTHETIC.for_provider("otp-sim", "otp_sms") is not None
     assert SYNTHETIC.for_provider("otp-sim", "device_lookup") is None
-    assert shipped_sla_catalogs() == (SYNTHETIC,)
+    assert shipped_sla_catalogs() == (SYNTHETIC, WITH_BUREAU)
+
+
+def test_a_service_is_required_from_the_day_it_joined() -> None:
+    data = WITH_BUREAU.model_dump()
+    data["providers"] = [p for p in data["providers"] if p["service"] != "face_bureau_match"]
+    with pytest.raises(ValidationError, match="no SLA for face_bureau_match"):
+        SlaCatalog.model_validate(data)
+    # Before it joined, a catalog without it is complete.
+    SlaCatalog.model_validate({**data, "valid_from": datetime(2026, 12, 16, tzinfo=UTC)})
 
 
 def test_credit_tiers_are_sorted_and_the_deepest_shortfall_wins() -> None:
@@ -145,9 +161,10 @@ def test_selecting_a_catalog(tmp_path: Path) -> None:
 
 # -- timeouts and budget --------------------------------------------------------------------
 def test_timeouts_are_the_contracted_p99() -> None:
-    assert derive_timeouts(SYNTHETIC) == Timeouts(
-        device_ms=100, bureau_ms=120, sim_check_ms=60, face_enrollment_ms=40, factor_ms=2000
-    )
+    base = {"device_ms": 100, "bureau_ms": 120, "sim_check_ms": 60, "face_enrollment_ms": 40}
+    # Before the bureau joined, its call waits as long as a factor.
+    assert derive_timeouts(SYNTHETIC) == Timeouts(**base, factor_ms=2000, face_bureau_ms=2000)
+    assert derive_timeouts(WITH_BUREAU) == Timeouts(**base, factor_ms=2000, face_bureau_ms=1200)
 
 
 def test_the_defaults_fit_the_300_ms_budget_exactly() -> None:
@@ -168,10 +185,18 @@ def test_the_defaults_fit_the_300_ms_budget_exactly() -> None:
 
 
 def test_resolve_timeouts_from_settings() -> None:
-    assert resolve_timeouts(Settings()) == derive_timeouts(SYNTHETIC)
+    assert resolve_timeouts(Settings()) == derive_timeouts(WITH_BUREAU)
+    pinned = Settings(sla_version="synthetic-sla-2026-12")
+    assert resolve_timeouts(pinned) == derive_timeouts(SYNTHETIC)
     overridden = resolve_timeouts(
-        Settings(provider_timeout_ms=90, sim_check_timeout_ms=50, factor_timeout_ms=3000)
+        Settings(
+            provider_timeout_ms=90,
+            sim_check_timeout_ms=50,
+            factor_timeout_ms=3000,
+            face_bureau_timeout_ms=900,
+        )
     )
+    assert overridden.face_bureau_ms == 900
     assert (overridden.device_ms, overridden.bureau_ms) == (90, 90)
     assert (overridden.sim_check_ms, overridden.factor_ms) == (50, 3000)
     assert challenge_lock_ttl(overridden).total_seconds() == 30

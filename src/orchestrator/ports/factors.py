@@ -14,7 +14,7 @@ from typing import Protocol
 from uuid import UUID
 
 from orchestrator.domain.enums import FactorType
-from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
+from orchestrator.domain.factor_results import BiometricVerification, FaceBureauMatch, OtpDispatch
 
 
 class OtpProvider(Protocol):
@@ -43,6 +43,20 @@ class BiometricsProvider(Protocol):
 
     async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
         """Match the capture already uploaded by the app against the subject's enrollment."""
+        ...
+
+
+class FaceBureauProvider(Protocol):
+    """Face bureau (ADR-0031): 1:1 against the identity document photo, plus a 1:N search."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def billable_item(self) -> str: ...
+
+    async def match(self, subject_id: str, capture_reference: str) -> FaceBureauMatch:
+        """Check the capture already uploaded by the app, or raise ``ProviderError``."""
         ...
 
 

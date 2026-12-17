@@ -27,13 +27,18 @@ def test_synthetic_catalog_prices_everything() -> None:
     entry = catalog.price_for("device_lookup", "device-sim", FIXED_NOW)
     assert entry.unit_cost_brl == Decimal("0.0800")
     assert entry.price_version == SYNTHETIC_PRICE_VERSION
-    version, llm, sim = synthetic_price_catalog().versions
+    version, llm, sim, bureau = synthetic_price_catalog().versions
     assert {p.item for p in version.prices} >= {f.value for f in FactorType}
     assert version.approved_by == "repository"
     # LLM prices are their own version, per model (ADR-0018).
     assert llm.price_version == "synthetic-llm-2026-12"
     # The carrier SIM check too, so synthetic-2026-12 stays immutable (ADR-0026).
     assert sim.price_version == "synthetic-sim-2026-12"
+    # And the face bureau (ADR-0031), from the day it joined.
+    assert bureau.price_version == "synthetic-bureau-2026-12"
+    assert catalog.price_for(
+        "face_bureau_match", "face-bureau-sim", FIXED_NOW + timedelta(days=2)
+    ).unit_cost_brl == Decimal("0.9000")
     assert catalog.price_for("sim_swap_check", "sim-swap-sim", FIXED_NOW).unit_cost_brl == (
         Decimal("0.0400")
     )

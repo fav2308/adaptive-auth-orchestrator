@@ -1,0 +1,12 @@
+# SYNTHETIC price of the face bureau (ADR-0031): a placeholder, not a contract. One price
+# covers the 1:1 match with the document photo and the 1:N search. Its own version, so the
+# already-loaded price files stay immutable. Billed to whoever triggered the consultation.
+# Load into Postgres with: python -m orchestrator.cli prices seed --approved-by <name>
+
+price_version = "synthetic-bureau-2026-12"
+valid_from = 2026-12-17T00:00:00Z
+
+[[prices]]
+item = "face_bureau_match"
+provider = "face-bureau-sim"
+unit_cost_brl = "0.9000"

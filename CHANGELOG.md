@@ -123,6 +123,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     (`fixed` | `sla`), `AAO_SIM_LATENCY_SCALE`; `providers load-check` (decision p95 under
     SYNTHETIC load, degraded decisions, exit 2 over budget), `make load-check`; runbook
     `docs/runbooks/provider-slas.md`; `providers` commands moved to `cli_providers.py`
+  - Face bureau (ADR-0031, step 1): `FaceBureauProvider` port (1:1 with the document photo,
+    1:N count of other identities, reference only), deterministic `FaceBureauSimulator` with
+    demo captures, SYNTHETIC price `synthetic-bureau-2026-12` (R$ 0.90), SLA catalog
+    `synthetic-sla-2026-12b` with the bureau (services required from the day they joined),
+    `AAO_FACE_BUREAU_TIMEOUT_MS`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
