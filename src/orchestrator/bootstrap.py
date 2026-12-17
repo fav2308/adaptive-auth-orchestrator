@@ -231,6 +231,7 @@ def build_runtime(
         suspensions=challenge_store,
         pix_volume=pix_volume or InMemoryPixVolumeStore(),
         pix_volume_timeout_ms=settings.pix_volume_timeout_ms,
+        shadow_timeout_ms=settings.shadow_timeout_ms,
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
     )

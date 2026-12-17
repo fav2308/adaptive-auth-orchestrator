@@ -85,6 +85,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     allowed or stepped up; unknown age counts as new, an unreadable counter sends a new account
     to review (`NEW_ACCOUNT_PIX_VOLUME_UNAVAILABLE`); `AAO_PIX_VOLUME_TIMEOUT_MS`. Report
     `docs/backtests/2026-12-16-new-account-pix-limit.md`: mule value not stopped R$ 220k → R$ 35k
+  - Shadow policy on the full decision path (ADR-0029): factor selection, Pix limit (window
+    read only), OTP suspension and face enrollment (read only); never a challenge, a cost, a
+    Pix count or a suspension; the SIM check is reused from the active decision or recorded as
+    `skipped_in_shadow`; audit `shadow` gains `selected_factor`, `divergence` and the rule
+    sections; own budget `AAO_SHADOW_TIMEOUT_MS` (50 ms)
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

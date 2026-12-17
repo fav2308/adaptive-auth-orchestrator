@@ -37,6 +37,7 @@ deploy (Phase 2 plan, step 8; decision D for how changes are approved).
 + Rollback is one CLI command and takes effect within the refresh interval.
 − Shadow evaluation adds a second pure evaluation per decision (microseconds).
 − Factor selection is not simulated for the shadow result: it compares outcome and assurance only.
+  Superseded by ADR-0029: the shadow now runs the full decision path, without side effects.
 
 ## Alternatives
 - Feature flags per threshold: no single versioned artifact to review, audit or roll back.

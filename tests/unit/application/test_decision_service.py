@@ -287,8 +287,14 @@ async def test_shadow_result_goes_to_audit_only() -> None:
         "policy_version": "policy-strict",
         "outcome": "step_up",
         "required_assurance": "high",
+        "selected_factor": "face_biometrics",
         "reason_codes": [],
         "diverges": True,
+        "divergence": ["outcome", "required_assurance", "selected_factor"],
+        "pix_limit": None,
+        "otp_suspended": None,
+        "sim_check": None,
+        "face_enrollment": None,
     }
     assert verify_chain(await shadowed.audit.read())
 
@@ -302,6 +308,7 @@ async def test_identical_shadow_does_not_diverge() -> None:
     (entry,) = await service.audit.for_event(event.event_id)
     payload: Any = entry.payload
     assert payload["shadow"]["diverges"] is False
+    assert payload["shadow"]["divergence"] == []
     assert payload["shadow"]["outcome"] == "allow"
 
 

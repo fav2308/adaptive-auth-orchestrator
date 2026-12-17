@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     sim_check_timeout_ms: int = 100
     # Rolling Pix volume of new accounts (ADR-0028): Redis with AAO_IDEMPOTENCY_BACKEND=redis.
     pix_volume_timeout_ms: int = 20
+    # Shadow policy (ADR-0029): the whole shadow path, audit only, under its own budget.
+    shadow_timeout_ms: int = 50
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
     factor_timeout_ms: int = 2000
 

@@ -32,3 +32,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0026 | Carrier SIM check before an OTP (policy-v4) | Accepted |
 | 0027 | Face on every profile change; a failed face suspends OTP (policy-v4) | Accepted |
 | 0028 | New-account Pix limit with manual review (policy-v4) | Accepted |
+| 0029 | Shadow policy runs the full decision path, without side effects | Accepted |
