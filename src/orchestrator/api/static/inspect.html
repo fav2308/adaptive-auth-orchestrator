@@ -382,6 +382,11 @@ async function loadDecisions() {
         : "face cadastrada sem bureau";
       cells[8].append(el("br"), el("span", face, "codes"));
     }
+    if (d.review_deadline) {
+      // Held Pix (ADR-0034): the verdict is due by then, else the Pix stays denied.
+      const due = new Date(d.review_deadline).toLocaleString("pt-BR", {timeZone: "America/Sao_Paulo"});
+      cells[7].append(el("br"), el("span", `prazo da revisão: ${due}`, "codes"));
+    }
     if (d.shadow_scorer_version) {
       // Scorer v2 in shadow (ADR-0016): audit only, never decides.
       const v2 = d.shadow_score == null ? "erro"

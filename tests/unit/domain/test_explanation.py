@@ -18,7 +18,9 @@ from tests.factories import FIXED_NOW
 DOMAIN = Path(__file__).parents[3] / "src" / "orchestrator" / "domain"
 
 
-@pytest.mark.parametrize("module", ["scoring.py", "scoring_v2.py", "policy.py", "finalize.py"])
+@pytest.mark.parametrize(
+    "module", ["scoring.py", "scoring_v2.py", "policy.py", "finalize.py", "pix_review.py"]
+)
 def test_glossary_covers_every_reason_code_the_engine_emits(module: str) -> None:
     source = (DOMAIN / module).read_text(encoding="utf-8")
     codes = set(re.findall(r'"([A-Z][A-Z0-9_]{3,})"', source))

@@ -8,6 +8,7 @@ from orchestrator.agents.explainer import (
     ExplainerDisabledError,
     ExplanationUnavailableError,
 )
+from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.api_key import AuthenticationError
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
@@ -83,6 +84,12 @@ async def _explanation_unavailable(_: Request, exc: Exception) -> JSONResponse:
     return _error(503, exc.code, str(exc))
 
 
+async def _review_status_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ReviewStatusUnavailableError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(503, exc.code, str(exc))
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
@@ -93,3 +100,4 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DecisionNotFoundError, _decision_not_found)
     app.add_exception_handler(ExplanationUnavailableError, _explanation_unavailable)
     app.add_exception_handler(ExplainerDisabledError, _explainer_disabled)
+    app.add_exception_handler(ReviewStatusUnavailableError, _review_status_unavailable)

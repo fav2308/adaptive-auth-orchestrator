@@ -219,6 +219,11 @@ python -m orchestrator.cli review queue
 python -m orchestrator.cli review suggest <event_id> --by analyst-01 --lake data/lake
 python -m orchestrator.cli review decide <event_id> --verdict fraud --by analyst-01 --notes "..."
 ```
+A Pix held for review has a deadline: 30 minutes by day (06:00-20:00 Brasília) and 60 at
+night (ADR-0034). The queue lists live deadlines first. With no verdict by the deadline the Pix
+is denied (`PIX_REVIEW_EXPIRED`); a later verdict is recorded as `late` but does not release
+it. The consumer that sent the Pix follows it at `GET /v1/decisions/{event_id}/review`
+(`pending`, `released`, `denied` or `expired`).
 
 ### Policy optimizer (drafts only)
 The policy optimizer agent proposes new score bands for one use case, backtests them against

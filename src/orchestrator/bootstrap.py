@@ -63,6 +63,8 @@ from orchestrator.adapters.price_catalog_postgres import (
     PostgresPriceCatalog,
     PostgresPriceRepository,
 )
+from orchestrator.adapters.review_store_memory import InMemoryReviewStore
+from orchestrator.adapters.review_store_postgres import PostgresReviewStore
 from orchestrator.adapters.simulators import (
     BureauSimulator,
     DeviceFingerprintSimulator,
@@ -85,6 +87,7 @@ from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
+from orchestrator.application.review_status import ReviewStatusService
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.domain.factors import FACE_BUREAU_SPEC
@@ -111,6 +114,7 @@ from orchestrator.ports.llm import LlmClient, LlmUnavailableError
 from orchestrator.ports.pix_volume import PixVolumeStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
+from orchestrator.ports.review_store import ReviewStore
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,8 @@ class Runtime:
     showback: ShowbackService
     #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
     explanations: ExplanationService | None = None
+    #: Review status for consumers (ADR-0034); ``None`` without a review store: 503.
+    reviews: ReviewStatusService | None = None
 
 
 #: Storage handles: audit log, cost ledger, journal (atomic writer) and challenge reads.
@@ -267,6 +273,7 @@ def build_runtime(
     llm: LlmClient | None = None,
     agent_store: AgentStore | None = None,
     pix_volume: PixVolumeStore | None = None,
+    reviews: ReviewStore | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services.
 
@@ -332,7 +339,15 @@ def build_runtime(
         explanations=_explanations(
             settings, llm, agent_store, audit_log, journal, prices, consumers
         ),
+        reviews=_review_status(audit_log, reviews),
     )
+
+
+def _review_status(audit_log: AuditLog, reviews: ReviewStore | None) -> ReviewStatusService | None:
+    """Over the same audit log as the decisions; in memory, a store over that log."""
+    if reviews is None and isinstance(audit_log, InMemoryAuditLog):
+        reviews = InMemoryReviewStore(audit_log)
+    return ReviewStatusService(audit=audit_log, reviews=reviews) if reviews else None
 
 
 #: Deterministic answers of the ``fake`` backend, per agent (demos, CI).
@@ -431,6 +446,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         features: FeatureStore | None = None
         agent_store: AgentStore | None = None
         pix_volume: PixVolumeStore | None = None
+        reviews: ReviewStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -449,6 +465,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             policies = PostgresPolicyRegistry(PostgresPolicyRepository(engine))
             await _serve_refreshed(policies, "policies (no active version)", settings, stack)
             agent_store = PostgresAgentStore(engine)
+            reviews = PostgresReviewStore(engine)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
@@ -479,6 +496,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             features=features,
             agent_store=agent_store,
             pix_volume=pix_volume,
+            reviews=reviews,
         )
 
 

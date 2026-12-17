@@ -114,3 +114,58 @@ def test_review_cli_on_postgres(
         assert "agreed with the agent" in capsys.readouterr().out
     finally:
         cli.get_settings.cache_clear()
+
+
+async def test_held_pix_deadlines_on_postgres(engine: AsyncEngine) -> None:
+    """ADR-0034 step 2: queue order, the ``late`` column and the expiry on Postgres."""
+    import dataclasses
+    from datetime import timedelta
+
+    from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
+    from orchestrator.application.review_status import REVIEW_EXPIRED
+    from orchestrator.domain.pix_review import ReviewStatus
+    from orchestrator.domain.policy_lifecycle import PolicySet
+    from tests.unit.application.test_pix_limit import POLICY_V4, _pix
+    from tests.unit.application.test_review_status import DAY, DUE
+
+    audit = PostgresAuditLog(engine)
+    stores = (audit, PostgresCostLedger(engine), PostgresDecisionJournal(engine))
+    runtime = build_runtime(
+        SETTINGS,
+        stores=(*stores, PostgresChallengeStore(engine)),
+        policies=InMemoryPolicyRegistry(PolicySet(active=POLICY_V4)),
+        reviews=PostgresReviewStore(engine),
+    )
+
+    async def hold(at: Any, value: str = "1500.00") -> Any:
+        decisions = dataclasses.replace(runtime.decisions, clock=lambda: at)
+        event = _pix(value)
+        await decisions.decide(event)
+        return event.event_id
+
+    await hold(DAY - timedelta(hours=5), "2000.00")  # step_up; counts toward the limit
+    expired = await hold(DAY - timedelta(hours=5))  # due at 08:00 UTC
+    credit = await _decide(engine)  # no deadline
+    far = await hold(DAY + timedelta(minutes=5))
+    near = await hold(DAY)
+    service = dataclasses.replace(_service(engine), clock=lambda: DAY + timedelta(minutes=10))
+    queue = await service.queue()
+    assert [c.event_id for c in queue] == [near, far, expired, credit]
+    assert queue[0].review_deadline == DUE
+
+    late_at = DUE + timedelta(minutes=10)
+    late = await dataclasses.replace(service, clock=lambda: late_at).decide(
+        far, Verdict.LEGITIMATE, reviewer="analyst-01"
+    )
+    assert late.late
+    assert await PostgresReviewStore(engine).verdict_for(late.decision_audit_id) == late
+
+    assert runtime.reviews is not None
+    status = dataclasses.replace(runtime.reviews, clock=lambda: late_at)
+    assert (await status.status("pix-app", far)).status is ReviewStatus.EXPIRED
+    for _ in range(2):
+        view = await status.status("pix-app", near)
+        assert view.status is ReviewStatus.EXPIRED
+    expiries = [e for e in await audit.for_event(near) if e.type == REVIEW_EXPIRED]
+    assert len(expiries) == 1
+    assert verify_chain(await audit.read())

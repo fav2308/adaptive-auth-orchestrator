@@ -1,12 +1,18 @@
-"""In-memory review store over the in-memory audit log (tests)."""
+"""In-memory review store over the in-memory audit log (tests).
+
+Verdicts are read back from the audit log, so every store over the same log agrees (the
+decision service's status reader and the review CLI, for instance).
+"""
 
 import asyncio
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.domain.audit import AuditEntry, DuplicateEntryError
+from orchestrator.domain.pix_review import recorded_deadline
 from orchestrator.domain.review import ReviewVerdict
 
 AUDIT_TYPE = "review_verdict"
@@ -29,23 +35,42 @@ def is_manual_review(entry: AuditEntry) -> bool:
     )
 
 
+def _verdict(payload: dict[str, JsonValue]) -> ReviewVerdict:
+    data = {k: v for k, v in payload.items() if k != "agreed_with_agent"}
+    return ReviewVerdict.model_validate(data)
+
+
+def _queue_key(entry: AuditEntry, now: datetime) -> tuple[int, datetime | None, int]:
+    deadline = recorded_deadline(entry.payload)
+    if deadline is not None and deadline > now:
+        return (0, deadline, entry.sequence)
+    return (1, None, entry.sequence)
+
+
 class InMemoryReviewStore:
     def __init__(self, audit: InMemoryAuditLog) -> None:
         self.audit = audit
-        self._verdicts: dict[UUID, ReviewVerdict] = {}
         self._lock = asyncio.Lock()
 
-    async def pending(self, limit: int = 50) -> tuple[AuditEntry, ...]:
+    async def _verdicts(self) -> dict[UUID, ReviewVerdict]:
         entries = await self.audit.read(1, 1_000_000)
-        waiting = [e for e in entries if is_manual_review(e) and e.audit_id not in self._verdicts]
+        verdicts = (_verdict(e.payload) for e in entries if e.type == AUDIT_TYPE)
+        return {v.decision_audit_id: v for v in verdicts}
+
+    async def pending(self, limit: int = 50, now: datetime | None = None) -> tuple[AuditEntry, ...]:
+        entries = await self.audit.read(1, 1_000_000)
+        reviewed = await self._verdicts()
+        waiting = [e for e in entries if is_manual_review(e) and e.audit_id not in reviewed]
+        if now is not None:
+            waiting.sort(key=lambda e: _queue_key(e, now))
         return tuple(waiting[:limit])
 
     async def verdict_for(self, decision_audit_id: UUID) -> ReviewVerdict | None:
-        return self._verdicts.get(decision_audit_id)
+        return (await self._verdicts()).get(decision_audit_id)
 
     async def record(self, verdict: ReviewVerdict) -> AuditEntry:
         async with self._lock:
-            if verdict.decision_audit_id in self._verdicts:
+            if verdict.decision_audit_id in await self._verdicts():
                 msg = f"decision {verdict.decision_audit_id} already has a verdict"
                 raise DuplicateEntryError(msg)
             entry = await self.audit.append(
@@ -55,5 +80,4 @@ class InMemoryReviewStore:
                 payload=verdict_audit_payload(verdict),
                 timestamp=verdict.decided_at,
             )
-            self._verdicts[verdict.decision_audit_id] = verdict
         return entry

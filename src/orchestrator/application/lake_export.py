@@ -308,6 +308,7 @@ def verdict_row(entry: AuditEntry) -> dict[str, Any]:
         "agent_recommendation": (
             verdict.agent_recommendation.value if verdict.agent_recommendation else None
         ),
+        "late": verdict.late,
         "label_verdict": verdict.verdict.value,
     }
 

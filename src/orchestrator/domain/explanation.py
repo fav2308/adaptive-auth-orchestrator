@@ -92,6 +92,10 @@ REASON_GLOSSARY: dict[str, str] = {
         "cadastro de face não está assim (falha de onboarding ou fraude): sem face, vai para "
         "revisão manual, sem selfie; com face não validada, não troca a revisão por face."
     ),
+    "PIX_REVIEW_EXPIRED": (
+        "O Pix retido para revisão manual não recebeu veredito até o prazo: fica negado "
+        "(um veredito que chegue depois é registrado, mas não libera o Pix)."
+    ),
     "FACE_ENROLLED_BY_BUREAU": (
         "A selfie foi validada no bureau de faces e passou a ser a face cadastrada do cliente."
     ),
