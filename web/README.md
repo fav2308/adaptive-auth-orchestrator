@@ -19,4 +19,9 @@ npm ci
 AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 npm run dev  # :3100
 npm run check   # lint, typecheck, tests
 npm run build
+npm run e2e     # guided tours in Chromium, against a mock operator API (after the build)
 ```
+
+**Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
+Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
+tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

@@ -44,9 +44,9 @@ web/          operator dashboard (Next.js, TypeScript; BFF, pt-BR + en-US), ADR-
 
 ## Commands
 - `make install` · `make lint` · `make type` · `make test` · `make up` / `make down`
-- Dashboard: `make web-install` · `make web-check` (lint, typecheck, Vitest, build). Every UI
-  text goes in both `web/src/i18n/pt-BR.ts` and `en-US.ts`; the operator key never reaches the
-  browser.
+- Dashboard: `make web-install` · `make web-check` (lint, typecheck, Vitest, build) ·
+  `make web-e2e` (Playwright tours, mock API). Every UI text goes in both
+  `web/src/i18n/pt-BR.ts` and `en-US.ts`; the operator key never reaches the browser.
 - Tests must pass with **all providers and LLMs mocked**. Quality of LLM output is measured in
   `evals/`, never in unit tests.
 

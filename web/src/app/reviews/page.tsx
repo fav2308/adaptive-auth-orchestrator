@@ -1,4 +1,5 @@
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { RoleNav } from "@/components/RoleNav";
 import { ReviewQueue } from "@/components/reviews/ReviewQueue";
 import { getI18n } from "@/i18n/server";
@@ -24,7 +25,8 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Sear
       : null;
   return (
     <>
-      <RoleNav role={operator.role} current="reviews" t={t} />
+      <RoleNav role={operator.role} current="reviews" tour="reviews" t={t} />
+      <HelpPanel screen="reviews" t={t} />
       <ReviewQueue cases={cases} now={new Date()} recorded={confirmation} t={t} locale={locale} />
     </>
   );

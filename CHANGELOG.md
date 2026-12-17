@@ -29,6 +29,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     and a verdict form that never preselects the agent's recommendation; the verdict is
     recorded through a server action with a server-made `Idempotency-Key`, and the reviewer is
     the operator of the key; a late verdict is said not to release the held Pix
+  - Guided tour per role (ADR-0041, driver.js): one tour per screen (analyst: home, queue,
+    case; finops: home, showback) that opens on the first visit and is remembered per role and
+    tour version; a "Guided tour" button replays it; arrows and Esc; texts from the PRD and
+    ADRs in both languages; "How it works" panel on every screen and a `/glossary` page;
+    Playwright tests of both tours against a mock operator API (`make web-e2e`, CI)
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

@@ -46,8 +46,14 @@ export function ShowbackView({ data, llm, currentPeriod, t, locale }: Props) {
           <section id="budgets" data-tour="budgets">
             <h2 className="section-title">{t.showback.budget.title}</h2>
             <ul className="centers">
-              {data.cost_centers.map((center) => (
-                <CostCenterCard key={center.cost_center} report={center} t={t} locale={locale} />
+              {data.cost_centers.map((center, index) => (
+                <CostCenterCard
+                  key={center.cost_center}
+                  report={center}
+                  first={index === 0}
+                  t={t}
+                  locale={locale}
+                />
               ))}
             </ul>
           </section>
@@ -184,10 +190,13 @@ function CategoryMatrix({
 
 function CostCenterCard({
   report,
+  first,
   t,
   locale,
 }: {
   report: ShowbackReport;
+  /** The first card's lines are the tour's example. */
+  first: boolean;
   t: Messages;
   locale: Locale;
 }) {
@@ -215,7 +224,7 @@ function CostCenterCard({
             ))}
         </ul>
       )}
-      <details>
+      <details data-tour={first ? "lines" : undefined}>
         <summary>{format(t.showback.lines.summary, { count: report.lines.length })}</summary>
         {report.lines.length === 0 ? (
           <p className="muted">{t.showback.lines.empty}</p>

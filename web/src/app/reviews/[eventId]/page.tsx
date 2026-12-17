@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { RoleNav } from "@/components/RoleNav";
 import { CaseView } from "@/components/reviews/CaseView";
 import { getI18n } from "@/i18n/server";
@@ -25,7 +26,8 @@ export default async function CasePage({ params }: { params: Promise<{ eventId: 
   const keys = { opinion: crypto.randomUUID(), verdict: crypto.randomUUID() };
   return (
     <>
-      <RoleNav role={operator.role} current="reviews" t={t} />
+      <RoleNav role={operator.role} current="reviews" tour="case" t={t} />
+      <HelpPanel screen="case" t={t} />
       <CaseView
         detail={detail}
         operatorId={operator.operator_id}
