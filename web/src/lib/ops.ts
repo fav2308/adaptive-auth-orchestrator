@@ -8,6 +8,8 @@ import "server-only";
  * sees the key. The dashboard is a BFF: pages and server actions call the API from here.
  */
 
+import type { AgentCostReport, OpsShowback } from "./types";
+
 export type OperatorRole = "analyst" | "finops";
 
 export interface OperatorView {
@@ -53,11 +55,13 @@ type Fetch = typeof fetch;
 
 export interface OpsClient {
   get<T>(path: string): Promise<T>;
+  /** A non-JSON body (CSV export), with its content type. */
+  getText(path: string): Promise<{ body: string; contentType: string }>;
   post<T>(path: string, body: unknown, idempotencyKey: string): Promise<T>;
 }
 
 export function createOpsClient(config: OpsConfig | null, fetchImpl: Fetch = fetch): OpsClient {
-  async function call<T>(path: string, init: RequestInit): Promise<T> {
+  async function call(path: string, init: RequestInit, accept: string): Promise<Response> {
     if (config === null) throw new OpsError("not_configured");
     if (!path.startsWith("/ops/")) throw new Error(`not an operator route: ${path}`);
     let response: Response;
@@ -68,14 +72,14 @@ export function createOpsClient(config: OpsConfig | null, fetchImpl: Fetch = fet
         signal: AbortSignal.timeout(config.timeoutMs),
         headers: {
           ...(init.headers as Record<string, string> | undefined),
-          Accept: "application/json",
+          Accept: accept,
           Authorization: `Bearer ${config.operatorKey}`,
         },
       });
     } catch {
       throw new OpsError("unavailable");
     }
-    if (response.ok) return (await response.json()) as T;
+    if (response.ok) return response;
     const code = await errorCode(response);
     if (response.status === 401) throw new OpsError("unauthorized", 401, code);
     if (response.status === 403) throw new OpsError("forbidden", 403, code);
@@ -83,14 +87,28 @@ export function createOpsClient(config: OpsConfig | null, fetchImpl: Fetch = fet
     throw new OpsError("http", response.status, code);
   }
 
+  const json = "application/json";
   return {
-    get: (path) => call(path, { method: "GET" }),
-    post: (path, body, idempotencyKey) =>
-      call(path, {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      }),
+    get: async (path) => (await call(path, { method: "GET" }, json)).json(),
+    getText: async (path) => {
+      const response = await call(path, { method: "GET" }, "text/csv, text/plain");
+      return {
+        body: await response.text(),
+        contentType: response.headers.get("content-type") ?? "text/plain; charset=utf-8",
+      };
+    },
+    post: async (path, body, idempotencyKey) =>
+      (
+        await call(
+          path,
+          {
+            method: "POST",
+            body: JSON.stringify(body),
+            headers: { "Content-Type": json, "Idempotency-Key": idempotencyKey },
+          },
+          json,
+        )
+      ).json(),
   };
 }
 
@@ -111,4 +129,30 @@ export function opsClient(): OpsClient {
 /** Who this dashboard acts as, and with which role. */
 export function getOperator(client: OpsClient = opsClient()): Promise<OperatorView> {
   return client.get<OperatorView>("/ops/me");
+}
+
+/** Spend of every cost center in a month (`undefined`: the current month). Role ``finops``. */
+export function getShowback(
+  period: string | undefined,
+  client: OpsClient = opsClient(),
+): Promise<OpsShowback> {
+  const query = period ? `?period=${encodeURIComponent(period)}` : "";
+  return client.get<OpsShowback>(`/ops/showback${query}`);
+}
+
+/** LLM cost by agent over the recent agent runs. Role ``finops``. */
+export function getLlmCosts(client: OpsClient = opsClient()): Promise<AgentCostReport> {
+  return client.get<AgentCostReport>("/ops/llm-costs");
+}
+
+export type OpsResult<T> = { ok: true; value: T } | { ok: false; kind: OpsErrorKind };
+
+/** Settle an API call into a value or an explained error kind; other errors propagate. */
+export async function attempt<T>(call: Promise<T>): Promise<OpsResult<T>> {
+  try {
+    return { ok: true, value: await call };
+  } catch (error) {
+    if (error instanceof OpsError) return { ok: false, kind: error.kind };
+    throw error;
+  }
 }

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { format, type Messages } from "@/i18n/messages";
 import type { OperatorView } from "@/lib/ops";
 
@@ -5,6 +7,8 @@ interface Card {
   id: string;
   title: string;
   body: string;
+  /** The screen; none yet: shown as coming soon. */
+  href?: string;
 }
 
 function cardsFor(operator: OperatorView, t: Messages): Card[] {
@@ -15,9 +19,9 @@ function cardsFor(operator: OperatorView, t: Messages): Card[] {
     ];
   }
   return [
-    { id: "showback", ...t.home.finops.showback },
-    { id: "budgets", ...t.home.finops.budgets },
-    { id: "llm", ...t.home.finops.llm },
+    { id: "showback", ...t.home.finops.showback, href: "/showback" },
+    { id: "budgets", ...t.home.finops.budgets, href: "/showback#budgets" },
+    { id: "llm", ...t.home.finops.llm, href: "/showback#llm" },
   ];
 }
 
@@ -35,7 +39,13 @@ export function RoleHome({ operator, t }: { operator: OperatorView; t: Messages 
           <li key={card.id} className="card" data-tour={`card-${card.id}`}>
             <h2>{card.title}</h2>
             <p>{card.body}</p>
-            <span className="card__soon">{t.home.soon}</span>
+            {card.href ? (
+              <Link className="button" href={card.href}>
+                {t.home.open}
+              </Link>
+            ) : (
+              <span className="card__soon">{t.home.soon}</span>
+            )}
           </li>
         ))}
       </ul>

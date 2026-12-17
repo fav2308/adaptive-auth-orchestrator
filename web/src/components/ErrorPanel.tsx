@@ -6,7 +6,7 @@ import type { OpsErrorKind } from "@/lib/ops";
 const MESSAGE: Record<OpsErrorKind, keyof Messages["errors"]> = {
   not_configured: "notConfigured",
   unauthorized: "unauthorized",
-  forbidden: "unauthorized",
+  forbidden: "forbidden",
   unavailable: "unavailable",
   http: "unavailable",
 };

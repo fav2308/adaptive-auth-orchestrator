@@ -33,7 +33,11 @@ Code and docs stay in English.
 4. **One instance per role.** Compose runs `web-finops` (port 3100) and `web-analyst` (port 3101),
    published on localhost only, with the SYNTHETIC demo keys by default. The API seeds the demo
    operator keys in compose.
-5. **Errors are explained, not hidden:** no key configured, key refused (401/403), or API down
+5. **Money in the browser stays decimal.** Sums shown by the UI (e.g. by category) are exact
+   decimal additions of the API's strings (`src/lib/money.ts`, BigInt in 1/10 000 BRL). Amounts
+   are never parsed as floats. Downloads (CSV) are fetched by the server and streamed to the
+   browser, so no key travels with them.
+6. **Errors are explained, not hidden:** no key configured, key refused (401/403), or API down
    each get their own message in both languages. `/api/health` reports the dashboard's own
    liveness for the container healthcheck.
 
