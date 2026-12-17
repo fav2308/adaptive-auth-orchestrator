@@ -128,6 +128,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     demo captures, SYNTHETIC price `synthetic-bureau-2026-12` (R$ 0.90), SLA catalog
     `synthetic-sla-2026-12b` with the bureau (services required from the day they joined),
     `AAO_FACE_BUREAU_TIMEOUT_MS`
+  - Face enrollment provenance (ADR-0031, step 2): the lookup returns `FaceEnrollment`
+    (`enrolled`, `bureau_checked_at`); audit section, lake `decisions.face_enrolled` and
+    `face_bureau_checked_at`, `/inspect`; demo subject `subj-demo-bureau-checked`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

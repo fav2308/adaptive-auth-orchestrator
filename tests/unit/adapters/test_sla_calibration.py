@@ -90,7 +90,7 @@ async def test_each_call_samples_its_own_service(monkeypatch: pytest.MonkeyPatch
     await BureauSimulator().check("subj-1")
     await SimSwapSimulator().last_change("subj-1")
     face = BiometricsSimulator()
-    await face.enrolled("subj-1")
+    await face.enrollment("subj-1")
     await face.verify("subj-1", "cap-1")
     await FaceBureauSimulator().match("subj-1", "cap-1")
     otp = OtpSimulator()

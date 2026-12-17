@@ -51,8 +51,20 @@ Step 1 (this ADR's first change):
 - **Timeout.** The bureau's own timeout is its p99 (`AAO_FACE_BUREAU_TIMEOUT_MS` overrides).
   With a catalog from before the bureau joined, it falls back to the factor timeout.
 
+Step 2, enrollment provenance:
+- The face enrollment lookup returns a `FaceEnrollment`: `enrolled`, plus `bureau_checked_at`,
+  when onboarding checked the face against the bureau (`None` if it never did). Only an
+  enrolled face can be checked. The port method is now `enrollment(subject_id)`.
+- The simulator reports no one as checked by default: every existing customer enrolled
+  before the bureau joined (D-i). The demo subject `subj-demo-bureau-checked` was onboarded
+  with the bureau on 2026-12-17.
+- The decision's `face_enrollment` audit section gains `bureau_checked_at`. The lake's
+  `decisions` gains `face_enrolled` and `face_bureau_checked_at`, both `NULL` when no lookup
+  ran. `/inspect` shows the provenance under the factor.
+- The lookup still runs only where it ran before: a face challenge on the use cases named in
+  `face_enrollment` (ADR-0027). Step 4 asks it for credit requests too (F).
+
 Next steps:
-2. the enrollment provenance in the face enrollment lookup, audit, lake and `/inspect`;
 3. matrix v2, synthetic lake with provenance, backtest of v1 against v2;
 4. `policy-v5` in draft: the bureau selfie for customers without a face, and face instead of
    review on credit requests with a bureau-checked enrollment;

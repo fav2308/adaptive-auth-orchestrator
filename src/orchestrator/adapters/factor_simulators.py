@@ -8,6 +8,7 @@ import hashlib
 import hmac
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
 from orchestrator.adapters.simulators import SimulatorConfig, simulate_call, stable_unit
@@ -15,6 +16,7 @@ from orchestrator.domain.enums import FactorType
 from orchestrator.domain.factor_results import (
     BiometricVerification,
     FaceBureauMatch,
+    FaceEnrollment,
     OtpDispatch,
 )
 from orchestrator.domain.sla import SlaService
@@ -84,6 +86,9 @@ class BiometricsSimulator:
     failing_keys: frozenset[str] = frozenset()
     #: Subjects without an enrolled face (ADR-0027); everyone else is enrolled.
     not_enrolled: frozenset[str] = frozenset()
+    #: Subjects whose enrollment onboarding checked against the face bureau, and when
+    #: (ADR-0031). Everyone else enrolled before the bureau joined (answer D-i).
+    bureau_checked: Mapping[str, datetime] = field(default_factory=dict)
     name: str = "biometrics-sim"
 
     def __post_init__(self) -> None:
@@ -91,12 +96,14 @@ class BiometricsSimulator:
             msg = "pass_rate must be in [0, 1]"
             raise ValueError(msg)
 
-    async def enrolled(self, subject_id: str) -> bool:
-        """Whether a face is enrolled for the subject (``failing_keys`` match subject ids too)."""
+    async def enrollment(self, subject_id: str) -> FaceEnrollment:
+        """The subject's enrollment (``failing_keys`` match subject ids too)."""
         await simulate_call(
             self.config, self.name, subject_id, self.failing_keys, SlaService.FACE_ENROLLMENT
         )
-        return subject_id not in self.not_enrolled
+        if subject_id in self.not_enrolled:
+            return FaceEnrollment(enrolled=False)
+        return FaceEnrollment(enrolled=True, bureau_checked_at=self.bureau_checked.get(subject_id))
 
     async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
         await simulate_call(

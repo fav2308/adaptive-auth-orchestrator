@@ -162,6 +162,9 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("shadow_score_diverges", pa.bool_()),
                 pa.field("sim_check_status", pa.string()),
                 pa.field("sim_days_since_change", pa.int32()),
+                # Face enrollment lookup (ADR-0027/0031); NULL when none ran or in older files.
+                pa.field("face_enrolled", pa.bool_()),
+                pa.field("face_bureau_checked_at", _TIME),
                 pa.field("challenge_id", pa.string()),
                 pa.field("consumer_version", pa.int32()),
                 pa.field("latency_ms", pa.int32()),
