@@ -6,7 +6,8 @@ and checks the promotion criteria the product owner approved:
 1. at least ``min_days`` in shadow;
 2. the manual reviews the shadow would add fit the review team's capacity (per day);
 3. the p95 decision latency stays under ``max_p95_latency_ms`` with the shadow running;
-4. no divergence toward a more permissive decision than the active one;
+4. no divergence toward a more permissive decision than the active one (a review replaced by
+   a face challenge under an approved rule, ADR-0031, is reported apart and does not count);
 5. the shadow fails (error or timeout) on less than ``max_error_rate`` of the decisions.
 
 The report never promotes anything: activation stays ``policies activate --approved-by``.
@@ -18,7 +19,7 @@ from decimal import Decimal
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.domain.shadow import DivergenceKind
+from orchestrator.domain.shadow import REVIEW_TO_FACE_REASONS, DivergenceKind
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
 _KINDS = tuple(k.value for k in DivergenceKind)
@@ -83,6 +84,13 @@ class ShadowReport(BaseModel):
     latency_max_ms: int
     more_permissive_examples: list[str]
     criteria: list[CriterionResult]
+    #: Active manual reviews the shadow replaces with a face challenge (ADR-0031), per rule
+    #: reason code, and the first ones, to sample them in ``/inspect``. Defaults keep reports
+    #: saved before them loadable.
+    replaced_reviews: int = 0
+    replaced_reviews_per_day: Decimal = Decimal(0)
+    replaced_reviews_by_reason: dict[str, int] = Field(default_factory=dict)
+    review_to_face_examples: list[str] = Field(default_factory=list)
 
     @property
     def promotable(self) -> bool:
@@ -194,7 +202,27 @@ def build_report(
         ).fetchall()
     ]
 
-    per_day = (Decimal(int(added)) / Decimal(str(max(days, 1.0)))).quantize(Decimal("0.1"))
+    replaced = kinds[DivergenceKind.REVIEW_TO_FACE.value]
+    replaced_by_reason = {
+        reason: int(count)
+        for reason in sorted(REVIEW_TO_FACE_REASONS)
+        for (count,) in connection.execute(
+            "SELECT count(*) FROM shadowed WHERE shadow_divergence_kind = 'review_to_face' "
+            "AND list_contains(shadow_reason_codes, ?)",
+            [reason],
+        ).fetchall()
+        if count
+    }
+    face_examples = [
+        str(r[0])
+        for r in connection.execute(
+            "SELECT event_id FROM shadowed WHERE shadow_divergence_kind = 'review_to_face' "
+            "ORDER BY audit_sequence LIMIT ?",
+            [MAX_EXAMPLES],
+        ).fetchall()
+    ]
+    span = Decimal(str(max(days, 1.0)))
+    per_day = (Decimal(int(added)) / span).quantize(Decimal("0.1"))
     error_rate = (Decimal(int(errors)) / Decimal(int(total))).quantize(Decimal("0.0001"))
     report = ShadowReport(
         shadow_version=version,
@@ -219,6 +247,10 @@ def build_report(
         latency_max_ms=int(latency_max),
         more_permissive_examples=examples,
         criteria=[],
+        replaced_reviews=replaced,
+        replaced_reviews_per_day=(Decimal(replaced) / span).quantize(Decimal("0.1")),
+        replaced_reviews_by_reason=replaced_by_reason,
+        review_to_face_examples=face_examples,
     )
     return report.model_copy(update={"criteria": evaluate_criteria(report, criteria)})
 
@@ -248,7 +280,10 @@ def evaluate_criteria(report: ShadowReport, criteria: ShadowCriteria) -> list[Cr
         CriterionResult(
             name="no_more_permissive",
             passed=permissive == 0,
-            detail=f"{permissive} decisions more permissive than the active policy",
+            detail=(
+                f"{permissive} decisions more permissive than the active policy "
+                f"({report.replaced_reviews} reviews replaced by face apart, ADR-0031)"
+            ),
         ),
         CriterionResult(
             name="shadow_error_rate",
@@ -304,6 +339,12 @@ def render_markdown(report: ShadowReport) -> str:
         f"{report.added_reviews_peak_day} in a day)",
         *(f"- {reason}: {count}" for reason, count in report.added_reviews_by_reason.items()),
         "",
+        "## Manual reviews the shadow would replace with face (ADR-0031)",
+        "",
+        f"- {report.replaced_reviews} decisions ({report.replaced_reviews_per_day}/day); a failed "
+        "challenge still ends in manual review",
+        *(f"- {reason}: {count}" for reason, count in report.replaced_reviews_by_reason.items()),
+        "",
         "## Cost and latency",
         "",
         f"- Estimated factor cost (decisions the shadow answered): active "
@@ -319,6 +360,9 @@ def render_markdown(report: ShadowReport) -> str:
         f"- Rate: {report.error_rate:.2%}",
         *(f"- {name}: {count}" for name, count in report.errors.items()),
     ]
+    if report.review_to_face_examples:
+        lines += ["", "## Reviews replaced by face (first ones, to sample in `/inspect`)", ""]
+        lines += [f"- {event_id}" for event_id in report.review_to_face_examples]
     if report.more_permissive_examples:
         lines += ["", "## More permissive decisions (first ones, see `/inspect`)", ""]
         lines += [f"- {event_id}" for event_id in report.more_permissive_examples]

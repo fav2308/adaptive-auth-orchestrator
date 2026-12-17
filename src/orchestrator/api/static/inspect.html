@@ -181,7 +181,8 @@ const ASSURANCE = ["none", "low", "substantial", "high"];
 const FACTOR = { transactional_password: "senha", otp_whatsapp: "WhatsApp", otp_sms: "SMS",
                  face_biometrics: "biometria", passive: "passivo" };
 const DIVERGENCE = { none: "igual", stricter: "mais restritiva", more_permissive: "MAIS PERMISSIVA",
-                     factor: "outro fator", error: "ERRO", diverge: "DIVERGE" };
+                     factor: "outro fator", error: "ERRO", diverge: "DIVERGE",
+                     review_to_face: "revisão → face" };
 const $ = (id) => document.getElementById(id);
 
 function el(tag, text, cls) {
