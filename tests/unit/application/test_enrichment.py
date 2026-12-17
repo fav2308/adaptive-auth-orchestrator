@@ -147,3 +147,22 @@ def test_invalid_configuration(kwargs: dict[str, Any]) -> None:
     base.update(kwargs)
     with pytest.raises(ValueError):
         Enricher(**base)
+
+
+async def test_each_provider_waits_for_its_own_sla_timeout() -> None:
+    """ADR-0030: the device times out at its p99 while the slower bureau still answers."""
+    enricher = _enricher(
+        device_cfg=SimulatorConfig(latency_ms=60),
+        bureau_cfg=SimulatorConfig(latency_ms=60),
+        timeout_ms=200,
+        device_timeout_ms=20,
+        bureau_timeout_ms=200,
+    )
+    result = await enricher.enrich(make_event())
+    statuses = {p.provider: p.status for p in result.signals.providers}
+    assert statuses == {"device-sim": ProviderStatus.TIMEOUT, "bureau-sim": ProviderStatus.OK}
+
+
+def test_per_provider_timeouts_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="per-provider timeouts"):
+        _enricher(face_timeout_ms=0)

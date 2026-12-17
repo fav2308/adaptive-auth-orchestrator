@@ -21,17 +21,26 @@ class Settings(BaseSettings):
     # Local inspection page (/inspect). No authentication: never enable it in production.
     inspect_enabled: bool = False
 
-    # Decision engine guardrails (see ADR-0002)
+    # Decision engine guardrails (see ADR-0002). The budget every sequential stage of a
+    # decision must fit in, its worst case included (ADR-0030); a reserve for its own work.
     decision_timeout_ms: int = 300
-    provider_timeout_ms: int = 150
-    # Carrier SIM check (ADR-0026): only before an OTP, after enrichment, so its own timeout.
-    sim_check_timeout_ms: int = 100
+    decision_compute_reserve_ms: int = 10
+    # Provider SLAs (ADR-0030): timeouts come from the contracted p99 of the catalog in
+    # force (or this version). Each *_timeout_ms below overrides it when set; the budget
+    # check applies either way and the process refuses to start when it fails.
+    sla_version: str | None = None
+    # Device and bureau lookups (enrichment, in parallel).
+    provider_timeout_ms: int | None = None
+    # Carrier SIM check (ADR-0026): only before an OTP, after enrichment.
+    sim_check_timeout_ms: int | None = None
+    # Face enrollment lookup before a face challenge (ADR-0027).
+    face_enrollment_timeout_ms: int | None = None
     # Rolling Pix volume of new accounts (ADR-0028): Redis with AAO_IDEMPOTENCY_BACKEND=redis.
     pix_volume_timeout_ms: int = 20
     # Shadow policy (ADR-0029): the whole shadow path, audit only, under its own budget.
     shadow_timeout_ms: int = 50
     # Factor providers (OTP, biometrics) run after the decision, outside its budget.
-    factor_timeout_ms: int = 2000
+    factor_timeout_ms: int | None = None
 
     # Postgres-backed catalogs (prices, consumers) are served from memory and reloaded
     # at this interval; a deactivated consumer is rejected within one interval.

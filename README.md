@@ -85,6 +85,14 @@ curl -X POST localhost:8000/v1/decisions -H "Authorization: Bearer $DEMO_KEY" \
 #    "estimated_factor_cost_brl":"0.0526","estimated_total_cost_brl":"0.4826", ...}
 ```
 
+### Provider SLAs and the latency budget
+Each provider service has a versioned contract in `src/orchestrator/catalogs/slas`
+(SYNTHETIC: availability, p95/p99, factor success rate, service credits). Each call's timeout
+is its provider's contracted p99. At startup, the decision's sequential stages (enrichment,
+Pix window, SIM check, face enrollment, shadow policy, a reserve) must fit the 300 ms budget,
+or the process refuses to start (ADR-0030). Settings such as `AAO_PROVIDER_TIMEOUT_MS` are
+optional overrides, checked against the same budget.
+
 ### Change the policy (draft → shadow → active)
 Policies are versioned files in `src/orchestrator/catalogs/policies` and are immutable once
 registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on

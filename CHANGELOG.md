@@ -103,6 +103,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Shadow rollout runbook `docs/runbooks/shadow-policy-v4.md` and its end-to-end test (Postgres,
     Redis, CLI, HTTP API: seed, v3 active, v4 shadow, mule / SIM swap / no-face traffic, lake
     export, report, promotion); `make shadow-report REVIEW_CAPACITY=<n>`
+  - Provider SLA catalog (ADR-0030): versioned TOML per contract (`synthetic-sla-2026-12`,
+    SYNTHETIC) with availability, p95/p99, factor success rate and credit tiers per service;
+    timeouts from the contracted p99, one per provider (device, bureau, SIM check, face
+    enrollment, factors); the decision's sequential stages are checked against
+    `AAO_DECISION_TIMEOUT_MS` at startup (`SlaBudgetError`); `AAO_SLA_VERSION`,
+    `AAO_DECISION_COMPUTE_RESERVE_MS`, `AAO_FACE_ENROLLMENT_TIMEOUT_MS`; the timeout settings
+    become optional overrides
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
