@@ -23,6 +23,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     marks and alerts, unregistered spend, line detail by consumer/use case/item/price version,
     CSV export through the server (`/showback/export`), LLM cost by agent; role navigation;
     a clear message when the role may not see a screen
+  - Review queue screen (`/reviews`, role `analyst`): cases by Pix deadline with the time left
+    or passed, case detail (decision facts, reason codes in the reader's language, signals,
+    cached explanation), the agent's opinion on request shown as a suggestion with evidence,
+    and a verdict form that never preselects the agent's recommendation; the verdict is
+    recorded through a server action with a server-made `Idempotency-Key`, and the reviewer is
+    the operator of the key; a late verdict is said not to release the held Pix
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

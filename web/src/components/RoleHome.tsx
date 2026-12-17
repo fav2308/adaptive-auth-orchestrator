@@ -7,15 +7,15 @@ interface Card {
   id: string;
   title: string;
   body: string;
-  /** The screen; none yet: shown as coming soon. */
-  href?: string;
+  /** The screen that does it. */
+  href: string;
 }
 
 function cardsFor(operator: OperatorView, t: Messages): Card[] {
   if (operator.role === "analyst") {
     return [
-      { id: "queue", ...t.home.analyst.queue },
-      { id: "decide", ...t.home.analyst.decide },
+      { id: "queue", ...t.home.analyst.queue, href: "/reviews" },
+      { id: "decide", ...t.home.analyst.decide, href: "/reviews" },
     ];
   }
   return [
@@ -39,13 +39,9 @@ export function RoleHome({ operator, t }: { operator: OperatorView; t: Messages 
           <li key={card.id} className="card" data-tour={`card-${card.id}`}>
             <h2>{card.title}</h2>
             <p>{card.body}</p>
-            {card.href ? (
-              <Link className="button" href={card.href}>
-                {t.home.open}
-              </Link>
-            ) : (
-              <span className="card__soon">{t.home.soon}</span>
-            )}
+            <Link className="button" href={card.href}>
+              {t.home.open}
+            </Link>
           </li>
         ))}
       </ul>

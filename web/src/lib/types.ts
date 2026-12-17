@@ -63,3 +63,84 @@ export interface AgentCostReport {
   by_cost_center: Record<string, Money>;
   total_brl: Money;
 }
+
+export type Verdict = "legitimate" | "fraud" | "inconclusive";
+export type Confidence = "low" | "medium" | "high";
+
+export interface EvidenceItem {
+  source: "decision" | "history";
+  fact: string;
+}
+
+export interface CaseOpinion {
+  recommendation: Verdict;
+  confidence: Confidence;
+  rationale: string;
+  evidence: EvidenceItem[];
+}
+
+export interface CaseSummary {
+  event_id: string;
+  decided_at: string;
+  consumer_id: string;
+  use_case: string;
+  score: number;
+  reason_codes: string[];
+  review_deadline: string | null;
+  deadline_passed: boolean;
+  opinion: CaseOpinion | null;
+}
+
+export interface DecisionFacts {
+  decision_audit_id: string;
+  event_id: string;
+  decided_at: string;
+  use_case: string;
+  channel: string;
+  value_brl: Money | null;
+  outcome: string;
+  required_assurance: string;
+  selected_factor: string | null;
+  reason_codes: string[];
+  /** What each code means, from the platform's glossary (pt-BR, ADR-0020). */
+  glossary: Record<string, string>;
+  score: number;
+  confidence: number;
+  degraded: boolean;
+  policy_version: string;
+  scorer_version: string;
+  device: Record<string, unknown> | null;
+  bureau: Record<string, unknown> | null;
+}
+
+export interface Explanation {
+  summary: string;
+  factors: { reason_code: string; text: string }[];
+  next_step: string;
+}
+
+export interface CaseDetail {
+  case: CaseSummary;
+  facts: DecisionFacts;
+  explanation: Explanation | null;
+}
+
+export interface OpinionResult {
+  event_id: string;
+  opinion: CaseOpinion;
+  cached: boolean;
+  run_id: string;
+  proposal_id: string;
+  requested_by: string;
+}
+
+export interface VerdictResult {
+  verdict_id: string;
+  event_id: string;
+  verdict: Verdict;
+  reviewer: string;
+  decided_at: string;
+  agent_recommendation: Verdict | null;
+  agreed_with_agent: boolean | null;
+  late: boolean;
+}

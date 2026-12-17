@@ -8,7 +8,7 @@ import "server-only";
  * sees the key. The dashboard is a BFF: pages and server actions call the API from here.
  */
 
-import type { AgentCostReport, OpsShowback } from "./types";
+import type { AgentCostReport, CaseDetail, CaseSummary, OpsShowback } from "./types";
 
 export type OperatorRole = "analyst" | "finops";
 
@@ -155,4 +155,14 @@ export async function attempt<T>(call: Promise<T>): Promise<OpsResult<T>> {
     if (error instanceof OpsError) return { ok: false, kind: error.kind };
     throw error;
   }
+}
+
+/** Cases waiting for a verdict, live deadlines first. Role ``analyst``. */
+export function getReviewQueue(client: OpsClient = opsClient()): Promise<CaseSummary[]> {
+  return client.get<CaseSummary[]>("/ops/reviews?limit=200");
+}
+
+/** One pending case with its decision facts. Role ``analyst``. */
+export function getCase(eventId: string, client: OpsClient = opsClient()): Promise<CaseDetail> {
+  return client.get<CaseDetail>(`/ops/reviews/${encodeURIComponent(eventId)}`);
 }

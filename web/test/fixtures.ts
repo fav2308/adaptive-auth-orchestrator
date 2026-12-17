@@ -1,4 +1,11 @@
-import type { AgentCostReport, OpsShowback, ShowbackReport } from "@/lib/types";
+import type {
+  AgentCostReport,
+  CaseDetail,
+  CaseOpinion,
+  CaseSummary,
+  OpsShowback,
+  ShowbackReport,
+} from "@/lib/types";
 
 /** SYNTHETIC API responses, shaped like `/ops/showback` and `/ops/llm-costs`. */
 export function center(overrides: Partial<ShowbackReport> = {}): ShowbackReport {
@@ -129,3 +136,62 @@ export const LLM: AgentCostReport = {
   by_cost_center: { "CC-9100": "0.0800", "CC-4120": "0.0200" },
   total_brl: "0.1000",
 };
+
+export const EVENT_ID = "3f1c2a9e-7b4d-4e21-9c55-0a1b2c3d4e5f";
+export const OTHER_EVENT_ID = "8a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d";
+
+/** SYNTHETIC case in manual review, shaped like `/ops/reviews/{id}`. */
+export function caseSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
+  return {
+    event_id: EVENT_ID,
+    decided_at: "2026-12-17T13:00:00Z",
+    consumer_id: "pix-app",
+    use_case: "pix",
+    score: 72,
+    reason_codes: ["NEW_ACCOUNT_PIX_LIMIT"],
+    review_deadline: "2026-12-17T13:30:00Z",
+    deadline_passed: false,
+    opinion: null,
+    ...overrides,
+  };
+}
+
+export const OPINION: CaseOpinion = {
+  recommendation: "fraud",
+  confidence: "medium",
+  rationale: "Conta nova com Pix acima do limite para destinatário desconhecido.",
+  evidence: [
+    { source: "decision", fact: "NEW_ACCOUNT_PIX_LIMIT" },
+    { source: "history", fact: "Nenhum Pix anterior para este destinatário." },
+  ],
+};
+
+export function caseDetail(overrides: Partial<CaseSummary> = {}): CaseDetail {
+  return {
+    case: caseSummary(overrides),
+    facts: {
+      decision_audit_id: "0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a",
+      event_id: EVENT_ID,
+      decided_at: "2026-12-17T13:00:00Z",
+      use_case: "pix",
+      channel: "app",
+      value_brl: "1500.00",
+      outcome: "manual_review",
+      required_assurance: "high",
+      selected_factor: null,
+      reason_codes: ["NEW_ACCOUNT_PIX_LIMIT"],
+      glossary: {
+        NEW_ACCOUNT_PIX_LIMIT:
+          "Conta aberta há pouco tempo com Pix acima do limite de 24 horas: o Pix fica retido para revisão manual.",
+      },
+      score: 72,
+      confidence: 0.85,
+      degraded: false,
+      policy_version: "policy-v4",
+      scorer_version: "scorer-v2",
+      device: { trust: "new_device" },
+      bureau: null,
+    },
+    explanation: null,
+  };
+}
