@@ -61,6 +61,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `min_confidence` 0.5, so a bureau-only outage no longer degrades login (it still adds points
     and `BUREAU_SIGNAL_UNAVAILABLE`); a device outage still does. Registered as a draft by
     `policies seed`. Backtest: login friction 2.96% with `rules-v3` + `policy-v3`
+  - Attack x factor matrix (ADR-0025): `attack-matrix-v1` says which factors each attack
+    defeats; the backtest reports fraud *stopped* (denied, reviewed, or a factor that resists)
+    next to *challenged or blocked*, plus the fraud value not stopped; the policy optimizer's
+    gate also guards them. Report `docs/backtests/2026-12-16-attack-matrix.md`: 47.21% stopped
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

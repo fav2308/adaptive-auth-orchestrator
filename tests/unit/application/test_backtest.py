@@ -17,7 +17,8 @@ from orchestrator.application.backtest import (
     Candidate,
     render_markdown,
 )
-from orchestrator.domain.enums import UseCase
+from orchestrator.domain.attack_matrix import AttackMatrix
+from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.features import FeatureSnapshot
 from orchestrator.domain.signals import (
     BureauSignals,
@@ -197,7 +198,10 @@ def test_empty_window_has_no_rates() -> None:
     assert report.events == 0
     assert overall.fraud_intercept_rate is None
     assert overall.cost_per_1k_events_brl is None
-    assert "| Fraud events intercepted | - | - |" in render_markdown(report)
+    assert overall.fraud_stop_rate is None
+    text = render_markdown(report)
+    assert "| Fraud events challenged or blocked (any step-up) | - | - |" in text
+    assert "| Fraud events stopped (attack matrix) | - | - |" in text
 
 
 def test_markdown_compares_with_the_baseline_and_json_round_trips() -> None:
@@ -205,9 +209,73 @@ def test_markdown_compares_with_the_baseline_and_json_round_trips() -> None:
     text = render_markdown(report)
     assert text.startswith("# Backtest (SYNTHETIC data)")
     assert "Baseline for deltas: rules-v1+policy-v1" in text
-    assert "| Fraud events intercepted | 50.00% | 100.00% (+50.00 pp) |" in text
+    assert (
+        "| Fraud events challenged or blocked (any step-up) | 50.00% | 100.00% (+50.00 pp) |"
+        in text
+    )
+    # Both frauds were stepped up with factors their attacks defeat: none is stopped.
+    assert "| Fraud events stopped (attack matrix) | 0.00% | 0.00% (=) |" in text
+    assert "Attack matrix: attack-matrix-v1" in text
     assert "| Legit events denied | 1 | 1 (=) |" in text
     assert "## By scenario: credit_abuse" in text
     assert "## By use case: pix" in text
     again = BacktestReport.model_validate_json(report.model_dump_json())
     assert again == report
+
+
+def test_a_step_up_stops_a_fraud_only_with_a_factor_that_resists_the_attack() -> None:
+    """ADR-0025: a takeover asked for a password (Pix floor) was challenged, not stopped."""
+    items = [
+        _item(
+            1,
+            fraud=True,
+            scenario="account_takeover",
+            use_case=UseCase.PIX,
+            value="100.00",
+            attack="a1",
+        ),
+        _item(
+            2,
+            fraud=True,
+            scenario="account_takeover",
+            signals=_signals(kyc=KycStatus.REJECTED),
+            attack="a2",
+        ),
+        _item(3, fraud=True, scenario="new_scam", use_case=UseCase.PIX, value="50.00", attack="a3"),
+    ]
+    report = Backtester(_Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog()).run(
+        [V1], START, END, priced_at=FIXED_NOW
+    )
+    overall = report.candidates[0].overall
+    assert overall.fraud_step_up_factors == {"transactional_password": 2}
+    assert (overall.fraud_allowed, overall.fraud_denied) == (0, 1)
+    assert overall.fraud_intercept_rate == 1.0
+    # Only the deny stops: the password falls to a takeover, and an unknown attack (not in the
+    # matrix) defeats every factor.
+    assert (overall.fraud_stopped, overall.attacks_stopped) == (1, 1)
+    assert overall.fraud_stop_rate == pytest.approx(0.3333)
+    assert overall.attack_stop_rate == pytest.approx(0.3333)
+    assert overall.fraud_value_allowed_brl == Decimal(0)
+    assert overall.fraud_value_unstopped_brl == Decimal("150.0000")
+
+    lenient = AttackMatrix(
+        version="m-test", defeated={"account_takeover": frozenset({FactorType.OTP_SMS})}
+    )
+    backtester = Backtester(
+        _Source(items), SYNTHETIC_CONSUMERS, synthetic_price_catalog(), attack_matrix=lenient
+    )
+    report = backtester.run([V1], START, END, priced_at=FIXED_NOW)
+    assert report.attack_matrix_version == "m-test"
+    assert report.candidates[0].overall.fraud_stopped == 2
+    assert report.candidates[0].overall.fraud_value_unstopped_brl == Decimal("50.0000")
+
+
+def test_reports_saved_before_the_attack_matrix_still_load() -> None:
+    report, _ = _run([V1])
+    data = report.model_dump(mode="json")
+    del data["attack_matrix_version"]
+    for key in ("fraud_stopped", "attacks_stopped", "fraud_value_unstopped_brl"):
+        del data["candidates"][0]["overall"][key]
+    old = BacktestReport.model_validate(data)
+    assert old.attack_matrix_version == ""
+    assert old.candidates[0].overall.fraud_stopped == 0

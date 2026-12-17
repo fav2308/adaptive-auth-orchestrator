@@ -245,14 +245,22 @@ def subject_ref(base_version: str, use_case: UseCase) -> str:
 
 
 #: Metrics where the candidate may not be lower than the baseline.
-_MUST_NOT_DROP = ("fraud_intercept_rate", "attack_intercept_rate")
+_MUST_NOT_DROP = (
+    "fraud_stop_rate",
+    "attack_stop_rate",
+    "fraud_intercept_rate",
+    "attack_intercept_rate",
+)
+#: Money metrics that may not grow.
+_MUST_NOT_GROW = ("fraud_value_allowed_brl", "fraud_value_unstopped_brl")
 
 
 def gate(baseline: dict[str, Any], candidate: dict[str, Any]) -> list[str]:
     """Security regressions of ``candidate`` versus ``baseline`` (empty: may be a draft).
 
-    Interception may not drop and the fraud value let through may not grow, overall or in the
-    use case. Friction and cost may move either way: weighing them is the human's call.
+    Stops and interception may not drop, and the fraud value let through (allowed, or stepped
+    up with a factor the attacker defeats) may not grow, overall or in the use case. Friction
+    and cost may move either way: weighing them is the human's call.
     """
     regressions = []
     for segment in ("overall", "use_case"):
@@ -262,12 +270,10 @@ def gate(baseline: dict[str, Any], candidate: dict[str, Any]) -> list[str]:
         for key in _MUST_NOT_DROP:
             if before[key] is not None and (after[key] is None or after[key] < before[key]):
                 regressions.append(f"{segment}.{key}: {before[key]} -> {after[key]}")
-        allowed_before = Decimal(before["fraud_value_allowed_brl"])
-        allowed_after = Decimal(after["fraud_value_allowed_brl"])
-        if allowed_after > allowed_before:
-            regressions.append(
-                f"{segment}.fraud_value_allowed_brl: {allowed_before} -> {allowed_after}"
-            )
+        for key in _MUST_NOT_GROW:
+            value_before, value_after = Decimal(before[key]), Decimal(after[key])
+            if value_after > value_before:
+                regressions.append(f"{segment}.{key}: {value_before} -> {value_after}")
     return regressions
 
 

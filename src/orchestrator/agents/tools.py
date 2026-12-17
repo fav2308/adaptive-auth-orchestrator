@@ -98,6 +98,10 @@ BACKTEST_METRICS = (
     "fraud_allowed",
     "attacks",
     "attacks_intercepted",
+    "fraud_stopped",
+    "attacks_stopped",
+    "fraud_stop_rate",
+    "attack_stop_rate",
     "fraud_intercept_rate",
     "attack_intercept_rate",
     "legit_friction_rate",
@@ -105,6 +109,7 @@ BACKTEST_METRICS = (
     "legit_denied",
     "legit_review",
     "fraud_value_allowed_brl",
+    "fraud_value_unstopped_brl",
     "cost_per_1k_events_brl",
 )
 

@@ -117,7 +117,10 @@ Replays the labeled SYNTHETIC lake through scorer + policy candidates with the s
 as the API, features recomputed point in time. Compares fraud caught, friction on legitimate
 users and cost, overall, per use case and per attack scenario (ADR-0017). Reports:
 [`rules-v2`](docs/backtests/2026-12-16-rules-v2.md),
-[`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md).
+[`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md),
+[attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md). A fraud counts as
+*stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
+(ADR-0025); a step-up with a factor the attacker defeats is only *challenged*.
 ```bash
 make backtest                     # rules-v1/v2/v3 on policy-v1, and rules-v3 on policy-v3
 python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
