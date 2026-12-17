@@ -137,8 +137,14 @@ the gate is also registered in `policy_version` / `policy_transition` as a draft
 | `notes` | Free text, masked |
 | `opinion_proposal_id`, `agent_recommendation` | The case-review opinion the reviewer saw, if any |
 | `decided_at` | When |
+| `late` | Recorded after the held Pix's deadline (ADR-0034, migration 0015): a label only, the Pix stayed denied |
 
-The queue is read from `audit_event`, using the partial index `ix_audit_event_manual_review`.
-The lake export writes `review_verdicts`, with the verdict in `label_verdict` (ground truth,
+The queue is read from `audit_event`, using the partial index `ix_audit_event_manual_review`:
+cases with a live `review_deadline` first, earliest first, then the rest oldest first
+(ADR-0034). The first read of a held Pix's status past its deadline appends a
+`review_expired` audit entry (`decision_audit_id`, `review_deadline`, `outcome: deny`,
+`reason_code: PIX_REVIEW_EXPIRED`), once per decision: its `audit_id` is a UUIDv5 of the
+decision's.
+The lake export writes `review_verdicts` (with `late`), with the verdict in `label_verdict` (ground truth,
 hidden from agents).
 

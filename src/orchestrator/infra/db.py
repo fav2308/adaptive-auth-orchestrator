@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     Uuid,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -279,6 +280,7 @@ review_verdict = Table(
     Column("opinion_proposal_id", Uuid, ForeignKey("agent_proposal.proposal_id"), nullable=True),
     Column("agent_recommendation", String(16), nullable=True),
     Column("decided_at", DateTime(timezone=True), nullable=False),
+    Column("late", Boolean, nullable=False, server_default=false()),
     Index("ix_review_verdict_event", "event_id"),
 )
 

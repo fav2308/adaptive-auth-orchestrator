@@ -250,6 +250,8 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("reviewer", pa.string(), nullable=False),
                 pa.field("decided_at", _TIME, nullable=False),
                 pa.field("agent_recommendation", pa.string()),
+                # After the case's deadline (ADR-0034); older exports have no column.
+                pa.field("late", pa.bool_()),
                 # Ground truth: hidden from agents like every ``label_*`` column.
                 pa.field("label_verdict", pa.string(), nullable=False),
             ]

@@ -1,9 +1,10 @@
 """Postgres review store: queue from the audit trail, verdict + audit in one transaction."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, select
+from sqlalchemy import DateTime, and_, case, cast, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -23,8 +24,16 @@ class PostgresReviewStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def pending(self, limit: int = 50) -> tuple[AuditEntry, ...]:
+    async def pending(self, limit: int = 50, now: datetime | None = None) -> tuple[AuditEntry, ...]:
         decided = select(review_verdict.c.decision_audit_id)
+        order: list[Any] = [audit_event.c.sequence]
+        if now is not None:
+            deadline = cast(
+                audit_event.c.payload["review_deadline"].astext, DateTime(timezone=True)
+            )
+            live = and_(deadline.is_not(None), deadline > now)
+            # Live deadlines first, earliest first; then the rest, oldest first.
+            order = [case((live, 0), else_=1), case((live, deadline)), *order]
         query = (
             select(audit_event)
             .where(
@@ -32,7 +41,7 @@ class PostgresReviewStore:
                 audit_event.c.payload["decision"]["outcome"].astext == MANUAL_REVIEW,
                 audit_event.c.audit_id.not_in(decided),
             )
-            .order_by(audit_event.c.sequence)
+            .order_by(*order)
             .limit(limit)
         )
         async with self._engine.connect() as conn:

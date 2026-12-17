@@ -28,7 +28,7 @@ Product-owner answers (2026-12-17, all recommendations approved):
   (append-only). No background job.
 
 ## Implementation
-Step 1 (this change):
+Step 1:
 - `domain/pix_review.py` is pure: `PixReviewDeadline` (minutes by day and at night, the hours
   where the day starts and the night starts) and `review_deadline(rule, held_at)`.
 - Only a Pix sent to manual review gets a deadline (`needs_deadline`). Today that happens only
@@ -36,8 +36,26 @@ Step 1 (this change):
 - The decision returns `review_deadline` (ISO 8601) and records it in the `decision` audit
   entry. The shadow policy gets none: it holds nothing.
 
-Steps 2 and 3 (next changes): the status, the expiry and the endpoint (B to E), then the
-queue sizing by hour from the lake.
+Step 2 (B to E):
+- `review_status(deadline, verdict, decided_at, now)` in `domain/pix_review.py` derives the
+  status. A verdict on time decides it: `legitimate` → `released`, `fraud` or `inconclusive`
+  → `denied` (a held Pix is never released without a clear verdict). With no verdict on
+  time, the case is `pending` up to and including the deadline and `expired` after it. A case
+  with no deadline (credit) waits for its verdict.
+- A verdict recorded after the deadline carries `late = true` (column `review_verdict.late`,
+  migration 0015; lake column `review_verdicts.late`). It stays a label for the lake, but the
+  status stays `expired`. `review decide` says so.
+- `ReviewStatusService` serves `GET /v1/decisions/{event_id}/review`. It reads the caller's
+  latest decision for the event; another consumer's event, or a decision not sent to review,
+  answers 404. The first read past the deadline appends a `review_expired` audit entry
+  (`decision_audit_id`, `review_deadline`, `outcome: deny`, `reason_code:
+  PIX_REVIEW_EXPIRED`). Its id is derived from the decision's (UUIDv5), so concurrent first
+  reads record it once: the second write is refused as a duplicate and ignored. Without a
+  review store the endpoint answers 503 `REVIEW_STATUS_UNAVAILABLE`.
+- The queue (`ReviewStore.pending(now=...)`) lists cases with a live deadline first, earliest
+  first, then the rest oldest first. `review queue` and `/inspect` show the deadline.
+
+Step 3 (next change): the queue sizing by hour from the lake.
 
 ## Consequences
 + The customer and the consumer know when a held Pix will be settled, one way or the other.

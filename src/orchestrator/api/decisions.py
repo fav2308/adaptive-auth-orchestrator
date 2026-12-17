@@ -1,4 +1,4 @@
-"""POST /v1/decisions and GET /v1/decisions/{event_id}/explanation: thin HTTP layer.
+"""POST /v1/decisions and the GETs on /v1/decisions/{event_id}: thin HTTP layer.
 
 No business logic here: decisions come from DecisionService, explanations from the
 out-of-band explainer agent (ADR-0020), which never changes a decision.
@@ -14,6 +14,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from orchestrator.agents.explainer import ExplainerDisabledError, ExplanationService
 from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.decision_service import DecisionService
+from orchestrator.application.review_status import (
+    ReviewStatusService,
+    ReviewStatusUnavailableError,
+)
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, UseCase
 from orchestrator.domain.events import AuthEvent, CoarseLocation
@@ -170,4 +174,49 @@ async def explain_decision(
         run_id=view.run_id,
         generated_at=view.generated_at.isoformat(),
         agent_version=view.agent_version,
+    )
+
+
+class ReviewStatusResponse(BaseModel):
+    event_id: UUID
+    decision_audit_id: UUID = Field(description="The decision sent to review (latest one).")
+    status: str = Field(description="`pending`, `released`, `denied` or `expired` (ADR-0034).")
+    review_deadline: str | None = Field(
+        description="When the verdict is due; `null` for a case with no deadline."
+    )
+    reason_code: str | None = Field(description="`PIX_REVIEW_EXPIRED` once expired.")
+    verdict: str | None = Field(description="The analyst's verdict, if recorded.")
+    verdict_at: str | None
+    late: bool = Field(description="The verdict came after the deadline: it did not count.")
+
+
+def get_review_status_service(request: Request) -> ReviewStatusService:
+    service: ReviewStatusService | None = getattr(request.app.state, "review_status", None)
+    if service is None:
+        raise ReviewStatusUnavailableError
+    return service
+
+
+@router.get("/decisions/{event_id}/review", response_model=ReviewStatusResponse)
+async def review_status(
+    event_id: UUID,
+    service: Annotated[ReviewStatusService, Depends(get_review_status_service)],
+    consumer: AuthenticatedConsumer,
+) -> ReviewStatusResponse:
+    """Status of the caller's case held for manual review (ADR-0034, decision E).
+
+    Derived when read. Past the deadline with no verdict, the case is ``expired`` and the
+    held operation stays denied; the first such read records it in the audit trail.
+    Another consumer's event, or a decision not held for review, answers 404.
+    """
+    view = await service.status(consumer, event_id)
+    return ReviewStatusResponse(
+        event_id=view.event_id,
+        decision_audit_id=view.decision_audit_id,
+        status=view.status.value,
+        review_deadline=view.review_deadline.isoformat() if view.review_deadline else None,
+        reason_code=view.reason_code,
+        verdict=view.verdict.value if view.verdict else None,
+        verdict_at=view.verdict_at.isoformat() if view.verdict_at else None,
+        late=view.late,
     )

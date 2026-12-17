@@ -168,6 +168,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Review deadline for a held Pix (ADR-0034, step 1): 30 min by day (06:00-20:00 Brasília) and
     60 min at night, `AAO_PIX_REVIEW_DEADLINE_DAY_MINUTES` / `_NIGHT_MINUTES`; the decision
     returns and audits `review_deadline`
+  - Held Pix status (ADR-0034, step 2): `GET /v1/decisions/{event_id}/review` (owner only)
+    answers `pending`, `released`, `denied` or `expired`, derived when read; the first read past
+    the deadline appends a `review_expired` audit entry (`PIX_REVIEW_EXPIRED`), once. A verdict
+    after the deadline is recorded with `late` (migration 0015, lake column) and does not
+    release the Pix. The review queue puts live deadlines first; `review queue` and `/inspect`
+    show the deadline
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

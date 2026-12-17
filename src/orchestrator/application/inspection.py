@@ -61,6 +61,8 @@ class DecisionView(BaseModel):
     #: Face enrollment lookup (ADR-0027) and its bureau provenance (ADR-0031).
     face_enrolled: bool | None = None
     face_bureau_checked_at: str | None = None
+    #: When the verdict on a held Pix is due (ADR-0034); with none by then, it is denied.
+    review_deadline: str | None = None
 
 
 class CostReport(BaseModel):
@@ -119,6 +121,7 @@ def _view(entry: AuditEntry) -> DecisionView:
         shadow_score_reason_codes=list(_get(p, "shadow_score", "reason_codes") or []),
         face_enrolled=_get(p, "face_enrollment", "enrolled"),
         face_bureau_checked_at=_get(p, "face_enrollment", "bureau_checked_at"),
+        review_deadline=_get(p, "review_deadline"),
     )
 
 

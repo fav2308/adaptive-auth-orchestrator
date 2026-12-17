@@ -1,4 +1,4 @@
-"""Deadline of a Pix held for manual review (ADR-0034, decision A).
+"""Deadline of a Pix held for manual review and the case's status (ADR-0034).
 
 A Pix is instant: a held one cannot wait in the review queue without end. Product-owner
 decision: follow the window the Central Bank allows a payer's institution for fraud analysis
@@ -10,7 +10,9 @@ Only a Pix sent to manual review gets one. Today that only happens through the n
 Pix limit (ADR-0028): the Pix policy bands and fail-safe deny, never review. Pure.
 """
 
+from collections.abc import Mapping
 from datetime import datetime, timedelta
+from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, model_validator
@@ -18,6 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import Outcome, UseCase
 from orchestrator.domain.primitives import FROZEN
+from orchestrator.domain.review import Verdict
 
 BRASILIA = ZoneInfo("America/Sao_Paulo")
 
@@ -51,3 +54,47 @@ def review_deadline(rule: PixReviewDeadline, held_at: datetime) -> datetime:
     hour = held_at.astimezone(BRASILIA).hour
     day = rule.day_starts_at <= hour < rule.night_starts_at
     return held_at + timedelta(minutes=rule.day_minutes if day else rule.night_minutes)
+
+
+#: A held Pix with no verdict by its deadline is denied (ADR-0034, decision B).
+PIX_REVIEW_EXPIRED = "PIX_REVIEW_EXPIRED"
+
+
+class ReviewStatus(StrEnum):
+    """Where a manual-review case stands for the consumer (ADR-0034, decision E)."""
+
+    PENDING = "pending"
+    RELEASED = "released"
+    DENIED = "denied"
+    EXPIRED = "expired"
+
+
+def recorded_deadline(payload: Mapping[str, object]) -> datetime | None:
+    """The deadline a ``decision`` audit payload recorded, if any (older ones have none)."""
+    value = payload.get("review_deadline")
+    return datetime.fromisoformat(value) if isinstance(value, str) else None
+
+
+def is_late(deadline: datetime | None, decided_at: datetime) -> bool:
+    """A verdict after the deadline (decision D): recorded, but it changes nothing."""
+    return deadline is not None and decided_at > deadline
+
+
+def review_status(
+    deadline: datetime | None,
+    verdict: Verdict | None,
+    decided_at: datetime | None,
+    now: datetime,
+) -> ReviewStatus:
+    """Derived, never stored: the same facts always give the same status.
+
+    A verdict on time settles the case: ``legitimate`` releases it; ``fraud`` and
+    ``inconclusive`` deny it (an undecided case never goes through: fail safe). Past the
+    deadline with no verdict on time, the case is expired (denied). With no deadline (not a
+    Pix), the case waits for its verdict.
+    """
+    if verdict is not None and decided_at is not None and not is_late(deadline, decided_at):
+        return ReviewStatus.RELEASED if verdict is Verdict.LEGITIMATE else ReviewStatus.DENIED
+    if deadline is not None and now > deadline:
+        return ReviewStatus.EXPIRED
+    return ReviewStatus.PENDING

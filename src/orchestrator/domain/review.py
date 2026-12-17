@@ -62,6 +62,9 @@ class ReviewVerdict(BaseModel):
     opinion_proposal_id: UUID | None = None
     agent_recommendation: Verdict | None = None
     decided_at: datetime
+    #: Recorded after the case's deadline (ADR-0034, decision D): still a label, but the
+    #: held Pix was already denied. Older verdicts had no deadline.
+    late: bool = False
 
     @model_validator(mode="after")
     def _consistent(self) -> "ReviewVerdict":

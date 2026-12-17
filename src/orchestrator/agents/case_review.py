@@ -32,6 +32,7 @@ from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.explanation import DecisionFacts
 from orchestrator.domain.llm import DEFAULT_MODEL, LlmMessage, LlmRequest
 from orchestrator.domain.pii import mask
+from orchestrator.domain.pix_review import is_late, recorded_deadline
 from orchestrator.domain.review import INTERNAL_CONSUMER, CaseOpinion, ReviewVerdict, Verdict
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.audit_log import AuditLog
@@ -197,6 +198,8 @@ class PendingCase:
     score: int
     reason_codes: tuple[str, ...]
     opinion: CaseOpinion | None
+    #: A held Pix's deadline (ADR-0034); ``None``: the case has none.
+    review_deadline: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +223,9 @@ class CaseReviewService:
     id_factory: IdFactory = new_id
 
     async def queue(self, limit: int = 50) -> list[PendingCase]:
-        return [await self._case(e) for e in await self.reviews.pending(limit)]
+        """Cases waiting for a verdict: live deadlines first (ADR-0034), then oldest first."""
+        pending = await self.reviews.pending(limit, now=self.clock())
+        return [await self._case(e) for e in pending]
 
     async def suggest(
         self, event_id: UUID, *, requested_by: str, refresh: bool = False
@@ -263,6 +268,7 @@ class CaseReviewService:
         entry = await self._pending(event_id)
         event = AuthEvent.model_validate(entry.payload.get("event"))
         opinion = await self._opinion(entry.audit_id)
+        decided_at = self.clock()
         record = ReviewVerdict(
             verdict_id=self.id_factory(),
             event_id=event_id,
@@ -277,7 +283,8 @@ class CaseReviewService:
                 if opinion
                 else None
             ),
-            decided_at=self.clock(),
+            decided_at=decided_at,
+            late=is_late(recorded_deadline(entry.payload), decided_at),
         )
         await self.reviews.record(record)
         return record
@@ -311,6 +318,7 @@ class CaseReviewService:
             score=facts.score,
             reason_codes=facts.reason_codes,
             opinion=CaseOpinion.model_validate(opinion.payload["opinion"]) if opinion else None,
+            review_deadline=recorded_deadline(entry.payload),
         )
 
     async def _opinion(self, decision_audit_id: UUID) -> AgentProposal | None:

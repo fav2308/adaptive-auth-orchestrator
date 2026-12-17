@@ -120,6 +120,7 @@ def format_case(case: PendingCase) -> str:
     return (
         f"{case.event_id}\t{case.decided_at.isoformat()}\t{case.consumer_id}\t{case.use_case}\t"
         f"score={case.score}\t{','.join(case.reason_codes) or '-'}\tagent={opinion}"
+        + (f"\tdue={case.review_deadline.isoformat()}" if case.review_deadline else "")
     )
 
 
@@ -144,4 +145,5 @@ def format_verdict(verdict: ReviewVerdict) -> str:
     return (
         f"verdict {verdict.verdict.value} recorded for event {verdict.event_id} by "
         f"{verdict.reviewer} ({agreed[verdict.agreed_with_agent]})"
+        + (" after the deadline: the held Pix stays denied" if verdict.late else "")
     )

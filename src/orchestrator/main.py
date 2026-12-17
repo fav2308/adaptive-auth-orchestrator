@@ -19,6 +19,7 @@ def _bind(app: FastAPI, runtime: Runtime) -> None:
     app.state.inspection = runtime.inspection
     app.state.showback = runtime.showback
     app.state.explanation_service = runtime.explanations
+    app.state.review_status = runtime.reviews
 
 
 def create_app(runtime: Runtime | None = None, *, inspect_enabled: bool | None = None) -> FastAPI:
