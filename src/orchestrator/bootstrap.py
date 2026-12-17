@@ -24,6 +24,7 @@ from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.demo_profiles import (
     DEMO_BIOMETRIC_CAPTURES,
+    DEMO_BUREAU_CAPTURES,
     DEMO_BUREAU_CHECKED_SUBJECTS,
     DEMO_DEVICES,
     DEMO_FAILING_DEVICES,
@@ -34,6 +35,7 @@ from orchestrator.adapters.demo_profiles import (
 )
 from orchestrator.adapters.factor_simulators import (
     BiometricsSimulator,
+    FaceBureauSimulator,
     OtpSimulator,
     TransactionalPasswordSimulator,
 )
@@ -85,6 +87,7 @@ from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
+from orchestrator.domain.factors import FACE_BUREAU_SPEC
 from orchestrator.domain.llm import LlmRequest
 from orchestrator.domain.sla import (
     SlaCatalog,
@@ -170,7 +173,11 @@ def resolve_timeouts(settings: Settings) -> Timeouts:
 
 
 def _enricher(
-    settings: Settings, prices: PriceCatalog, timeouts: Timeouts, sims: SimulatorConfig
+    settings: Settings,
+    prices: PriceCatalog,
+    timeouts: Timeouts,
+    sims: SimulatorConfig,
+    biometrics: BiometricsSimulator,
 ) -> Enricher:
     return Enricher(
         device=DeviceFingerprintSimulator(
@@ -192,7 +199,7 @@ def _enricher(
             overrides=DEMO_SIM_SWAPS,
         ),
         sim_timeout_ms=timeouts.sim_check_ms,
-        face=_biometrics(sims),
+        face=biometrics,
         face_timeout_ms=timeouts.face_enrollment_ms,
     )
 
@@ -208,6 +215,7 @@ def _biometrics(sims: SimulatorConfig) -> BiometricsSimulator:
 
 def _challenge_service(
     sims: SimulatorConfig,
+    biometrics: BiometricsSimulator,
     timeouts: Timeouts,
     journal: DecisionJournal,
     store: ChallengeStore,
@@ -220,7 +228,7 @@ def _challenge_service(
     return ChallengeService(
         challenges=store,
         otp=OtpSimulator(config=sims),
-        biometrics=_biometrics(sims),
+        biometrics=biometrics,
         password=TransactionalPasswordSimulator(config=sims),
         prices=prices,
         consumers=consumers,
@@ -230,12 +238,18 @@ def _challenge_service(
         timeout_ms=timeouts.factor_ms,
         suspensions=store,
         policies=policies,
+        face_bureau=FaceBureauSimulator(config=sims, overrides=DEMO_BUREAU_CAPTURES),
+        face_enroller=biometrics,
+        bureau_spec=FACE_BUREAU_SPEC,
+        face_bureau_timeout_ms=timeouts.face_bureau_ms,
     )
 
 
 def challenge_lock_ttl(timeouts: Timeouts) -> timedelta:
-    """Long enough for the slowest dispatch (two sends at the factor timeout, plus margin)."""
-    return max(LOCK_TTL, timedelta(milliseconds=timeouts.factor_ms * 5))
+    """Long enough for the slowest step: a dispatch (two sends at the factor timeout), or a
+    bureau selfie and its enrollment (ADR-0031), with margin."""
+    slowest = max(timeouts.factor_ms * 5, (timeouts.face_bureau_ms + timeouts.factor_ms) * 3)
+    return max(LOCK_TTL, timedelta(milliseconds=slowest))
 
 
 def build_runtime(
@@ -272,9 +286,11 @@ def build_runtime(
     prices = prices or synthetic_price_catalog()
     consumers = consumers or synthetic_registry()
     policies = policies or InMemoryPolicyRegistry()
+    # One provider store: a face enrolled by a bureau selfie is what later lookups see.
+    biometrics = _biometrics(sims)
     decisions = DecisionService(
         consumers=consumers,
-        enricher=_enricher(settings, prices, timeouts, sims),
+        enricher=_enricher(settings, prices, timeouts, sims, biometrics),
         prices=prices,
         journal=journal,
         idempotency=idem,
@@ -285,11 +301,13 @@ def build_runtime(
         shadow_timeout_ms=settings.shadow_timeout_ms,
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
+        bureau_selfie=FACE_BUREAU_SPEC,
     )
     return Runtime(
         decisions=decisions,
         challenges=_challenge_service(
             sims,
+            biometrics,
             timeouts,
             journal,
             challenge_store,
@@ -387,6 +405,7 @@ def build_decision_service(
         policies=runtime.decisions.policies,
         feature_store=runtime.decisions.feature_store,
         feature_timeout_ms=runtime.decisions.feature_timeout_ms,
+        bureau_selfie=runtime.decisions.bureau_selfie,
     )
 
 

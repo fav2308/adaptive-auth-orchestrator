@@ -113,8 +113,34 @@ Step 4a, face instead of review on credit (F):
   best case for fraud and no friction change for legitimate customers. The shadow run on real
   traffic has to confirm both before any activation.
 
-Next steps:
-4b. the bureau selfie for profile changes by customers without a face (C);
+Step 4b, the bureau selfie for a customer without a face (C):
+- `policy-v5` adds `[bureau_selfie] use_cases = ["profile_change"]`. Its use cases must be
+  checked by `[face_enrollment]` (validated), since only that rule looks the enrollment up.
+- **The factor.** `face_bureau_match` (its value is its billable item and SLA service), HIGH
+  assurance, SYNTHETIC friction 3 and success rate 0.97. It is kept out of the cost-based
+  catalog: it is never chosen by cost nor as a fallback, only offered to a customer without
+  a face. Billed per completed verification, like face, at R$ 0.90, to whoever triggered it.
+- **The decision.** A profile change whose enrollment lookup says "no face" takes the selfie,
+  with `BUREAU_SELFIE_WITHOUT_FACE`, instead of manual review. No face bureau configured, or no
+  price for it yet (before it joined), keeps the manual review (`FACE_NOT_ENROLLED`). The audit
+  gets a `bureau_selfie` section (`offered`); the shadow path does the same.
+- **The challenge.** The selfie passes when it matches the document photo and the bureau holds
+  that face under no other identity. A face found under other identities fails (fail safe: a
+  face farm); the count is kept in the audit, never the identities. A bureau error spends no
+  attempt. Failing it (attempts exhausted or expired) goes to manual review on any use case,
+  not to the use case's fail-safe (deny on a profile change), because it replaced a review. A
+  failed selfie does not suspend OTP: only a failed enrolled face does (ADR-0027).
+- **Enrollment.** A pass enrolls the capture as the customer's face, bureau-checked at that
+  instant, through a new `FaceEnroller` port of the biometrics provider (idempotent per
+  subject), before the attempt is recorded. Later lookups then see a bureau-checked face, so
+  the next profile change asks for plain face, and credit gets face instead of review (F). An
+  enrollment failure does not undo the pass: it is recorded (`FACE_ENROLLMENT_FAILED`) and the
+  next profile change asks for the selfie again. In the simulator, the enrollment lookup and the
+  challenge share one provider store.
+- **Not measured by the backtest.** The backtest assumes every customer has a face, so C has no
+  effect there; the shadow run measures it.
+
+Next step:
 5. backtest report and activation runbook.
 
 ## Consequences

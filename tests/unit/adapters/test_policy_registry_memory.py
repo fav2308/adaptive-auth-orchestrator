@@ -111,6 +111,7 @@ def test_policies_without_the_later_sections_keep_the_hash_they_were_registered_
         "face_enrollment",
         "new_account_pix_limit",
         "face_instead_of_review",
+        "bureau_selfie",
     )
     for policy in synthetic_policies():
         if any(getattr(policy, key) is not None for key in later):

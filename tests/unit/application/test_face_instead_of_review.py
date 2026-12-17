@@ -91,7 +91,9 @@ def test_the_rule_is_canonical_and_not_empty() -> None:
 def test_policy_v5_is_v4_plus_the_rule() -> None:
     assert POLICY_V5.face_instead_of_review == RULE
     assert (
-        POLICY_V5.model_copy(update={"version": "policy-v4", "face_instead_of_review": None})
+        POLICY_V5.model_copy(
+            update={"version": "policy-v4", "face_instead_of_review": None, "bureau_selfie": None}
+        )
         == POLICY_V4
     )
     # v4 keeps the hash it was registered with: the new section is left out when unset.

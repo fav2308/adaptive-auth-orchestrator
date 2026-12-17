@@ -139,6 +139,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     when the enrollment is bureau-checked (degraded signals, floor blocks and no answer keep the
     review); reason code `FACE_INSTEAD_OF_REVIEW`, audit section `face_instead_of_review`;
     backtest rows for swapped reviews; `rules-v3:policy-v5` among the default candidates
+  - Bureau selfie for a profile change without a face (ADR-0031, step 4b, decision C):
+    `policy-v5` adds `[bureau_selfie]`; factor `face_bureau_match` (HIGH, out of the cost-based
+    catalog, billed per verification at R$ 0.90); passes when matched and under no other
+    identity, then enrolls the face as bureau-checked (`FaceEnroller` port); failed goes to
+    manual review; no bureau or no price keeps the review. Demo capture
+    `capture-demo-bureau-ok`; reason codes and glossary entries (also `FACE_INSTEAD_OF_REVIEW`)
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

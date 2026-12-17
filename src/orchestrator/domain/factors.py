@@ -75,7 +75,23 @@ FACTOR_CATALOG_V1: tuple[FactorSpec, ...] = (
     ),
 )
 
+#: The bureau selfie (ADR-0031). Kept out of the catalog: it is offered only to a customer
+#: without an enrolled face, never chosen by cost. SYNTHETIC friction and success rate.
+FACE_BUREAU_SPEC = FactorSpec(
+    factor=FactorType.FACE_BUREAU,
+    assurance=AssuranceLevel.HIGH,
+    provider="face-bureau-sim",
+    friction=3,
+    expected_success_rate=0.97,
+)
+
 _CENT_FRACTION = Decimal("0.0001")
+
+
+def priced_choice(spec: FactorSpec, unit_cost_brl: Decimal) -> FactorChoice:
+    """``spec`` at ``unit_cost_brl``, with its expected cost per successful authentication."""
+    expected = (unit_cost_brl / Decimal(str(spec.expected_success_rate))).quantize(_CENT_FRACTION)
+    return FactorChoice(spec=spec, unit_cost_brl=unit_cost_brl, expected_cost_brl=expected)
 
 
 def select_factor(
@@ -99,9 +115,7 @@ def select_factor(
         if spec.factor not in unit_costs:
             msg = f"no unit cost for eligible factor {spec.factor}"
             raise LookupError(msg)
-        unit = unit_costs[spec.factor]
-        expected = (unit / Decimal(str(spec.expected_success_rate))).quantize(_CENT_FRACTION)
-        choices.append(FactorChoice(spec=spec, unit_cost_brl=unit, expected_cost_brl=expected))
+        choices.append(priced_choice(spec, unit_costs[spec.factor]))
 
     if not choices:
         msg = f"no available factor meets assurance {required.name}"

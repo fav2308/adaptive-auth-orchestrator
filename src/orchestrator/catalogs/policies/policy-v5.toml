@@ -1,7 +1,11 @@
 # Policy v5: policy-v4 plus the face bureau decisions of the product owner (ADR-0031, step 4).
-# Change versus v4: [face_instead_of_review] (decision F): a credit request whose score lands in
-# the manual-review band asks for face 1:1 instead, when the customer's face was checked against
-# the bureau at enrollment. Passed allows; failed falls back to manual review (credit fail-safe).
+# Changes versus v4:
+# - [face_instead_of_review] (decision F): a credit request whose score lands in the
+#   manual-review band asks for face 1:1 instead, when the customer's face was checked against
+#   the bureau at enrollment. Passed allows; failed falls back to manual review.
+# - [bureau_selfie] (decision C): a profile change by a customer without an enrolled face asks
+#   for a selfie checked against the face bureau instead of manual review. Passed enrolls the
+#   face (bureau-checked) and the change proceeds; failed goes to manual review.
 # Measured in shadow against policy-v4 before any activation (ADR-0029 runbook).
 # All other thresholds are SYNTHETIC placeholders pending product-owner calibration.
 # Outcomes: "allow", "deny", "manual_review" or "step_up:<low|substantial|high>".
@@ -13,6 +17,12 @@ version = "policy-v5"
 # answer from the enrollment lookup, or a face never checked against the bureau, keeps it too.
 [face_instead_of_review]
 use_cases = ["credit_request"]
+
+# A profile change by a customer without an enrolled face takes a bureau selfie (1:1 with the
+# document photo, and no other identity with that face) instead of manual review (ADR-0031).
+# No face bureau, or no price for it yet, keeps the manual review.
+[bureau_selfie]
+use_cases = ["profile_change"]
 
 # Ask the carrier when the SIM last changed before any OTP; a change in the last 7 days, or no
 # answer, rules OTP out and the next eligible factor is chosen (ADR-0026).

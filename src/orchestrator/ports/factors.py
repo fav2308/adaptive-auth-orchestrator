@@ -10,11 +10,17 @@ The orchestrator never handles raw secrets beyond passing them to the verifier:
 Every method raises ``ProviderError`` when the provider fails (not when the user is wrong).
 """
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from orchestrator.domain.enums import FactorType
-from orchestrator.domain.factor_results import BiometricVerification, FaceBureauMatch, OtpDispatch
+from orchestrator.domain.factor_results import (
+    BiometricVerification,
+    FaceBureauMatch,
+    FaceEnrollment,
+    OtpDispatch,
+)
 
 
 class OtpProvider(Protocol):
@@ -57,6 +63,20 @@ class FaceBureauProvider(Protocol):
 
     async def match(self, subject_id: str, capture_reference: str) -> FaceBureauMatch:
         """Check the capture already uploaded by the app, or raise ``ProviderError``."""
+        ...
+
+
+class FaceEnroller(Protocol):
+    """Enrolls a face at the biometrics provider (ADR-0031): the capture the app already
+    uploaded becomes the subject's face for later 1:1 matches. Idempotent per subject."""
+
+    @property
+    def name(self) -> str: ...
+
+    async def enroll(
+        self, subject_id: str, capture_reference: str, *, bureau_checked_at: datetime
+    ) -> FaceEnrollment:
+        """Enroll the capture as checked against the bureau, or raise ``ProviderError``."""
         ...
 
 

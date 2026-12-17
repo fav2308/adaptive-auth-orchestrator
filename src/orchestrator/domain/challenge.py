@@ -13,7 +13,8 @@ Rules (product-owner decisions, Phase 2 plan, items A and B):
   switching to the next cheapest factor of the same assurance, or ``exhausted`` when none is left.
 * Provider errors during verification do not consume the user's attempts; the TTL bounds retries.
 * Failure (attempts exhausted, expired, no factor left) fails safe: ``deny``, or
-  ``manual_review`` for credit. Never allow (CLAUDE.md rule 7).
+  ``manual_review`` for credit. Never allow (CLAUDE.md rule 7). A failed bureau selfie (a
+  customer without a face, ADR-0031) goes to ``manual_review`` whatever the use case.
 * Billing follows "effective result only": OTP when the provider confirms the send, biometrics
   per completed verification, transactional password never.
 * Biometrics keep only the result and an opaque provider reference, never raw data (rule 9).
@@ -41,7 +42,9 @@ DEFAULT_MAX_DISPATCHES = 3
 REQUIRES_DISPATCH: frozenset[FactorType] = frozenset({FactorType.OTP_SMS, FactorType.OTP_WHATSAPP})
 
 #: Factors billed per completed verification (instead of per dispatch).
-BILLED_PER_VERIFICATION: frozenset[FactorType] = frozenset({FactorType.FACE_BIOMETRICS})
+BILLED_PER_VERIFICATION: frozenset[FactorType] = frozenset(
+    {FactorType.FACE_BIOMETRICS, FactorType.FACE_BUREAU}
+)
 
 #: Fail-safe outcome when a step-up cannot be completed (CLAUDE.md rule 7).
 FAIL_SAFE_OUTCOME: Mapping[UseCase, Outcome] = MappingProxyType(
@@ -332,4 +335,7 @@ def final_outcome(challenge: Challenge, state: ChallengeState) -> Outcome | None
         return None
     if state.status is ChallengeStatus.PASSED:
         return Outcome.ALLOW
+    if challenge.initial_factor is FactorType.FACE_BUREAU:
+        # Decision C (ADR-0031): the selfie replaced a manual review; failing it goes back there.
+        return Outcome.MANUAL_REVIEW
     return FAIL_SAFE_OUTCOME[challenge.use_case]

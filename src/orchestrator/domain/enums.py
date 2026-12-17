@@ -25,6 +25,9 @@ class FactorType(StrEnum):
     OTP_SMS = "otp_sms"
     OTP_WHATSAPP = "otp_whatsapp"
     FACE_BIOMETRICS = "face_biometrics"
+    #: Selfie against the face bureau (ADR-0031): only for a customer without a face, never
+    #: chosen by cost (it is not in the factor catalog). The value is its billable item.
+    FACE_BUREAU = "face_bureau_match"
 
 
 class Outcome(StrEnum):
