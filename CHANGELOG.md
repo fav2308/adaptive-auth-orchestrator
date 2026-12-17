@@ -131,6 +131,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Face enrollment provenance (ADR-0031, step 2): the lookup returns `FaceEnrollment`
     (`enrolled`, `bureau_checked_at`); audit section, lake `decisions.face_enrolled` and
     `face_bureau_checked_at`, `/inspect`; demo subject `subj-demo-bureau-checked`
+  - Attack matrix v2 (ADR-0031, step 3): a bureau-checked face resists credit abuse;
+    `backtest --attack-matrix` (default `attack-matrix-v2`) and `--face-bureau-since`
+    (counterfactual go-live; accounts opened since then have a checked face)
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

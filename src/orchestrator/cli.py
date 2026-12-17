@@ -61,6 +61,7 @@ from orchestrator.cli_providers import SlaBreachAlertError, add_provider_command
 from orchestrator.cli_review import add_review_commands, run_review
 from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
+from orchestrator.domain.attack_matrix import ATTACK_MATRICES, ATTACK_MATRIX_V2
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.policy_lifecycle import (
     PolicyLifecycleError,
@@ -320,8 +321,13 @@ def _backtest(args: argparse.Namespace) -> str:
         last_day = args.end_date or span[1].date()
         end = datetime.combine(last_day + timedelta(days=1), time(), tzinfo=UTC)
         start = max(end - timedelta(days=args.days), _day_start(span[0]))
+        since = args.face_bureau_since
         report = Backtester(
-            source=source, consumers=SYNTHETIC_CONSUMERS, prices=synthetic_price_catalog()
+            source=source,
+            consumers=SYNTHETIC_CONSUMERS,
+            prices=synthetic_price_catalog(),
+            attack_matrix=ATTACK_MATRICES[args.attack_matrix],
+            face_bureau_since=datetime.combine(since, time(), tzinfo=UTC) if since else None,
         ).run(
             candidates,
             start,
@@ -378,6 +384,18 @@ def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentP
         metavar="SCORER:POLICY",
         help="e.g. rules-v2:policy-v1; repeat; the first is the baseline "
         f"(default: {' '.join(DEFAULT_CANDIDATES)})",
+    )
+    backtest.add_argument(
+        "--attack-matrix",
+        choices=sorted(ATTACK_MATRICES),
+        default=ATTACK_MATRIX_V2.version,
+        help="which factors each attack defeats (ADR-0025, ADR-0031)",
+    )
+    backtest.add_argument(
+        "--face-bureau-since",
+        type=date.fromisoformat,
+        help="counterfactual face-bureau go-live (UTC date): accounts opened since then have "
+        "a bureau-checked face (default: not live)",
     )
     backtest.add_argument("--json", type=Path, help="also write the full report as JSON")
 

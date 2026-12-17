@@ -7,7 +7,7 @@ matrix is versioned; an unknown attack is assumed to defeat every factor (fail s
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from orchestrator.domain.enums import FactorType
 from orchestrator.domain.primitives import FROZEN, Identifier
@@ -19,8 +19,13 @@ class AttackMatrix(BaseModel):
     version: Identifier
     #: attack scenario -> factors the attacker gets through
     defeated: Mapping[Identifier, frozenset[FactorType]]
+    #: v2 (ADR-0031): what the attacker still gets through when the subject's face was
+    #: checked against the face bureau at onboarding. Attacks not listed: as in ``defeated``.
+    defeated_if_bureau_checked: Mapping[Identifier, frozenset[FactorType]] = Field(
+        default_factory=dict
+    )
 
-    @field_validator("defeated")
+    @field_validator("defeated", "defeated_if_bureau_checked")
     @classmethod
     def _no_passive(
         cls, value: Mapping[str, frozenset[FactorType]]
@@ -30,9 +35,23 @@ class AttackMatrix(BaseModel):
             raise ValueError(msg)
         return value
 
-    def resists(self, attack: str, factor: FactorType) -> bool:
-        """Does ``factor`` stop ``attack``? Unknown attacks defeat everything."""
+    @model_validator(mode="after")
+    def _a_check_only_helps(self) -> "AttackMatrix":
+        for attack, factors in self.defeated_if_bureau_checked.items():
+            if attack not in self.defeated or not factors <= self.defeated[attack]:
+                msg = f"{attack}: a bureau-checked face can only remove defeated factors"
+                raise ValueError(msg)
+        return self
+
+    def resists(self, attack: str, factor: FactorType, *, bureau_checked: bool = False) -> bool:
+        """Does ``factor`` stop ``attack``? Unknown attacks defeat everything.
+
+        ``bureau_checked``: the subject's enrolled face was checked against the face bureau
+        at onboarding (ADR-0031).
+        """
         defeated = self.defeated.get(attack)
+        if bureau_checked and attack in self.defeated_if_bureau_checked:
+            defeated = self.defeated_if_bureau_checked[attack]
         return defeated is not None and factor not in defeated
 
 
@@ -56,3 +75,15 @@ ATTACK_MATRIX_V1 = AttackMatrix(
         "credit_abuse": _EVERYTHING,
     },
 )
+
+#: Product-owner decision B (ADR-0031): a face checked against the bureau at onboarding (1:1
+#: with the document photo, 1:N search) is not the farm's own face, so it resists credit abuse.
+#: A mule account still defeats it: its owner cooperates and the face is really theirs.
+ATTACK_MATRIX_V2 = AttackMatrix(
+    version="attack-matrix-v2",
+    defeated=ATTACK_MATRIX_V1.defeated,
+    defeated_if_bureau_checked={"credit_abuse": _KNOWLEDGE_AND_PHONE},
+)
+ATTACK_MATRICES: dict[str, AttackMatrix] = {
+    m.version: m for m in (ATTACK_MATRIX_V1, ATTACK_MATRIX_V2)
+}

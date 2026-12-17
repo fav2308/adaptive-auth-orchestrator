@@ -189,6 +189,8 @@ class _Tally:
         decision: Decision,
         choice: FactorChoice | None,
         matrix: AttackMatrix,
+        *,
+        bureau_checked: bool = False,
     ) -> None:
         outcome = decision.outcome
         kind = "fraud" if item.is_fraud else "legit"
@@ -214,7 +216,7 @@ class _Tally:
         stopped = outcome in _BLOCKING or (
             outcome is Outcome.STEP_UP
             and factor is not None
-            and matrix.resists(item.scenario, factor)
+            and matrix.resists(item.scenario, factor, bureau_checked=bureau_checked)
         )
         if stopped:
             self.counts["fraud_stopped"] += 1
@@ -306,6 +308,9 @@ class BacktestReport(BaseModel):
     price_version: str
     #: Empty in reports saved before ADR-0025.
     attack_matrix_version: str = ""
+    #: Counterfactual face-bureau go-live (ADR-0031): accounts opened from then on have a
+    #: bureau-checked face. ``None``: no account has one (the bureau is not live yet).
+    face_bureau_since: AwareDatetime | None = None
     events: int
     candidates: list[CandidateReport]
 
@@ -341,6 +346,8 @@ class Backtester:
     prices: PriceCatalog
     factor_catalog: tuple[FactorSpec, ...] = FACTOR_CATALOG_V1
     attack_matrix: AttackMatrix = ATTACK_MATRIX_V1
+    #: Counterfactual face-bureau go-live (ADR-0031), see ``bureau_checked``.
+    face_bureau_since: datetime | None = None
     enrichment_items: Mapping[str, str] = field(default_factory=lambda: dict(ENRICHMENT_ITEMS))
 
     def run(
@@ -397,6 +404,7 @@ class Backtester:
             feature_set_version=FEATURE_SET_VERSION,
             price_version=",".join(sorted(prices_used)),
             attack_matrix_version=self.attack_matrix.version,
+            face_bureau_since=self.face_bureau_since,
             events=total,
             candidates=[r.report() for r in runs],
         )
@@ -485,11 +493,26 @@ class Backtester:
             run.by_scenario[item.scenario],
         ):
             tally.enrichment += enrichment
-            tally.add(item, decision, choice, self.attack_matrix)
+            tally.add(
+                item, decision, choice, self.attack_matrix, bureau_checked=self.bureau_checked(item)
+            )
             tally.counts["otp_suspensions"] += suspended_now
             tally.counts["legit_otp_suspended_events"] += moved_off_otp and not item.is_fraud
             tally.counts["pix_limit_reviews"] += limited
             tally.counts["legit_pix_limit_reviews"] += limited and not item.is_fraud
+
+    def bureau_checked(self, item: LabeledEvent) -> bool:
+        """Was the subject's face checked against the bureau when the account was opened?
+
+        Onboarding enrolls the face, so the account's opening date (event time minus the
+        bureau's account age) decides: opened on or after ``face_bureau_since``. Unknown age
+        (bureau down) counts as not checked: the matrix then judges as in v1 (fail safe).
+        """
+        bureau = item.signals.bureau
+        if self.face_bureau_since is None or bureau is None or bureau.account_age_days is None:
+            return False
+        opened = item.event.timestamp - timedelta(days=bureau.account_age_days)
+        return opened >= self.face_bureau_since
 
     @staticmethod
     def _pix_limit(run: _Run, item: LabeledEvent, decision: Decision) -> Decision:
@@ -519,7 +542,9 @@ class Backtester:
         if decision.selected_factor is not FactorType.FACE_BIOMETRICS:
             return False
         subject = item.event.subject_id
-        if item.is_fraud and self.attack_matrix.resists(item.scenario, FactorType.FACE_BIOMETRICS):
+        if item.is_fraud and self.attack_matrix.resists(
+            item.scenario, FactorType.FACE_BIOMETRICS, bureau_checked=self.bureau_checked(item)
+        ):
             passed = False
         else:
             spec = next(s for s in self.factor_catalog if s.factor is FactorType.FACE_BIOMETRICS)
@@ -610,6 +635,13 @@ def render_markdown(report: BacktestReport) -> str:
         f"- Prices: {report.price_version} (same instant for every candidate)",
         f"- Attack matrix: {report.attack_matrix_version or 'none'} (a step-up stops a fraud "
         "only with a factor that resists the attack)",
+        "- Face bureau at onboarding (ADR-0031): "
+        + (
+            f"accounts opened since {report.face_bureau_since.date().isoformat()} have a "
+            "bureau-checked face"
+            if report.face_bureau_since
+            else "not live (no bureau-checked face)"
+        ),
         f"- Baseline for deltas: {reports[0].name}",
         "",
         "## Overall",

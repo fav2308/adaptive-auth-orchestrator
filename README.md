@@ -158,7 +158,9 @@ users and cost, overall, per use case and per attack scenario (ADR-0017). Report
 [face on profile change](docs/backtests/2026-12-16-profile-change-face.md),
 [new-account Pix limit](docs/backtests/2026-12-16-new-account-pix-limit.md). A fraud counts as
 *stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
-(ADR-0025); a step-up with a factor the attacker defeats is only *challenged*.
+(ADR-0025); a step-up with a factor the attacker defeats is only *challenged*. Matrix v2
+(ADR-0031, the default) counts a face as resisting credit abuse when the account was opened
+after the face bureau went live: `--face-bureau-since 2026-09-17` sets a counterfactual go-live.
 ```bash
 make backtest                     # rules-v1/v2/v3 on policy-v1, rules-v3 on policy-v3 and v4
 python -m orchestrator.cli backtest --candidate rules-v2:policy-v1 --candidate rules-v2:policy-v2 \
