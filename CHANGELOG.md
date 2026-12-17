@@ -179,6 +179,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     daily risk-signal spikes) and an agent whose hypotheses must cite the findings (one retry,
     then the run fails); the model gets no example ids; a `pattern_report` proposal changes
     nothing; `patterns scan` and `patterns investigate`
+  - Agent evals (ADR-0036, Phase 3 step 12): `python -m orchestrator.evals run`, `make eval`
+    (real model, by hand, never in CI, capped at US$ 5 per run) and `make eval-fake`; a seeded
+    SYNTHETIC lake with the active rules replayed; explainer faithfulness, case review agreement
+    with labels, optimizer proposals and floor, investigator grounding and detector precision;
+    fixed gates (0 personal data, 0 labels sent, 0 proposals below the floor); runs in
+    `evals/runs/`, the first complete real run becomes `evals/baseline.json`. `Replayed` keeps
+    the assessment; `weakened_below_floor` shared by `check_diff` and the evals
   - Review queue sizing (ADR-0034, step 3): `review-load` replays the lake and reports held Pix
     by Brasília hour, analysts by Erlang C and a replay of the real arrivals through 1, 2, ...
     analysts on duty (expired held Pix, legitimate ones among them); `Backtester.observer`;

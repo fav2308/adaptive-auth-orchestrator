@@ -374,6 +374,8 @@ class Replayed:
     decision: Decision
     #: Ends with a person: sent to manual review, or a failed bureau selfie (ADR-0031).
     to_review: bool
+    #: The score behind the decision (the evals build decision facts from it, ADR-0036).
+    assessment: RiskAssessment | None = None
 
 
 @dataclass
@@ -612,7 +614,7 @@ class Backtester:
             tally.counts["bureau_selfie_failures"] += selfie_failed
         if self.observer is not None:
             to_review = decision.outcome is Outcome.MANUAL_REVIEW or selfie_failed
-            self.observer(Replayed(run.candidate.name, item, decision, to_review))
+            self.observer(Replayed(run.candidate.name, item, decision, to_review, assessment))
 
     def bureau_checked(self, item: LabeledEvent) -> bool:
         """Was the subject's face checked against the bureau when the account was opened?

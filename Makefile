@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
+.PHONY: install lint type test test-integration eval eval-fake migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -61,6 +61,16 @@ sla-report:
 # Decision p95 under SYNTHETIC load, simulators calibrated on the SLAs (ADR-0030); in memory.
 load-check:
 	python -m orchestrator.cli providers load-check --events 1000 --concurrency 50
+
+# Agent evals (ADR-0036): by hand only, never in CI. Real model with your own credential
+# (`ant auth login` or ANTHROPIC_API_KEY), at most US$ 5 per run.
+EVAL_MAX_USD ?= 5
+eval:
+	python -m orchestrator.evals run --backend anthropic --max-usd $(EVAL_MAX_USD)
+
+# The same harness with the template LLM: free, checks the plumbing.
+eval-fake:
+	python -m orchestrator.evals run --backend fake
 
 up:
 	cp -n .env.example .env || true
