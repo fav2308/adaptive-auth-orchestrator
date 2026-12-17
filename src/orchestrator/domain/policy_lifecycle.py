@@ -68,6 +68,7 @@ _ADDED_LATER = (
     "face_enrollment",
     "new_account_pix_limit",
     "face_instead_of_review",
+    "bureau_selfie",
 )
 
 

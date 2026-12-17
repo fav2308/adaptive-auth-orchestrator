@@ -89,6 +89,9 @@ class BiometricsSimulator:
     #: Subjects whose enrollment onboarding checked against the face bureau, and when
     #: (ADR-0031). Everyone else enrolled before the bureau joined (answer D-i).
     bureau_checked: Mapping[str, datetime] = field(default_factory=dict)
+    #: Faces enrolled through a bureau selfie while running (ADR-0031): the provider's own
+    #: store, shared by the enrollment lookup and the challenge that enrolls.
+    enrolled_by_bureau: dict[str, datetime] = field(default_factory=dict)
     name: str = "biometrics-sim"
 
     def __post_init__(self) -> None:
@@ -101,9 +104,23 @@ class BiometricsSimulator:
         await simulate_call(
             self.config, self.name, subject_id, self.failing_keys, SlaService.FACE_ENROLLMENT
         )
+        if subject_id in self.enrolled_by_bureau:
+            return FaceEnrollment(
+                enrolled=True, bureau_checked_at=self.enrolled_by_bureau[subject_id]
+            )
         if subject_id in self.not_enrolled:
             return FaceEnrollment(enrolled=False)
         return FaceEnrollment(enrolled=True, bureau_checked_at=self.bureau_checked.get(subject_id))
+
+    async def enroll(
+        self, subject_id: str, capture_reference: str, *, bureau_checked_at: datetime
+    ) -> FaceEnrollment:
+        """Enroll the capture (``failing_keys`` match subject ids too); the first one stays."""
+        await simulate_call(
+            self.config, self.name, subject_id, self.failing_keys, SlaService.FACE_ENROLLMENT
+        )
+        checked_at = self.enrolled_by_bureau.setdefault(subject_id, bureau_checked_at)
+        return FaceEnrollment(enrolled=True, bureau_checked_at=checked_at)
 
     async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
         await simulate_call(

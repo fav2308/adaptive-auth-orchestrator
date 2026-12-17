@@ -21,13 +21,20 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
+from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome, UseCase
+from orchestrator.domain.factor_results import FaceBureauMatch
 from orchestrator.domain.primitives import FROZEN, Identifier
 
 #: Reason code of a decision that could not use OTP because it is suspended.
 OTP_SUSPENDED = "OTP_SUSPENDED_FACE_REQUIRED"
 #: Reason code of a decision sent to manual review because there is no face to compare.
 FACE_NOT_ENROLLED = "FACE_NOT_ENROLLED"
+#: Reason code of a decision that asks a customer without a face for a bureau selfie.
+BUREAU_SELFIE_WITHOUT_FACE = "BUREAU_SELFIE_WITHOUT_FACE"
+#: Reason code of a challenge whose passed bureau selfie enrolled the face.
+FACE_ENROLLED_BY_BUREAU = "FACE_ENROLLED_BY_BUREAU"
+#: Reason code of a challenge whose bureau selfie passed but the enrollment failed.
+FACE_ENROLLMENT_FAILED = "FACE_ENROLLMENT_FAILED"
 #: Reason code of a challenge whose face failure suspended OTP.
 OTP_SUSPENDED_BY_FACE_FAILURE = "OTP_SUSPENDED_BY_FACE_FAILURE"
 #: Reason code of a challenge whose passed face restored OTP.
@@ -60,6 +67,21 @@ class FaceEnrollmentRule(BaseModel):
     manual_review_without_face: tuple[UseCase, ...]
 
     @field_validator("manual_review_without_face")
+    @classmethod
+    def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
+        return _canonical_use_cases(value)
+
+
+class BureauSelfieRule(BaseModel):
+    """Part of a policy: on these use cases, a customer without an enrolled face takes a bureau
+    selfie instead of manual review (ADR-0031, decision C). A subset of the use cases that the
+    face enrollment rule checks, since only that rule looks the enrollment up."""
+
+    model_config = FROZEN
+
+    use_cases: tuple[UseCase, ...] = Field(min_length=1)
+
+    @field_validator("use_cases")
     @classmethod
     def _canonical(cls, value: tuple[UseCase, ...]) -> tuple[UseCase, ...]:
         return _canonical_use_cases(value)
@@ -149,3 +171,21 @@ def manual_review_without_face(decision: Decision) -> Decision:
         policy_version=decision.policy_version,
         reason_codes=(*decision.reason_codes, FACE_NOT_ENROLLED),
     )
+
+
+def bureau_selfie_without_face(decision: Decision) -> Decision:
+    """The decision for a customer without a face who can take a bureau selfie (ADR-0031)."""
+    return Decision(
+        event_id=decision.event_id,
+        outcome=Outcome.STEP_UP,
+        required_assurance=AssuranceLevel.HIGH,
+        selected_factor=FactorType.FACE_BUREAU,
+        policy_version=decision.policy_version,
+        reason_codes=(*decision.reason_codes, BUREAU_SELFIE_WITHOUT_FACE),
+    )
+
+
+def bureau_selfie_passes(match: FaceBureauMatch) -> bool:
+    """The selfie matches the document photo, and the bureau holds the face under no other
+    identity: a face found under other identities (a face farm) fails, fail safe."""
+    return match.matched and match.other_identities == 0

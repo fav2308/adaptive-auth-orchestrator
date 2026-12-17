@@ -52,10 +52,12 @@ from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
     FactorChoice,
     FactorSpec,
+    priced_choice,
 )
 from orchestrator.domain.finalize import finalize
 from orchestrator.domain.otp_suspension import (
     OTP_SUSPENDED,
+    bureau_selfie_without_face,
     is_suspended,
     manual_review_without_face,
 )
@@ -67,6 +69,7 @@ from orchestrator.domain.pix_limit import (
 )
 from orchestrator.domain.policy import Policy, PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
+from orchestrator.domain.pricing import UnknownPriceError
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
 from orchestrator.domain.scoring_v2 import RULES_V3, FeatureView, ScoringRulesV2, score_v2
@@ -109,6 +112,9 @@ class DecisionService:
     #: The shadow policy's whole path (ADR-0029), after the active one; on timeout the
     #: audit gets an error and the decision is unaffected.
     shadow_timeout_ms: int = 50
+    #: The bureau selfie offered to a customer without a face (ADR-0031); ``None``: no face
+    #: bureau is configured, so such a customer goes to manual review.
+    bureau_selfie: FactorSpec | None = None
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -324,7 +330,13 @@ class DecisionService:
             sections["face_enrollment"] = _face_section(lookup)
             # No answer keeps the face challenge: it still has to be passed (never fails open).
             if lookup.enrolled is False:
-                decision, choice = manual_review_without_face(decision), None
+                selfie = self._bureau_selfie(policy, event.context.use_case, now)
+                if policy.bureau_selfie is not None:
+                    sections["bureau_selfie"] = {"offered": selfie is not None}
+                if selfie is None:
+                    decision, choice = manual_review_without_face(decision), None
+                else:
+                    decision, choice = bureau_selfie_without_face(decision), selfie
         return _Applied(decision, choice, costs, sections)
 
     async def _shadow(
@@ -441,6 +453,22 @@ class DecisionService:
             return FeatureView.unavailable()
         return FeatureView(available=True, subject=subject, device=device)
 
+    def _bureau_selfie(
+        self, policy: Policy, use_case: UseCase, now: datetime
+    ) -> FactorChoice | None:
+        """The priced bureau selfie, when the policy offers it here (ADR-0031, decision C).
+
+        No face bureau, or no price yet (before it joined), keeps the manual review.
+        """
+        rule, spec = policy.bureau_selfie, self.bureau_selfie
+        if rule is None or spec is None or use_case not in rule.use_cases:
+            return None
+        try:
+            price = self.prices.price_for(spec.factor, spec.provider, now)
+        except UnknownPriceError:
+            return None
+        return priced_choice(spec, price.unit_cost_brl)
+
     def _unit_costs(self, at: datetime) -> dict[FactorType, Decimal]:
         return {
             spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
@@ -493,7 +521,7 @@ class _Applied:
     #: Billable calls made on the way (the SIM check), active decision only.
     cost_events: tuple[CostEvent, ...]
     #: Audit sections: ``pix_limit``, ``otp_suspended``, ``sim_check``, ``face_enrollment``
-    #: and, only under a policy with the rule, ``face_instead_of_review``.
+    #: and, only under a policy with the rule, ``face_instead_of_review`` and ``bureau_selfie``.
     sections: dict[str, JsonValue]
 
 

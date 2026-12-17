@@ -227,10 +227,13 @@ SCENARIOS: tuple[Scenario, ...] = (
 DEMO_BIOMETRIC_CAPTURES: Mapping[str, bool] = MappingProxyType(
     {"capture-demo-ok": True, "capture-demo-spoof": False}
 )
-#: SYNTHETIC face-bureau answers (ADR-0031): a selfie that does not match the document photo,
-#: and one whose face the bureau also holds under 3 other identities.
+#: SYNTHETIC face-bureau answers (ADR-0031): a selfie that matches, one that does not match the
+#: document photo, and one whose face the bureau also holds under 3 other identities.
 DEMO_BUREAU_CAPTURES: Mapping[str, FaceBureauMatch] = MappingProxyType(
     {
+        "capture-demo-bureau-ok": FaceBureauMatch(
+            matched=True, other_identities=0, provider_reference="fbu-demo"
+        ),
         "capture-demo-bureau-mismatch": FaceBureauMatch(
             matched=False, other_identities=0, provider_reference="fbu-demo"
         ),

@@ -24,6 +24,7 @@ from orchestrator.domain.consumer import ConsumerPolicyOverride
 from orchestrator.domain.enums import AssuranceLevel, Outcome, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.otp_suspension import (
+    BureauSelfieRule,
     FaceEnrollmentRule,
     FaceInsteadOfReviewRule,
     OtpSuspensionRule,
@@ -124,6 +125,8 @@ class Policy(BaseModel):
     face_enrollment: FaceEnrollmentRule | None = None
     #: Face instead of a score-band review when the face is bureau-checked (ADR-0031).
     face_instead_of_review: FaceInsteadOfReviewRule | None = None
+    #: A bureau selfie instead of review for a customer without a face (ADR-0031).
+    bureau_selfie: BureauSelfieRule | None = None
     #: Hold the Pix of new accounts above a rolling limit (ADR-0028); ``None``: no limit.
     new_account_pix_limit: NewAccountPixLimit | None = None
 
@@ -133,6 +136,13 @@ class Policy(BaseModel):
         if missing:
             msg = f"policy is missing use cases: {sorted(missing)}"
             raise ValueError(msg)
+        if self.bureau_selfie is not None:
+            checked = (
+                self.face_enrollment.manual_review_without_face if self.face_enrollment else ()
+            )
+            if not set(self.bureau_selfie.use_cases) <= set(checked):
+                msg = "bureau_selfie use cases must be checked by face_enrollment"
+                raise ValueError(msg)
         return self
 
 

@@ -79,6 +79,21 @@ REASON_GLOSSARY: dict[str, str] = {
         "a alteração foi negada e o envio de códigos ficou suspenso."
     ),
     "OTP_RESTORED_BY_FACE": "A validação facial passou: o envio de códigos voltou a valer.",
+    "FACE_INSTEAD_OF_REVIEW": (
+        "O score pedia revisão manual, mas a face do cliente foi validada no bureau no "
+        "cadastro: pede-se validação facial no lugar da revisão (falhou, vai para revisão)."
+    ),
+    "BUREAU_SELFIE_WITHOUT_FACE": (
+        "O cliente não tem face cadastrada: pede-se uma selfie validada no bureau de faces "
+        "no lugar da revisão manual (falhou, vai para revisão)."
+    ),
+    "FACE_ENROLLED_BY_BUREAU": (
+        "A selfie foi validada no bureau de faces e passou a ser a face cadastrada do cliente."
+    ),
+    "FACE_ENROLLMENT_FAILED": (
+        "A selfie foi validada no bureau de faces, mas o cadastro da face falhou: "
+        "a próxima alteração cadastral pede a selfie de novo."
+    ),
     "NEW_ACCOUNT_PIX_LIMIT": (
         "Conta aberta há pouco tempo com Pix acima do limite das últimas 24 horas: "
         "o Pix fica em espera para revisão manual."

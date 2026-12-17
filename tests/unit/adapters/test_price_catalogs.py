@@ -28,7 +28,8 @@ def test_synthetic_catalog_prices_everything() -> None:
     assert entry.unit_cost_brl == Decimal("0.0800")
     assert entry.price_version == SYNTHETIC_PRICE_VERSION
     version, llm, sim, bureau = synthetic_price_catalog().versions
-    assert {p.item for p in version.prices} >= {f.value for f in FactorType}
+    # Every factor is priced; the bureau selfie in its own version, from the day it joined.
+    assert {p.item for p in version.prices} >= {f.value for f in FactorType} - {"face_bureau_match"}
     assert version.approved_by == "repository"
     # LLM prices are their own version, per model (ADR-0018).
     assert llm.price_version == "synthetic-llm-2026-12"
@@ -36,6 +37,7 @@ def test_synthetic_catalog_prices_everything() -> None:
     assert sim.price_version == "synthetic-sim-2026-12"
     # And the face bureau (ADR-0031), from the day it joined.
     assert bureau.price_version == "synthetic-bureau-2026-12"
+    assert {p.item for p in bureau.prices} == {FactorType.FACE_BUREAU.value}
     assert catalog.price_for(
         "face_bureau_match", "face-bureau-sim", FIXED_NOW + timedelta(days=2)
     ).unit_cost_brl == Decimal("0.9000")

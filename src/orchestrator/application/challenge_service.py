@@ -12,6 +12,13 @@ use case the active policy names suspends OTP, a pass restores it; the suspensio
 written in the same unit as the attempt. While suspended, an OTP is never sent: dispatch falls
 back to the next eligible factor.
 
+A bureau selfie (a customer without a face, ADR-0031) is checked against the face bureau: it
+passes when the selfie matches the document photo and the face is under no other identity. A
+pass enrolls the capture as the customer's face, checked against the bureau, before the attempt
+is recorded (the provider's enrollment is idempotent per subject); an enrollment failure does
+not undo the pass, it is recorded with ``FACE_ENROLLMENT_FAILED`` and the next profile change
+asks for the selfie again.
+
 Only one dispatch or verification runs per challenge at a time (``locks``, shared across
 processes when Redis is configured). Without it, two concurrent requests would both call the
 provider, which bills both, while only one attempt and cost event could be recorded.
@@ -52,6 +59,7 @@ from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.enums import CostCategory, FactorType, ProviderStatus
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.factors import (
+    FACE_BUREAU_SPEC,
     FACTOR_CATALOG_V1,
     FactorSpec,
     NoEligibleFactorError,
@@ -59,10 +67,13 @@ from orchestrator.domain.factors import (
 )
 from orchestrator.domain.idempotency import IdempotencyConflictError
 from orchestrator.domain.otp_suspension import (
+    FACE_ENROLLED_BY_BUREAU,
+    FACE_ENROLLMENT_FAILED,
     OTP_RESTORED_BY_FACE,
     OTP_SUSPENDED_BY_FACE_FAILURE,
     OtpSuspensionEvent,
     SuspensionKind,
+    bureau_selfie_passes,
     is_suspended,
     suspension_change,
 )
@@ -72,6 +83,8 @@ from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.factors import (
     BiometricsProvider,
+    FaceBureauProvider,
+    FaceEnroller,
     OtpProvider,
     TransactionalPasswordVerifier,
 )
@@ -119,6 +132,13 @@ class ChallengeService:
     #: cases suspend. Without ``suspensions`` OTP is never suspended nor checked.
     suspensions: OtpSuspensionStore | None = None
     policies: PolicyRegistry | None = None
+    #: Bureau selfie (ADR-0031): the bureau, its factor spec and timeout, and the enrollment
+    #: at the biometrics provider. Without ``face_bureau`` the selfie cannot be verified
+    #: (provider error), and the decision service must not offer it.
+    face_bureau: FaceBureauProvider | None = None
+    face_enroller: FaceEnroller | None = None
+    bureau_spec: FactorSpec = field(default=FACE_BUREAU_SPEC)
+    face_bureau_timeout_ms: int = 2000
 
     # --- use cases ------------------------------------------------------------------------
 
@@ -244,6 +264,8 @@ class ChallengeService:
             reference = state.dispatch_reference
             call = await self._call(self.otp.name, self.otp.verify(reference, answer))
             passed = call.value
+        elif factor is FactorType.FACE_BUREAU:
+            call, passed, reference = await self._bureau_selfie(challenge, answer, now, extra)
         elif factor is FactorType.FACE_BIOMETRICS:
             call = await self._call(
                 self.biometrics.name, self.biometrics.verify(challenge.subject_id, answer)
@@ -268,6 +290,35 @@ class ChallengeService:
         return await self._record(
             challenge, state, [attempt], now, audit_type="challenge_verify", extra=extra
         )
+
+    async def _bureau_selfie(
+        self, challenge: Challenge, capture: str, now: datetime, extra: dict[str, JsonValue]
+    ) -> tuple["_Timed[Any]", bool, str | None]:
+        """Check the selfie with the bureau and, on a pass, enroll it (ADR-0031)."""
+        if self.face_bureau is None:
+            return _Timed(None, self.bureau_spec.provider, ProviderStatus.ERROR, 0), False, None
+        call = await self._call(
+            self.face_bureau.name,
+            self.face_bureau.match(challenge.subject_id, capture),
+            self.face_bureau_timeout_ms,
+        )
+        match = call.value
+        if match is None:
+            return call, False, None
+        extra["other_identities"] = match.other_identities
+        passed = bureau_selfie_passes(match)
+        if passed:
+            enrolled = None
+            if self.face_enroller is not None:
+                enroll = await self._call(
+                    self.face_enroller.name,
+                    self.face_enroller.enroll(challenge.subject_id, capture, bureau_checked_at=now),
+                )
+                enrolled = enroll.value
+            extra["face_enrollment"] = (
+                FACE_ENROLLED_BY_BUREAU if enrolled is not None else FACE_ENROLLMENT_FAILED
+            )
+        return call, passed, match.provider_reference
 
     # --- helpers --------------------------------------------------------------------------
 
@@ -305,12 +356,14 @@ class ChallengeService:
         attempts = await self.challenges.attempts(challenge.challenge_id)
         return derive_state(challenge, attempts, now)
 
-    async def _call(self, provider: str, call: Awaitable[T]) -> "_Timed[T]":
-        """Call a factor provider under the factor timeout; never raises for its failure."""
+    async def _call(
+        self, provider: str, call: Awaitable[T], timeout_ms: int | None = None
+    ) -> "_Timed[T]":
+        """Call a factor provider under its timeout; never raises for its failure."""
         start = time.perf_counter()
         value: T | None = None
         try:
-            value = await asyncio.wait_for(call, timeout=self.timeout_ms / 1000)
+            value = await asyncio.wait_for(call, timeout=(timeout_ms or self.timeout_ms) / 1000)
             status = ProviderStatus.OK
         except TimeoutError:
             status = ProviderStatus.TIMEOUT
@@ -371,7 +424,7 @@ class ChallengeService:
         )
 
     def _spec(self, factor: FactorType) -> FactorSpec:
-        return next(s for s in self.factor_catalog if s.factor is factor)
+        return next(s for s in (*self.factor_catalog, self.bureau_spec) if s.factor is factor)
 
     def _unit_costs(self, at: datetime) -> dict[FactorType, Decimal]:
         return {
@@ -421,6 +474,9 @@ class ChallengeService:
         outcome = final_outcome(challenge, after)
         suspension = await self._suspension_event(challenge, before, after, new, now)
         reasons: list[JsonValue] = list(after.reason_codes)
+        enrollment = (extra or {}).get("face_enrollment")
+        if isinstance(enrollment, str):
+            reasons.append(enrollment)
         if suspension is not None:
             reasons.append(
                 OTP_SUSPENDED_BY_FACE_FAILURE

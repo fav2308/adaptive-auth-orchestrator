@@ -35,7 +35,7 @@ erDiagram
 | `policy_transition` | `seq`, `version`, `from_status`, `to_status` (draft/shadow/active/retired), `approved_by`, `changed_at` |
 | `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
 | `challenge` | `challenge_id`, `event_id` (indexed, not unique: one challenge per decision), consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
-| `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer), provider call (`provider`, `provider_status`, `latency_ms`; together or all `NULL`, never on a fallback; ADR-0030) |
+| `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor` (`face_bureau_match` for the bureau selfie, ADR-0031), `result`, `occurred_at`, `provider_reference` (never the answer), provider call (`provider`, `provider_status`, `latency_ms`; together or all `NULL`, never on a fallback; ADR-0030). A bureau selfie's `challenge_verify` audit entry adds `other_identities` (a count) and, on a pass, `face_enrollment` (`FACE_ENROLLED_BY_BUREAU` or `FACE_ENROLLMENT_FAILED`) |
 | `otp_suspension_event` | `suspension_event_id`, `subject_id`, `kind` (suspended/restored), `challenge_id` (face challenge) or `reviewer` (manual restore, never a suspension), `event_id`, `occurred_at`; the latest row per subject is its OTP state, it never expires (ADR-0027) |
 | `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
 | `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
@@ -58,7 +58,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` (ADR-0031, only under a policy with the rule), `pix_limit` (ADR-0028) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `pix_limit` (ADR-0028) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 | rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit` |
