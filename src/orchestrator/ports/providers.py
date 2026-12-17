@@ -2,6 +2,7 @@
 
 from typing import Protocol
 
+from orchestrator.domain.factor_results import FaceEnrollment
 from orchestrator.domain.signals import BureauSignals, DeviceSignals
 from orchestrator.domain.sim_check import SimSignal
 
@@ -49,11 +50,12 @@ class SimSwapProvider(Protocol):
 
 
 class FaceEnrollmentProvider(Protocol):
-    """Whether the subject has a face enrolled for 1:1 match (ADR-0027). Free lookup."""
+    """Whether the subject has a face enrolled for 1:1 match (ADR-0027), and whether onboarding
+    checked it against the face bureau (ADR-0031). Free lookup."""
 
     @property
     def name(self) -> str: ...
 
-    async def enrolled(self, subject_id: str) -> bool:
-        """``True`` if a face is enrolled for the subject, or raise ``ProviderError``."""
+    async def enrollment(self, subject_id: str) -> FaceEnrollment:
+        """The subject's enrollment and its provenance, or raise ``ProviderError``."""
         ...

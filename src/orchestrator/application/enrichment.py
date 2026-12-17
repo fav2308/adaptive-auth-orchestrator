@@ -16,6 +16,7 @@ from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.enums import CostCategory, ProviderStatus
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.factor_results import FaceEnrollment
 from orchestrator.domain.signals import ProviderOutcome, Signals
 from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.price_catalog import PriceCatalog
@@ -55,10 +56,14 @@ class SimCheckResult:
 
 @dataclass(frozen=True)
 class FaceEnrollmentResult:
-    """Whether a face is enrolled (``None``: no answer) and how the call ended. Not billed."""
+    """The enrollment (``None``: no answer) and how the call ended. Not billed."""
 
-    enrolled: bool | None
+    enrollment: FaceEnrollment | None
     outcome: ProviderOutcome
+
+    @property
+    def enrolled(self) -> bool | None:
+        return None if self.enrollment is None else self.enrollment.enrolled
 
 
 @dataclass(frozen=True)
@@ -159,13 +164,13 @@ class Enricher:
             outcome = ProviderOutcome(
                 provider="face-enrollment", status=ProviderStatus.ERROR, latency_ms=0
             )
-            return FaceEnrollmentResult(enrolled=None, outcome=outcome)
+            return FaceEnrollmentResult(enrollment=None, outcome=outcome)
         call = await self._call(
             self.face.name,
-            self.face.enrolled(event.subject_id),
+            self.face.enrollment(event.subject_id),
             self.face_timeout_ms or self.sim_timeout_ms,
         )
-        return FaceEnrollmentResult(enrolled=call.result, outcome=call.outcome)
+        return FaceEnrollmentResult(enrollment=call.result, outcome=call.outcome)
 
     async def _call(
         self, provider: str, call: Awaitable[T], timeout_ms: int | None = None

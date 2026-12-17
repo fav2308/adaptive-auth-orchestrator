@@ -5,6 +5,7 @@ branch of the decision core can be shown without crafting provider responses by 
 """
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Any
@@ -60,6 +61,10 @@ DEMO_SIM_SWAPS: Mapping[str, SimSignal] = MappingProxyType(
 )
 #: No face enrolled: a profile change goes to manual review (ADR-0027).
 DEMO_NO_FACE_SUBJECTS: frozenset[str] = frozenset({"subj-demo-no-face"})
+#: Onboarded after the face bureau joined: the enrolled face was checked (ADR-0031).
+DEMO_BUREAU_CHECKED_SUBJECTS: Mapping[str, datetime] = MappingProxyType(
+    {"subj-demo-bureau-checked": datetime(2026, 12, 17, 9, 0, tzinfo=UTC)}
+)
 
 
 #: SYNTHETIC demo API keys, public on purpose: accepted only in memory mode or, once loaded

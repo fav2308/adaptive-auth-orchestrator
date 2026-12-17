@@ -41,6 +41,7 @@ from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.factor_results import bureau_checked_iso
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
     FactorChoice,
@@ -308,6 +309,7 @@ class DecisionService:
                 "status": lookup.outcome.status.value,
                 "latency_ms": lookup.outcome.latency_ms,
                 "enrolled": lookup.enrolled,
+                "bureau_checked_at": bureau_checked_iso(lookup.enrollment),
             }
             # No answer keeps the face challenge: it still has to be passed (never fails open).
             if lookup.enrolled is False:

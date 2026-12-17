@@ -24,6 +24,7 @@ from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.demo_profiles import (
     DEMO_BIOMETRIC_CAPTURES,
+    DEMO_BUREAU_CHECKED_SUBJECTS,
     DEMO_DEVICES,
     DEMO_FAILING_DEVICES,
     DEMO_FAILING_SUBJECTS,
@@ -198,7 +199,10 @@ def _enricher(
 
 def _biometrics(sims: SimulatorConfig) -> BiometricsSimulator:
     return BiometricsSimulator(
-        config=sims, overrides=DEMO_BIOMETRIC_CAPTURES, not_enrolled=DEMO_NO_FACE_SUBJECTS
+        config=sims,
+        overrides=DEMO_BIOMETRIC_CAPTURES,
+        not_enrolled=DEMO_NO_FACE_SUBJECTS,
+        bureau_checked=DEMO_BUREAU_CHECKED_SUBJECTS,
     )
 
 

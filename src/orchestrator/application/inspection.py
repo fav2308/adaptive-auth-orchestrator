@@ -58,6 +58,9 @@ class DecisionView(BaseModel):
     shadow_score_required_assurance: str | None = None
     shadow_score_diverges: bool | None = None
     shadow_score_reason_codes: list[str] = []
+    #: Face enrollment lookup (ADR-0027) and its bureau provenance (ADR-0031).
+    face_enrolled: bool | None = None
+    face_bureau_checked_at: str | None = None
 
 
 class CostReport(BaseModel):
@@ -114,6 +117,8 @@ def _view(entry: AuditEntry) -> DecisionView:
         shadow_score_required_assurance=_get(p, "shadow_score", "required_assurance"),
         shadow_score_diverges=_get(p, "shadow_score", "diverges"),
         shadow_score_reason_codes=list(_get(p, "shadow_score", "reason_codes") or []),
+        face_enrolled=_get(p, "face_enrollment", "enrolled"),
+        face_bureau_checked_at=_get(p, "face_enrollment", "bureau_checked_at"),
     )
 
 

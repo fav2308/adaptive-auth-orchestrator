@@ -340,10 +340,10 @@ async def test_enricher_without_a_face_provider_answers_nothing() -> None:
 
 async def test_biometrics_simulator_enrollment() -> None:
     sim = BiometricsSimulator(not_enrolled=frozenset({"subj-x"}), failing_keys=frozenset({"y"}))
-    assert not await sim.enrolled("subj-x")
-    assert await sim.enrolled("subj-z")
+    assert not (await sim.enrollment("subj-x")).enrolled
+    assert (await sim.enrollment("subj-z")).enrolled
     with pytest.raises(ProviderError):
-        await sim.enrolled("y")
+        await sim.enrollment("y")
 
 
 # -- manual restore (product owner: only face or a manual analysis lifts it) ----------------

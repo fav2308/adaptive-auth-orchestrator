@@ -374,6 +374,13 @@ async function loadDecisions() {
       span.title = d.shadow_reason_codes.join(", ");
       cells[12].append(el("br"), span);
     }
+    if (d.face_enrolled != null) {
+      // Face enrollment lookup (ADR-0027) and its bureau provenance (ADR-0031).
+      const face = !d.face_enrolled ? "sem face cadastrada"
+        : d.face_bureau_checked_at ? `face validada no bureau em ${d.face_bureau_checked_at.slice(0, 10)}`
+        : "face cadastrada sem bureau";
+      cells[8].append(el("br"), el("span", face, "codes"));
+    }
     if (d.shadow_scorer_version) {
       // Scorer v2 in shadow (ADR-0016): audit only, never decides.
       const v2 = d.shadow_score == null ? "erro"
