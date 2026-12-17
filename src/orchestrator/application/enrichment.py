@@ -80,12 +80,23 @@ class Enricher:
     sim: SimSwapProvider | None = None
     #: Its own, short timeout: it runs after enrichment, inside the same decision budget.
     sim_timeout_ms: int = 100
-    #: Face enrollment lookup before a face challenge on profile change (ADR-0027); same timeout.
+    #: Face enrollment lookup before a face challenge on profile change (ADR-0027).
     face: FaceEnrollmentProvider | None = None
+    #: Per-provider timeouts from the SLA p99 (ADR-0030); ``None`` falls back to the ones above.
+    device_timeout_ms: int | None = None
+    bureau_timeout_ms: int | None = None
+    face_timeout_ms: int | None = None
 
     def __post_init__(self) -> None:
-        if self.timeout_ms <= 0 or self.sim_timeout_ms <= 0:
-            msg = "timeout_ms and sim_timeout_ms must be positive"
+        timeouts = (
+            self.timeout_ms,
+            self.sim_timeout_ms,
+            self.device_timeout_ms,
+            self.bureau_timeout_ms,
+            self.face_timeout_ms,
+        )
+        if any(t is not None and t <= 0 for t in timeouts):
+            msg = "timeout_ms, sim_timeout_ms and the per-provider timeouts must be positive"
             raise ValueError(msg)
         if set(self.confidence_weights) != {"device", "bureau"}:
             msg = "confidence_weights must define exactly 'device' and 'bureau'"
@@ -96,8 +107,12 @@ class Enricher:
 
     async def enrich(self, event: AuthEvent) -> EnrichmentResult:
         device_call, bureau_call = await asyncio.gather(
-            self._call(self.device.name, self.device.lookup(event.device_id)),
-            self._call(self.bureau.name, self.bureau.check(event.subject_id)),
+            self._call(
+                self.device.name, self.device.lookup(event.device_id), self.device_timeout_ms
+            ),
+            self._call(
+                self.bureau.name, self.bureau.check(event.subject_id), self.bureau_timeout_ms
+            ),
         )
         confidence = 0.0
         if device_call.result is not None:
@@ -146,7 +161,9 @@ class Enricher:
             )
             return FaceEnrollmentResult(enrolled=None, outcome=outcome)
         call = await self._call(
-            self.face.name, self.face.enrolled(event.subject_id), self.sim_timeout_ms
+            self.face.name,
+            self.face.enrolled(event.subject_id),
+            self.face_timeout_ms or self.sim_timeout_ms,
         )
         return FaceEnrollmentResult(enrolled=call.result, outcome=call.outcome)
 

@@ -66,6 +66,7 @@ from orchestrator.adapters.simulators import (
     SimSwapSimulator,
     SimulatorConfig,
 )
+from orchestrator.adapters.sla_catalog_file import select_sla, shipped_sla_catalogs
 from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
 from orchestrator.agents.case_review import template_opinion
 from orchestrator.agents.explainer import AGENT as EXPLAINER
@@ -75,6 +76,7 @@ from orchestrator.agents.policy_optimizer import template_suggestion
 from orchestrator.agents.runtime import AgentRunner
 from orchestrator.application.auth import Authenticator
 from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
+from orchestrator.application.clock import utc_now
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
@@ -82,6 +84,7 @@ from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.domain.llm import LlmRequest
+from orchestrator.domain.sla import Timeouts, budget_stages, check_budget, derive_timeouts
 from orchestrator.infra.db import create_engine
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.api_keys import ApiKeyStore
@@ -115,7 +118,33 @@ class Runtime:
 Stores = tuple[AuditLog, CostLedger, DecisionJournal, ChallengeStore]
 
 
-def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
+def resolve_timeouts(settings: Settings) -> Timeouts:
+    """Timeouts from the SLA catalog's p99 (ADR-0030), with the operator's overrides.
+
+    Raises ``SlaBudgetError`` when the decision's sequential stages, at their worst, do not
+    fit ``decision_timeout_ms``: the process must not start with a budget it cannot keep.
+    """
+    catalog = select_sla(shipped_sla_catalogs(), version=settings.sla_version, at=utc_now())
+    contracted = derive_timeouts(catalog)
+    timeouts = Timeouts(
+        device_ms=settings.provider_timeout_ms or contracted.device_ms,
+        bureau_ms=settings.provider_timeout_ms or contracted.bureau_ms,
+        sim_check_ms=settings.sim_check_timeout_ms or contracted.sim_check_ms,
+        face_enrollment_ms=settings.face_enrollment_timeout_ms or contracted.face_enrollment_ms,
+        factor_ms=settings.factor_timeout_ms or contracted.factor_ms,
+    )
+    stages = budget_stages(
+        timeouts,
+        feature_ms=settings.feature_timeout_ms if settings.shadow_scoring else 0,
+        pix_volume_ms=settings.pix_volume_timeout_ms,
+        shadow_ms=settings.shadow_timeout_ms,
+        reserve_ms=settings.decision_compute_reserve_ms,
+    )
+    check_budget(stages, settings.decision_timeout_ms)
+    return timeouts
+
+
+def _enricher(settings: Settings, prices: PriceCatalog, timeouts: Timeouts) -> Enricher:
     return Enricher(
         device=DeviceFingerprintSimulator(
             config=SimulatorConfig(
@@ -136,7 +165,9 @@ def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
             failing_keys=DEMO_FAILING_SUBJECTS,
         ),
         prices=prices,
-        timeout_ms=settings.provider_timeout_ms,
+        timeout_ms=max(timeouts.device_ms, timeouts.bureau_ms),
+        device_timeout_ms=timeouts.device_ms,
+        bureau_timeout_ms=timeouts.bureau_ms,
         sim=SimSwapSimulator(
             config=SimulatorConfig(
                 latency_ms=settings.sim_simswap_latency_ms,
@@ -145,8 +176,9 @@ def _enricher(settings: Settings, prices: PriceCatalog) -> Enricher:
             ),
             overrides=DEMO_SIM_SWAPS,
         ),
-        sim_timeout_ms=settings.sim_check_timeout_ms,
+        sim_timeout_ms=timeouts.sim_check_ms,
         face=_biometrics(settings),
+        face_timeout_ms=timeouts.face_enrollment_ms,
     )
 
 
@@ -159,6 +191,7 @@ def _biometrics(settings: Settings) -> BiometricsSimulator:
 
 def _challenge_service(
     settings: Settings,
+    timeouts: Timeouts,
     journal: DecisionJournal,
     store: ChallengeStore,
     idem: IdempotencyStore,
@@ -178,15 +211,15 @@ def _challenge_service(
         journal=journal,
         idempotency=idem,
         locks=locks,
-        timeout_ms=settings.factor_timeout_ms,
+        timeout_ms=timeouts.factor_ms,
         suspensions=store,
         policies=policies,
     )
 
 
-def challenge_lock_ttl(settings: Settings) -> timedelta:
+def challenge_lock_ttl(timeouts: Timeouts) -> timedelta:
     """Long enough for the slowest dispatch (two sends at the factor timeout, plus margin)."""
-    return max(LOCK_TTL, timedelta(milliseconds=settings.factor_timeout_ms * 5))
+    return max(LOCK_TTL, timedelta(milliseconds=timeouts.factor_ms * 5))
 
 
 def build_runtime(
@@ -217,13 +250,14 @@ def build_runtime(
         )
         stores = (audit, costs, InMemoryDecisionJournal(audit, costs, challenges), challenges)
     audit_log, cost_ledger, journal, challenge_store = stores
+    timeouts = resolve_timeouts(settings)
     idem = idempotency or InMemoryIdempotencyStore()
     prices = prices or synthetic_price_catalog()
     consumers = consumers or synthetic_registry()
     policies = policies or InMemoryPolicyRegistry()
     decisions = DecisionService(
         consumers=consumers,
-        enricher=_enricher(settings, prices),
+        enricher=_enricher(settings, prices, timeouts),
         prices=prices,
         journal=journal,
         idempotency=idem,
@@ -239,10 +273,11 @@ def build_runtime(
         decisions=decisions,
         challenges=_challenge_service(
             settings,
+            timeouts,
             journal,
             challenge_store,
             idem,
-            challenge_locks or InMemoryIdempotencyStore(ttl=challenge_lock_ttl(settings)),
+            challenge_locks or InMemoryIdempotencyStore(ttl=challenge_lock_ttl(timeouts)),
             prices,
             consumers,
             policies,
@@ -376,7 +411,9 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             idempotency = RedisIdempotencyStore(client)
             # Shared across processes: one dispatch/verification per challenge at a time.
             challenge_locks = RedisIdempotencyStore(
-                client, ttl=challenge_lock_ttl(settings), prefix="aao:challenge-lock"
+                client,
+                ttl=challenge_lock_ttl(resolve_timeouts(settings)),
+                prefix="aao:challenge-lock",
             )
             # Shared too: the new-account Pix limit sees every process's Pix (ADR-0028).
             pix_volume = RedisPixVolumeStore(client)

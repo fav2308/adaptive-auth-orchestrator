@@ -1,0 +1,91 @@
+# SYNTHETIC provider SLAs (ADR-0030): placeholders shaped like market contracts, not real ones.
+# Reviewed like code; a new contract is a new file with a later valid_from, never an edit.
+# Rates are strings (Decimal), never floats. Timeouts come from p99_ms; the decision's
+# sequential stages must fit AAO_DECISION_TIMEOUT_MS (300 ms) or the process refuses to start.
+# Credits: a month whose availability is below `availability_below` earns `credit_rate` of
+# that month's spend with the provider for the service (deepest tier that applies).
+
+sla_version = "synthetic-sla-2026-12"
+valid_from = 2026-12-01T00:00:00Z
+
+[[providers]]
+provider = "device-sim"
+service = "device_lookup"
+availability = "0.999"
+p95_ms = 50
+p99_ms = 100
+credits = [
+  { availability_below = "0.999", credit_rate = "0.10" },
+  { availability_below = "0.99", credit_rate = "0.25" },
+  { availability_below = "0.95", credit_rate = "0.50" },
+]
+
+[[providers]]
+provider = "bureau-sim"
+service = "bureau_check"
+availability = "0.995"
+p95_ms = 80
+p99_ms = 120
+credits = [
+  { availability_below = "0.995", credit_rate = "0.10" },
+  { availability_below = "0.99", credit_rate = "0.25" },
+  { availability_below = "0.95", credit_rate = "0.50" },
+]
+
+[[providers]]
+provider = "sim-swap-sim"
+service = "sim_swap_check"
+availability = "0.99"
+p95_ms = 40
+p99_ms = 60
+credits = [
+  { availability_below = "0.99", credit_rate = "0.10" },
+  { availability_below = "0.95", credit_rate = "0.30" },
+]
+
+[[providers]]
+provider = "biometrics-sim"
+service = "face_enrollment"
+availability = "0.999"
+p95_ms = 25
+p99_ms = 40
+credits = [
+  { availability_below = "0.999", credit_rate = "0.05" },
+  { availability_below = "0.99", credit_rate = "0.20" },
+]
+
+[[providers]]
+provider = "otp-sim"
+service = "otp_whatsapp"
+availability = "0.995"
+p95_ms = 1200
+p99_ms = 2000
+min_success_rate = "0.95"
+credits = [
+  { availability_below = "0.995", credit_rate = "0.10" },
+  { availability_below = "0.98", credit_rate = "0.25" },
+]
+
+[[providers]]
+provider = "otp-sim"
+service = "otp_sms"
+availability = "0.995"
+p95_ms = 1500
+p99_ms = 2000
+min_success_rate = "0.93"
+credits = [
+  { availability_below = "0.995", credit_rate = "0.10" },
+  { availability_below = "0.98", credit_rate = "0.25" },
+]
+
+[[providers]]
+provider = "biometrics-sim"
+service = "face_biometrics"
+availability = "0.999"
+p95_ms = 800
+p99_ms = 1500
+min_success_rate = "0.90"
+credits = [
+  { availability_below = "0.999", credit_rate = "0.10" },
+  { availability_below = "0.99", credit_rate = "0.25" },
+]

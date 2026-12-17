@@ -33,3 +33,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0027 | Face on every profile change; a failed face suspends OTP (policy-v4) | Accepted |
 | 0028 | New-account Pix limit with manual review (policy-v4) | Accepted |
 | 0029 | Shadow policy runs the full decision path, without side effects | Accepted |
+| 0030 | Provider SLA catalog; timeouts from the contracted p99, checked against the budget | Accepted |

@@ -1,0 +1,60 @@
+# ADR-0030: Provider SLA catalog; timeouts from the contracted p99, checked against the budget
+**Status:** Accepted · **Date:** 2026-12-17
+
+## Context
+Provider timeouts were fixed numbers in the configuration (device and bureau 150 ms, SIM
+check 100 ms, factors 2 s), unrelated to any contract. At their worst, the decision's
+sequential stages added up to more than its 300 ms p95 budget (PRD), and nothing checked
+it. There was also no contract to measure the providers against, or to claim service credits
+from. This repository is public and its providers are simulated, so there are no real
+contracts.
+
+## Decision
+Product-owner answers (provider SLA plan): **A** synthetic reference numbers; **B-i** timeouts
+from the contracted p99, capped by the budget; **C-i** report and alert only on a breach (no
+automatic action); **D** estimate service credits in the report, never in the cost ledger.
+
+Step 1 (this ADR's first part):
+- **Versioned catalog** in `orchestrator/catalogs/slas/*.toml`, reviewed like code. A contract
+  changes through a new file with a later `valid_from`, and a file is never edited once
+  released. `synthetic-sla-2026-12` holds SYNTHETIC placeholders shaped like market contracts.
+- **One contract per service.** Services: `device_lookup`, `bureau_check`, `sim_swap_check`,
+  `face_enrollment`, `otp_whatsapp`, `otp_sms`, `face_biometrics`. Each contract has the
+  provider, its availability, p95 and p99 latency, a minimum success rate (factors only:
+  delivered OTP, face result), and credit tiers. A month below `availability_below` earns
+  `credit_rate` of that month's spend with the provider for the service; the deepest tier
+  that applies wins. The validation checks p95 ≤ p99, that tiers start at or below the
+  contracted availability, and that a deeper shortfall earns a larger credit.
+- **Timeouts = contracted p99** (`derive_timeouts`): each call waits for its own provider. The
+  enricher now has separate timeouts for device, bureau, SIM check and face enrollment, and
+  factors take the largest factor p99. `AAO_SLA_VERSION` pins a catalog; by default it is the
+  latest one valid now. `AAO_PROVIDER_TIMEOUT_MS`, `AAO_SIM_CHECK_TIMEOUT_MS`,
+  `AAO_FACE_ENROLLMENT_TIMEOUT_MS` and `AAO_FACTOR_TIMEOUT_MS` become optional overrides.
+- **Budget check at startup.** `budget_stages` adds up the stages that run one after the other
+  in a decision, at their worst:
+  - enrichment (device, bureau and the scorer-v2 feature read, in parallel);
+  - the Pix window;
+  - the SIM check;
+  - the face enrollment lookup;
+  - the shadow policy;
+  - a reserve for the decision's own computation (`AAO_DECISION_COMPUTE_RESERVE_MS`, 10 ms).
+
+  If the sum is over `AAO_DECISION_TIMEOUT_MS` (300 ms), `build_runtime` raises
+  `SlaBudgetError` and the process does not start. Synthetic defaults: 120 + 20 + 60 + 40 +
+  50 + 10 = 300 ms.
+
+Next steps:
+- provider calls in the lake (`provider_calls`);
+- `providers sla-report`, with breaches and estimated credits (C-i, D);
+- simulators calibrated from the catalog, and a load check of the p95.
+
+## Consequences
++ Timeouts follow the contracts. A contract or a setting that cannot keep the 300 ms budget
+  stops the deploy instead of degrading in production.
++ The catalog is the reference for measuring providers and claiming credits (next steps).
+− The budget is a worst case: in practice stages rarely all hit their timeout together, so it
+  is conservative. Freeing room means a better contract, a shorter shadow budget or a larger
+  `AAO_DECISION_TIMEOUT_MS`, each one a visible decision.
+− `.env` files with the old fixed timeouts (150/100 ms) are over budget and must drop them;
+  `.env.example` now leaves them commented out.
+− The catalog ships with the package (no Postgres table): changing a contract is a release.
