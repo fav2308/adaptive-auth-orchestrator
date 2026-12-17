@@ -41,6 +41,12 @@ from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
+from orchestrator.domain.face_instead_of_review import (
+    NOT_FACE,
+    eligible,
+    face_instead_of_review,
+    swaps,
+)
 from orchestrator.domain.factor_results import bureau_checked_iso
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
@@ -234,8 +240,9 @@ class DecisionService:
         """Finalize ``result`` and apply ``policy``'s rules: the same path for the active
         policy (``live``) and the shadow one, which pays for nothing (ADR-0029).
 
-        Order: new-account Pix limit (ADR-0028), OTP suspension and SIM check before an OTP
-        (ADR-0027, ADR-0026), face enrollment before a face (ADR-0027).
+        Order: face instead of a score-band review (ADR-0031), new-account Pix limit
+        (ADR-0028), OTP suspension and SIM check before an OTP (ADR-0027, ADR-0026), face
+        enrollment before a face (ADR-0027).
         """
         now = lookups.now
         decision, choice = self._finalize(event, assessment, result, now)
@@ -246,6 +253,16 @@ class DecisionService:
             "face_enrollment": None,
         }
         costs: tuple[CostEvent, ...] = ()
+
+        swap = policy.face_instead_of_review
+        if eligible(swap, event.context.use_case, result, assessment.reason_codes):
+            lookup = await lookups.face_enrollment()
+            sections["face_enrollment"] = _face_section(lookup)
+            swapped = swaps(lookup.enrollment)
+            sections["face_instead_of_review"] = {"applied": swapped}
+            if swapped:
+                result = face_instead_of_review(result)
+                decision, choice = self._finalize(event, assessment, result, now, NOT_FACE)
 
         limit = policy.new_account_pix_limit
         age = signals.bureau.account_age_days if signals.bureau else None
@@ -304,13 +321,7 @@ class DecisionService:
             and event.context.use_case in enrollment.manual_review_without_face
         ):
             lookup = await lookups.face_enrollment()
-            sections["face_enrollment"] = {
-                "provider": lookup.outcome.provider,
-                "status": lookup.outcome.status.value,
-                "latency_ms": lookup.outcome.latency_ms,
-                "enrolled": lookup.enrolled,
-                "bureau_checked_at": bureau_checked_iso(lookup.enrollment),
-            }
+            sections["face_enrollment"] = _face_section(lookup)
             # No answer keeps the face challenge: it still has to be passed (never fails open).
             if lookup.enrolled is False:
                 decision, choice = manual_review_without_face(decision), None
@@ -481,7 +492,8 @@ class _Applied:
     choice: FactorChoice | None
     #: Billable calls made on the way (the SIM check), active decision only.
     cost_events: tuple[CostEvent, ...]
-    #: Audit sections: ``pix_limit``, ``otp_suspended``, ``sim_check``, ``face_enrollment``.
+    #: Audit sections: ``pix_limit``, ``otp_suspended``, ``sim_check``, ``face_enrollment``
+    #: and, only under a policy with the rule, ``face_instead_of_review``.
     sections: dict[str, JsonValue]
 
 
@@ -536,3 +548,14 @@ class _Lookups:
         if self._face is None:
             self._face = await self.service.enricher.face_enrollment(self.event)
         return self._face
+
+
+def _face_section(lookup: FaceEnrollmentResult) -> dict[str, JsonValue]:
+    """The audit section of the face enrollment lookup (ADR-0027, ADR-0031)."""
+    return {
+        "provider": lookup.outcome.provider,
+        "status": lookup.outcome.status.value,
+        "latency_ms": lookup.outcome.latency_ms,
+        "enrolled": lookup.enrolled,
+        "bureau_checked_at": bureau_checked_iso(lookup.enrollment),
+    }

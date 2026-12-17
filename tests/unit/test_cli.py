@@ -226,9 +226,10 @@ def test_policies_seed_activates_v1_once(
     assert "policy-v2: registered as draft" in out
     assert "policy-v3: registered as draft" in out
     assert "policy-v4: registered as draft" in out
+    assert "policy-v5: registered as draft" in out
     assert "policy-v1: draft -> active" in out
     code, out, _ = _run(capsys, "policies", "seed", "--approved-by", "po")
-    assert out.count("unchanged") == 4
+    assert out.count("unchanged") == 5
     assert "active" not in out
     out = _run(capsys, "policies", "list")[1]
     assert "policy-v1\tactive\tsha256=" in out
@@ -249,9 +250,9 @@ def test_policies_shadow_activate_rollback_and_history(
     assert "policy-v1: retired -> active" in out
 
     history = _run(capsys, "policies", "history")[1].splitlines()
-    assert len(history) == 11  # 4 registrations, seed activation, 6 changes
+    assert len(history) == 12  # 5 registrations, seed activation, 6 changes
     assert history[0].endswith("policy-v1\t- -> draft\tapproved_by=po")
-    assert "approved_by=risk" in history[5]
+    assert "approved_by=risk" in history[6]
 
 
 def test_policies_errors_exit_with_1(
@@ -419,6 +420,7 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "rules-v3+policy-v1",
         "rules-v3+policy-v3",
         "rules-v3+policy-v4",
+        "rules-v3+policy-v5",
     ]
     # Matrix v2 by default (ADR-0031); the bureau is not live unless a go-live is given.
     assert saved["attack_matrix_version"] == "attack-matrix-v2"

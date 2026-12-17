@@ -67,7 +67,13 @@ def _use_case(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 #: Optional policy-wide sections (ADR-0026, ADR-0027, ADR-0028).
-_SECTIONS = ("sim_check", "otp_suspension", "face_enrollment", "new_account_pix_limit")
+_SECTIONS = (
+    "sim_check",
+    "otp_suspension",
+    "face_enrollment",
+    "new_account_pix_limit",
+    "face_instead_of_review",
+)
 
 
 def load_policy_file(path: Path) -> Policy:

@@ -82,8 +82,9 @@ async def test_memory_repository_runs_the_lifecycle() -> None:
         ("policy-v2", PolicyStatus.SHADOW),
         ("policy-v3", PolicyStatus.DRAFT),
         ("policy-v4", PolicyStatus.DRAFT),
+        ("policy-v5", PolicyStatus.DRAFT),
     ]
-    assert len(await repo.history()) == 6
+    assert len(await repo.history()) == 7
     with pytest.raises(PolicyLifecycleError):
         await repo.transition("policy-v1", PolicyStatus.SHADOW, "po", AT)
 
@@ -104,7 +105,13 @@ def test_a_top_level_sim_check_is_read_and_unknown_sections_are_refused(tmp_path
 
 def test_policies_without_the_later_sections_keep_the_hash_they_were_registered_with() -> None:
     """content_hash leaves the later fields out when unset: no stored hash changes."""
-    later = ("sim_check", "otp_suspension", "face_enrollment", "new_account_pix_limit")
+    later = (
+        "sim_check",
+        "otp_suspension",
+        "face_enrollment",
+        "new_account_pix_limit",
+        "face_instead_of_review",
+    )
     for policy in synthetic_policies():
         if any(getattr(policy, key) is not None for key in later):
             continue

@@ -83,9 +83,38 @@ Step 3, matrix v2:
   abuse already goes to manual review, so no step-up reaches the matrix. Matrix v2 pays off
   only when a policy asks for face instead of review, which is step 4 (F).
 
+Step 4a, face instead of review on credit (F):
+- `policy-v5` = `policy-v4` plus `[face_instead_of_review] use_cases = ["credit_request"]`,
+  registered as a draft. Its activation goes through shadow first (ADR-0029).
+- **What is swapped.** Only a manual review that the score band asked for. Degraded signals
+  (`DEGRADED_SIGNALS`) and a security-floor block keep the review. So does a hard-block reason
+  code such as `KYC_REJECTED` when the band was a review already, a case where the floor adds
+  no reason code. Reviews added after the policy (new-account Pix limit, no enrolled face) never
+  reach the rule.
+- **The swap.** The service looks the enrollment up (the same lookup as ADR-0027, memoized, not
+  billed). A bureau-checked face turns the result into a HIGH step-up with
+  `FACE_INSTEAD_OF_REVIEW`, and the factor is face itself: every other factor is excluded, so
+  no face available falls back to the credit fail-safe (manual review). A face never checked
+  against the bureau, no enrolled face or no answer keeps the review: it never fails open.
+  The challenge decides: passed allows, failed ends in manual review (credit fail-safe).
+- **Audit.** `policy_result` still shows what the bands said. A new `face_instead_of_review`
+  section (`applied`) appears only under a policy with the rule, next to the `face_enrollment`
+  section of the lookup. The shadow path does the same, so policy-v5 can be measured in shadow
+  against policy-v4.
+- **Finding.** Same lake and window as step 3, bureau live since 2026-09-17,
+  `rules-v3+policy-v4` against `rules-v3+policy-v5`. Of the 93 credit-abuse events, 91 go to
+  face instead of review. Face resists them (matrix v2), so the stop rate does not move
+  (76.98% overall, 100% on credit). The credit review queue drops from 124 to 33 in 14 days
+  (−73%). The added cost is R$ 0.84 per 1,000 events overall: the face is paid instead of an
+  analyst, whose cost is not modeled. No legitimate review was swapped: the 31 legitimate
+  credit reviews are on accounts older than the go-live.
+- **Caveat.** The synthetic generator makes every credit abuser a young account and almost
+  every legitimate customer an old one (open product-owner item). So the backtest shows the
+  best case for fraud and no friction change for legitimate customers. The shadow run on real
+  traffic has to confirm both before any activation.
+
 Next steps:
-4. `policy-v5` in draft: the bureau selfie for customers without a face, and face instead of
-   review on credit requests with a bureau-checked enrollment;
+4b. the bureau selfie for profile changes by customers without a face (C);
 5. backtest report and activation runbook.
 
 ## Consequences
