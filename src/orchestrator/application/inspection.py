@@ -12,6 +12,7 @@ from orchestrator.domain.audit import AuditEntry, verify_chain
 from orchestrator.domain.budget import budget_period
 from orchestrator.domain.challenge import derive_state, final_outcome
 from orchestrator.domain.cost import CostSummaryRow
+from orchestrator.domain.shadow import payload_divergence
 from orchestrator.domain.showback import ShowbackReport, build_report
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.challenge_store import ChallengeStore
@@ -45,6 +46,11 @@ class DecisionView(BaseModel):
     shadow_outcome: str | None = None
     shadow_required_assurance: str | None = None
     shadow_diverges: bool | None = None
+    #: Full shadow path (ADR-0029): factor, final codes, how it diverges, or why it failed.
+    shadow_selected_factor: str | None = None
+    shadow_reason_codes: list[str] = []
+    shadow_divergence_kind: str | None = None
+    shadow_error: str | None = None
     #: Scorer v2 in shadow (audit only, ADR-0016).
     shadow_scorer_version: str | None = None
     shadow_score: int | None = None
@@ -75,6 +81,7 @@ def _get(data: Any, *path: str) -> Any:
 
 def _view(entry: AuditEntry) -> DecisionView:
     p: dict[str, JsonValue] = entry.payload
+    divergence = payload_divergence(p)
     return DecisionView(
         sequence=entry.sequence,
         recorded_at=entry.timestamp.isoformat(),
@@ -97,6 +104,10 @@ def _view(entry: AuditEntry) -> DecisionView:
         shadow_outcome=_get(p, "shadow", "outcome"),
         shadow_required_assurance=_get(p, "shadow", "required_assurance"),
         shadow_diverges=_get(p, "shadow", "diverges"),
+        shadow_selected_factor=_get(p, "shadow", "selected_factor"),
+        shadow_reason_codes=list(_get(p, "shadow", "reason_codes") or []),
+        shadow_divergence_kind=divergence.value if divergence else None,
+        shadow_error=_get(p, "shadow", "error"),
         shadow_scorer_version=_get(p, "shadow_score", "scorer_version"),
         shadow_score=_get(p, "shadow_score", "score"),
         shadow_score_outcome=_get(p, "shadow_score", "outcome"),

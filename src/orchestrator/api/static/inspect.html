@@ -180,6 +180,8 @@
 const ASSURANCE = ["none", "low", "substantial", "high"];
 const FACTOR = { transactional_password: "senha", otp_whatsapp: "WhatsApp", otp_sms: "SMS",
                  face_biometrics: "biometria", passive: "passivo" };
+const DIVERGENCE = { none: "igual", stricter: "mais restritiva", more_permissive: "MAIS PERMISSIVA",
+                     factor: "outro fator", error: "ERRO", diverge: "DIVERGE" };
 const $ = (id) => document.getElementById(id);
 
 function el(tag, text, cls) {
@@ -361,9 +363,16 @@ async function loadDecisions() {
     ];
     cells[7].append(outcome);
     if (d.shadow_policy_version) {
-      const shadow = d.shadow_outcome ? `${d.shadow_outcome}${d.shadow_outcome === "step_up" ? " · " + d.shadow_required_assurance : ""}` : "erro";
-      cells[12].append(el("br"), el("span", `${d.shadow_policy_version}: ${shadow} (${d.shadow_diverges ? "DIVERGE" : "igual"})`,
-                                     d.shadow_diverges ? "diverge" : "codes"));
+      // Shadow policy on the full decision path (ADR-0029): audit only, never decides.
+      const factor = d.shadow_selected_factor ? " · " + (FACTOR[d.shadow_selected_factor] ?? d.shadow_selected_factor) : "";
+      const shadow = d.shadow_outcome
+        ? `${d.shadow_outcome}${d.shadow_outcome === "step_up" ? " · " + d.shadow_required_assurance : ""}${factor}`
+        : `erro (${d.shadow_error ?? "?"})`;
+      const kind = d.shadow_divergence_kind ?? (d.shadow_diverges ? "diverge" : "none");
+      const span = el("span", `${d.shadow_policy_version}: ${shadow} (${DIVERGENCE[kind] ?? kind})`,
+                      kind === "more_permissive" || kind === "error" ? "diverge" : "codes");
+      span.title = d.shadow_reason_codes.join(", ");
+      cells[12].append(el("br"), span);
     }
     if (d.shadow_scorer_version) {
       // Scorer v2 in shadow (ADR-0016): audit only, never decides.

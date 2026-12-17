@@ -2,15 +2,20 @@
 
 import asyncio
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.policy_registry_memory import (
     POLICIES_DIR,
     InMemoryPolicyRegistry,
     load_policy_file,
 )
 from orchestrator.application.decision_service import SKIPPED_IN_SHADOW
+from orchestrator.application.inspection import _view
+from orchestrator.application.lake_export import LakeExporter, decision_row
 from orchestrator.bootstrap import Runtime, build_runtime
 from orchestrator.config import Settings
 from orchestrator.domain.enums import UseCase
@@ -23,6 +28,7 @@ from orchestrator.domain.otp_suspension import (
 from orchestrator.domain.pix_limit import NEW_ACCOUNT_PIX_LIMIT
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.sim_check import SimCheckRule
+from orchestrator.infra.lake import ParquetLakeSink, open_lake
 from tests.factories import FIXED_NOW, make_context, make_event
 
 POLICY_V3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
@@ -207,3 +213,72 @@ async def test_a_slow_shadow_times_out_without_touching_the_decision() -> None:
     assert response["outcome"] == base["outcome"] == "step_up"
     assert payload["shadow"] == {"policy_version": "policy-v4", "error": "TimeoutError"}
     assert await _costs(runtime, event) == await _costs(plain, event)
+
+
+# -- lake export and /inspect (step 2) ------------------------------------------------------
+async def test_the_lake_and_inspect_carry_the_shadow_factor_codes_and_divergence(
+    tmp_path: Path,
+) -> None:
+    runtime = _runtime()
+    pix = "subj-demo-new-account"
+    await _decide(runtime, _event(UseCase.PIX, pix, "2000.00"))
+    held = _event(UseCase.PIX, pix, "1500.00")
+    await _decide(runtime, held)
+    face = _event(UseCase.PROFILE_CHANGE)
+    await _decide(runtime, face)
+
+    (entry,) = await runtime.inspection.audit.for_event(held.event_id)
+    row = decision_row(entry)
+    assert row["shadow_divergence_kind"] == "stricter"
+    assert row["shadow_selected_factor"] is None
+    assert row["shadow_reason_codes"][-1] == NEW_ACCOUNT_PIX_LIMIT
+    assert row["shadow_pix_limit_reason"] == NEW_ACCOUNT_PIX_LIMIT
+    assert row["shadow_error"] is None
+    view = _view(entry)
+    assert view.shadow_divergence_kind == "stricter"
+    assert view.shadow_reason_codes[-1] == NEW_ACCOUNT_PIX_LIMIT
+
+    audit = runtime.inspection.audit
+    assert isinstance(audit, InMemoryAuditLog)
+    costs = runtime.inspection.costs
+    assert isinstance(costs, InMemoryCostLedger)
+    exporter = LakeExporter(audit=audit, costs=costs, sink=ParquetLakeSink(tmp_path))
+    await exporter.export()
+    rows = (
+        open_lake(tmp_path)
+        .execute(
+            "SELECT use_case, shadow_divergence_kind, shadow_selected_factor, "
+            "shadow_required_assurance FROM decisions ORDER BY audit_sequence"
+        )
+        .fetchall()
+    )
+    assert rows == [
+        ("pix", "none", "otp_whatsapp", "substantial"),
+        ("pix", "stricter", None, "none"),
+        ("profile_change", "stricter", "face_biometrics", "high"),
+    ]
+
+
+async def test_a_skipped_sim_check_and_a_failed_shadow_reach_the_row() -> None:
+    runtime = _runtime(shadow=SIM_ONLY)
+    event = _event(UseCase.PROFILE_CHANGE, "subj-demo-sim-swap")
+    await _decide(runtime, event)
+    (entry,) = await runtime.inspection.audit.for_event(event.event_id)
+    row = decision_row(entry)
+    assert row["shadow_sim_check_status"] == SKIPPED_IN_SHADOW
+    assert row["shadow_divergence_kind"] == "none"
+
+    runtime = _runtime(shadow_timeout_ms=10)
+
+    async def slow(event: Any) -> Any:
+        await asyncio.sleep(1)
+
+    runtime.decisions.enricher.face_enrollment = slow  # type: ignore[method-assign]
+    event = _event(UseCase.PROFILE_CHANGE)
+    await _decide(runtime, event)
+    (entry,) = await runtime.inspection.audit.for_event(event.event_id)
+    row = decision_row(entry)
+    assert (row["shadow_divergence_kind"], row["shadow_error"]) == ("error", "TimeoutError")
+    assert row["shadow_reason_codes"] is None
+    view = _view(entry)
+    assert (view.shadow_divergence_kind, view.shadow_error) == ("error", "TimeoutError")

@@ -117,6 +117,11 @@ make features                                    # load features-v2 into Redis
 AAO_SHADOW_SCORING=true make run                 # or set it in .env
 python -m orchestrator.cli lake query "SELECT shadow_score_diverges, count(*) FROM decisions GROUP BY 1"
 ```
+A shadow **policy** (`policies shadow <version>`) runs the full decision path without side
+effects (ADR-0029); each decision row says how it diverges from the active one:
+```bash
+python -m orchestrator.cli lake query "SELECT use_case, shadow_divergence_kind, count(*) FROM decisions GROUP BY ALL"
+```
 
 ### Backtest
 Replays the labeled SYNTHETIC lake through scorer + policy candidates with the same decision code
