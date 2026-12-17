@@ -33,6 +33,7 @@ from orchestrator.agents.tools import BacktestWindow, backtest_tools
 from orchestrator.application.backtest import SCORERS, Backtester
 from orchestrator.application.clock import utc_now
 from orchestrator.application.llm_gateway import LlmGateway
+from orchestrator.bootstrap import llm_tracer
 from orchestrator.config import Settings
 from orchestrator.domain.agents import RunTrigger
 from orchestrator.domain.enums import UseCase
@@ -95,6 +96,8 @@ async def run_optimize(
             prices=prices,
             journal=PostgresDecisionJournal(engine),
             timeout_s=settings.llm_timeout_s,
+            tracer=llm_tracer(settings),
+            tracer_timeout_s=settings.langfuse_timeout_s,
         )
         runner = AgentRunner(
             gateway=gateway,

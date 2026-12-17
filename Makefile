@@ -1,4 +1,4 @@
-.PHONY: install lint type test test-integration eval eval-fake migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
+.PHONY: install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -72,12 +72,22 @@ eval:
 eval-fake:
 	python -m orchestrator.evals run --backend fake
 
+# Optional LLM tracing (ADR-0037): the stack plus a self-hosted Langfuse on localhost:3000.
+# Then set the AAO_LANGFUSE_* lines of .env (see .env.example) and restart the api.
+up-tracing:
+	cp -n .env.example .env || true
+	docker compose --profile tracing up --build -d
+
+# Delete Langfuse traces older than AAO_TRACE_RETENTION_DAYS (30); run daily while tracing.
+trace-purge:
+	python -m orchestrator.cli tracing purge
+
 up:
 	cp -n .env.example .env || true
 	docker compose up --build -d
 
 down:
-	docker compose down -v
+	docker compose --profile tracing down -v
 
 run:
 	uvicorn orchestrator.main:app --reload

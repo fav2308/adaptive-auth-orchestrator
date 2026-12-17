@@ -186,6 +186,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     fixed gates (0 personal data, 0 labels sent, 0 proposals below the floor); runs in
     `evals/runs/`, the first complete real run becomes `evals/baseline.json`. `Replayed` keeps
     the assessment; `weakened_below_floor` shared by `check_diff` and the evals
+  - LLM tracing (ADR-0037, Phase 3 step 13a): `LlmTracer` port called by the gateway after
+    metering, masked text only (answers masked again), best effort under
+    `AAO_LANGFUSE_TIMEOUT_S`; Langfuse adapter over its public HTTP API (one trace per agent
+    run, one generation per call); compose profile `tracing` with a self-hosted Langfuse;
+    `tracing purge` / `make trace-purge` keep 30 days (`AAO_TRACE_RETENTION_DAYS`); off unless
+    `AAO_LANGFUSE_HOST` and both keys are set; `httpx` is now a runtime dependency
   - Review queue sizing (ADR-0034, step 3): `review-load` replays the lake and reports held Pix
     by Brasília hour, analysts by Erlang C and a replay of the real arrivals through 1, 2, ...
     analysts on duty (expired held Pix, legitimate ones among them); `Backtester.observer`;

@@ -31,6 +31,7 @@ from orchestrator.agents.case_review import CaseReviewService, PendingCase, Sugg
 from orchestrator.agents.runtime import AgentRunner
 from orchestrator.agents.tools import lake_tools
 from orchestrator.application.llm_gateway import LlmGateway
+from orchestrator.bootstrap import llm_tracer
 from orchestrator.config import Settings
 from orchestrator.domain.review import ReviewVerdict, Verdict
 from orchestrator.infra.db import create_engine
@@ -74,6 +75,8 @@ async def review_service(
                 prices=prices,
                 journal=PostgresDecisionJournal(engine),
                 timeout_s=settings.llm_timeout_s,
+                tracer=llm_tracer(settings),
+                tracer_timeout_s=settings.langfuse_timeout_s,
             )
             tools = lake_tools(DuckDbLakeReader.open(lake)) if lake else {}
             runner = AgentRunner(gateway=gateway, store=store, tools=tools)

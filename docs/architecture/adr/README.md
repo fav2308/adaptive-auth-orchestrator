@@ -40,3 +40,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0034 | A held Pix has a review deadline; past it, the Pix is denied | Accepted |
 | 0035 | Pattern investigator: fixed detectors find, the model only explains | Accepted |
 | 0036 | Agent evals: a seeded synthetic lake, fixed gates and a US$ 5 cap per run | Accepted |
+| 0037 | LLM tracing to a self-hosted Langfuse: optional, masked text only, 30 days | Accepted |

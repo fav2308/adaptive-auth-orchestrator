@@ -42,5 +42,122 @@ services:
       timeout: 3s
       retries: 10
 
+  # --- Optional LLM tracing (ADR-0037): `docker compose --profile tracing up -d` ----------
+  # Self-hosted Langfuse (web, worker and its own Postgres, ClickHouse, Redis and MinIO). Only
+  # the web UI is published (http://localhost:3000, user and keys below). Every secret here is
+  # a public, SYNTHETIC local default: never reuse them outside your machine.
+  langfuse-web:
+    profiles: ["tracing"]
+    image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4}
+    depends_on: &langfuse-depends-on
+      langfuse-postgres: { condition: service_healthy }
+      langfuse-clickhouse: { condition: service_healthy }
+      langfuse-redis: { condition: service_healthy }
+      langfuse-minio: { condition: service_healthy }
+    ports: ["3000:3000"]
+    environment:
+      <<: &langfuse-env
+        NEXTAUTH_URL: http://localhost:3000
+        DATABASE_URL: postgresql://langfuse:langfuse-local@langfuse-postgres:5432/langfuse
+        SALT: local-synthetic-salt
+        ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+        TELEMETRY_ENABLED: "false"
+        CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+        CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+        CLICKHOUSE_USER: clickhouse
+        CLICKHOUSE_PASSWORD: clickhouse-local
+        CLICKHOUSE_CLUSTER_ENABLED: "false"
+        REDIS_HOST: langfuse-redis
+        REDIS_PORT: "6379"
+        REDIS_AUTH: redis-local
+        LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+        LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+        LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+        LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: minio-local
+        LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+        LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+        LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+        LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+        LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+        LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: minio-local
+        LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+        LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+        LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      NEXTAUTH_SECRET: local-synthetic-nextauth
+      # Headless setup: one project with fixed local keys (match .env.example).
+      LANGFUSE_INIT_ORG_ID: aao
+      LANGFUSE_INIT_ORG_NAME: adaptive-auth-orchestrator
+      LANGFUSE_INIT_PROJECT_ID: aao-agents
+      LANGFUSE_INIT_PROJECT_NAME: agents
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-aao-local
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-aao-local-not-secret
+      LANGFUSE_INIT_USER_EMAIL: admin@example.com
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: local-synthetic-password
+
+  langfuse-worker:
+    profiles: ["tracing"]
+    image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4}
+    depends_on: *langfuse-depends-on
+    environment: *langfuse-env
+
+  langfuse-postgres:
+    profiles: ["tracing"]
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: langfuse-local
+      POSTGRES_DB: langfuse
+    volumes: [langfuse-pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  langfuse-clickhouse:
+    profiles: ["tracing"]
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse-local
+    volumes: [langfuse-clickhouse:/var/lib/clickhouse]
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  langfuse-redis:
+    profiles: ["tracing"]
+    image: public.ecr.aws/docker/library/redis:7-alpine
+    command: --requirepass redis-local --maxmemory-policy noeviction
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis-local", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  langfuse-minio:
+    profiles: ["tracing"]
+    image: cgr.dev/chainguard/minio
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio-local
+    volumes: [langfuse-minio:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
 volumes:
   pgdata:
+  langfuse-pgdata:
+  langfuse-clickhouse:
+  langfuse-minio:

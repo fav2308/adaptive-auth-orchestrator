@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -70,6 +70,14 @@ class Settings(BaseSettings):
     # ANTHROPIC_API_KEY), never stored here.
     llm_backend: Literal["off", "fake", "anthropic"] = "off"
     llm_timeout_s: float = 120.0
+    # LLM tracing to a self-hosted Langfuse (ADR-0037): off unless the host and both keys are
+    # set. Masked text only; best effort under its own timeout; traces older than the
+    # retention are deleted by `tracing purge`.
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_timeout_s: float = Field(default=2.0, gt=0)
+    trace_retention_days: int = Field(default=30, ge=1)
 
     # Provider simulators (ADR-0004); synthetic values
     sim_device_latency_ms: int = 20
