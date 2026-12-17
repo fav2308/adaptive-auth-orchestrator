@@ -365,6 +365,17 @@ class BacktestReport(BaseModel):
     candidates: list[CandidateReport]
 
 
+@dataclass(frozen=True, slots=True)
+class Replayed:
+    """One replayed decision, for observers of the replay (e.g. the review load, ADR-0034)."""
+
+    candidate: str
+    item: LabeledEvent
+    decision: Decision
+    #: Ends with a person: sent to manual review, or a failed bureau selfie (ADR-0031).
+    to_review: bool
+
+
 @dataclass
 class _Run:
     candidate: Candidate
@@ -407,6 +418,8 @@ class Backtester:
     #: The bureau selfie offered to a customer without a face (ADR-0031, decision C).
     bureau_spec: FactorSpec = FACE_BUREAU_SPEC
     enrichment_items: Mapping[str, str] = field(default_factory=lambda: dict(ENRICHMENT_ITEMS))
+    #: Called with every replayed decision; never changes the replay.
+    observer: Callable[[Replayed], None] | None = None
 
     def run(
         self,
@@ -597,6 +610,9 @@ class Backtester:
             tally.counts["bureau_selfies"] += no_face == "selfie"
             tally.counts["legit_bureau_selfies"] += no_face == "selfie" and legit
             tally.counts["bureau_selfie_failures"] += selfie_failed
+        if self.observer is not None:
+            to_review = decision.outcome is Outcome.MANUAL_REVIEW or selfie_failed
+            self.observer(Replayed(run.candidate.name, item, decision, to_review))
 
     def bureau_checked(self, item: LabeledEvent) -> bool:
         """Was the subject's face checked against the bureau when the account was opened?

@@ -55,7 +55,22 @@ Step 2 (B to E):
 - The queue (`ReviewStore.pending(now=...)`) lists cases with a live deadline first, earliest
   first, then the rest oldest first. `review queue` and `/inspect` show the deadline.
 
-Step 3 (next change): the queue sizing by hour from the lake.
+Step 3: the queue sizing, `python -m orchestrator.cli review-load` (report in
+`docs/backtests/2026-12-17-review-queue.md`).
+- The backtester takes an `observer` that sees every replayed decision (it changes nothing).
+  `ReviewLoadCollector` keeps one candidate's cases that end with a person. A held Pix is a
+  Pix in `manual_review`; the others (credit, profile change, failed bureau selfies) have no
+  deadline.
+- By Brasília hour: held Pix per day, the busiest day, and the analysts Erlang C
+  (`domain/queue_sizing.py`) asks for to decide `--service-level` (95%) of them by the
+  deadline, at a mean `--handle-minutes` (10) per case.
+- Erlang C assumes steady random arrivals, but a mule account sends several Pix in minutes.
+  So the real arrivals are also replayed through 1, 2, ... analysts on duty around the clock
+  (`replay_queue`: each case takes exactly the handling time, earliest deadline first, a case
+  that can no longer be met is skipped), counting the held Pix that would expire, legitimate
+  customers among them.
+- The handling time and the service level are assumptions to confirm with operations: the
+  report shows them in its header.
 
 ## Consequences
 + The customer and the consumer know when a held Pix will be settled, one way or the other.

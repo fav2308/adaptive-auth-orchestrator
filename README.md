@@ -223,7 +223,10 @@ A Pix held for review has a deadline: 30 minutes by day (06:00-20:00 Brasília) 
 night (ADR-0034). The queue lists live deadlines first. With no verdict by the deadline the Pix
 is denied (`PIX_REVIEW_EXPIRED`); a later verdict is recorded as `late` but does not release
 it. The consumer that sent the Pix follows it at `GET /v1/decisions/{event_id}/review`
-(`pending`, `released`, `denied` or `expired`).
+(`pending`, `released`, `denied` or `expired`). To size the queue, replay the lake:
+```bash
+python -m orchestrator.cli review-load --days 90 --handle-minutes 10 --service-level 0.95
+```
 
 ### Policy optimizer (drafts only)
 The policy optimizer agent proposes new score bands for one use case, backtests them against
