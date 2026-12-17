@@ -4,10 +4,16 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
+from orchestrator.adapters.consumer_registry_memory import synthetic_registry
+from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.demo_profiles import DEMO_API_KEYS, SCENARIOS
+from orchestrator.application.inspection import InspectionService
 from orchestrator.bootstrap import build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
+from tests.unit.api.test_decisions_api import _auth, _body, _post
 
 
 @pytest.fixture
@@ -211,3 +217,49 @@ def test_decision_view_carries_policy_and_shadow() -> None:
     assert (view["shadow_policy_version"], view["shadow_diverges"]) == ("policy-v2", True)
     assert view["shadow_outcome"] == "step_up"
     assert view["shadow_required_assurance"] == "substantial"
+
+
+def test_agent_runs_and_their_cost_are_inspectable() -> None:
+    settings = Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0, llm_backend="fake")
+    client = TestClient(create_app(build_runtime(settings), inspect_enabled=True))
+    assert client.get("/inspect/api/agents/runs").json() == []
+    empty = client.get("/inspect/api/agents/costs").json()
+    assert empty == {"runs": 0, "by_agent": [], "by_cost_center": {}, "total_brl": "0.0000"}
+    body = _body(device_id="dev-demo-emulator")
+    _post(client, body)
+    explained = client.get(f"/v1/decisions/{body['event_id']}/explanation", headers=_auth())
+    assert explained.status_code == 200
+    (run,) = client.get("/inspect/api/agents/runs").json()
+    assert run["agent"] == "decision-explainer" and run["status"] == "completed"
+    assert run["run_id"] == explained.json()["run_id"]
+    assert run["llm_calls"] == 1 and float(run["cost_brl"]) > 0
+    assert client.get("/inspect/api/agents/runs?agent=policy-optimizer").json() == []
+    detail = client.get(f"/inspect/api/agents/runs/{run['run_id']}").json()
+    assert detail["run"]["run_id"] == run["run_id"]
+    assert [p["kind"] for p in detail["proposals"]] == ["explanation"]
+    assert client.get(f"/inspect/api/agents/runs/{uuid4()}").status_code == 404
+    costs = client.get("/inspect/api/agents/costs").json()
+    assert costs["runs"] == 1
+    (row,) = costs["by_agent"]
+    assert (row["agent"], row["runs"], row["completed"], row["llm_calls"]) == (
+        "decision-explainer",
+        1,
+        1,
+        1,
+    )
+    assert list(costs["by_cost_center"]) == [run["cost_center"]]
+    assert costs["total_brl"] == row["cost_brl"] == run["cost_brl"]
+    page = client.get("/inspect").text
+    assert "Agentes (fora do caminho da decisão)" in page and "loadAgents" in page
+
+
+async def test_agent_views_are_empty_without_an_agent_store() -> None:
+    service = InspectionService(
+        audit=InMemoryAuditLog(),
+        costs=InMemoryCostLedger(),
+        challenges=InMemoryChallengeStore(),
+        consumers=synthetic_registry(),
+    )
+    assert await service.agent_runs() == []
+    assert await service.agent_run(uuid4()) is None
+    assert (await service.agent_costs()).runs == 0

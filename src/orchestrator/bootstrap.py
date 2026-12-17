@@ -291,6 +291,9 @@ def build_runtime(
         )
         stores = (audit, costs, InMemoryDecisionJournal(audit, costs, challenges), challenges)
     audit_log, cost_ledger, journal, challenge_store = stores
+    if agent_store is None and isinstance(audit_log, InMemoryAuditLog):
+        # Same audit log as the journal: one hash chain for LLM calls and agent runs.
+        agent_store = InMemoryAgentStore(audit_log)
     timeouts = resolve_timeouts(settings)
     sims = simulator_config(settings)
     idem = idempotency or InMemoryIdempotencyStore()
@@ -334,7 +337,11 @@ def build_runtime(
             policies,
         ),
         inspection=InspectionService(
-            audit=audit_log, costs=cost_ledger, challenges=challenge_store, consumers=consumers
+            audit=audit_log,
+            costs=cost_ledger,
+            challenges=challenge_store,
+            consumers=consumers,
+            agents=agent_store,
         ),
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
