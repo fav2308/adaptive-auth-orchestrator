@@ -55,14 +55,32 @@ Provider calls (step 2):
     a SIM check skipped in shadow is not a call;
   - challenges: dispatch and verify attempts, with the factor as the service.
 
+SLA report (step 3): `python -m orchestrator.cli providers sla-report` reads `provider_calls`
+and `cost_events` from the lake. It prints one line per month (UTC), provider and service:
+- The contract is the one in force at the month's first call, or the one named with
+  `--sla-version`. A provider not in the catalog shows "no contract".
+- Availability is the share of `ok` calls; a timeout or an error is not available.
+- p95/p99 cover calls that did not fail outright. A timeout counts with the time it waited.
+- Timeout rate: the timeout is the contracted p99, so more than 1% of timeouts is a breach.
+- Factors: the success rate (the same `ok` share) against `min_success_rate`.
+- Estimated credit: the credit tier's rate for the month's availability, times that month's
+  spend with the provider for the service (`cost_events`, item = service). It is an estimate
+  to claim with the provider (D). It is never written to the cost ledger.
+- Months with fewer than `--min-calls` calls (default 100) are shown but not judged: no
+  breach, no credit. A tiny sample says nothing about a p99.
+- Report and alert only (C-i): `--fail-on-breach` exits with code 2 for a scheduled job to
+  alert on. Nothing changes routing or timeouts.
+
 Next steps:
-- `providers sla-report`, with breaches and estimated credits (C-i, D);
 - simulators calibrated from the catalog, and a load check of the p95.
 
 ## Consequences
 + Timeouts follow the contracts. A contract or a setting that cannot keep the 300 ms budget
   stops the deploy instead of degrading in production.
-+ The catalog is the reference for measuring providers and claiming credits (next steps).
++ The catalog is the reference for measuring providers and claiming credits (`providers
+  sla-report`).
+− The report measures our side of each call: a provider's own statement may differ (network,
+  our timeouts). Credits stay estimates until the provider agrees.
 − The budget is a worst case: in practice stages rarely all hit their timeout together, so it
   is conservative. Freeing room means a better contract, a shorter shadow budget or a larger
   `AAO_DECISION_TIMEOUT_MS`, each one a visible decision.

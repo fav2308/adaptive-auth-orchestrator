@@ -93,6 +93,13 @@ Pix window, SIM check, face enrollment, shadow policy, a reserve) must fit the 3
 or the process refuses to start (ADR-0030). Settings such as `AAO_PROVIDER_TIMEOUT_MS` are
 optional overrides, checked against the same budget.
 
+`make sla-report` measures each provider per month against its contract from the lake
+(availability, p95/p99, timeouts, factor success). It lists breaches and estimates the service
+credits to claim. It only reports: add `--fail-on-breach` to exit with code 2 for an alert.
+```bash
+python -m orchestrator.cli providers sla-report --lake data/lake --month 2026-12 --json sla.json
+```
+
 ### Change the policy (draft → shadow → active)
 Policies are versioned files in `src/orchestrator/catalogs/policies` and are immutable once
 registered. `make up` registers them and activates `policy-v1`. A shadow version is evaluated on

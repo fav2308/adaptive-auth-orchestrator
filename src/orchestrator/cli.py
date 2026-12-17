@@ -42,6 +42,7 @@ from orchestrator.adapters.price_catalog_memory import (
     synthetic_price_catalog,
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceRepository
+from orchestrator.adapters.sla_catalog_file import shipped_sla_catalogs
 from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
 from orchestrator.agents.policy_optimizer import (
     OptimizationUnavailableError,
@@ -54,6 +55,9 @@ from orchestrator.application.otp_suspension import NotSuspendedError
 from orchestrator.application.shadow_report import ShadowCriteria
 from orchestrator.application.shadow_report import build_report as build_shadow_report
 from orchestrator.application.shadow_report import render_markdown as render_shadow_report
+from orchestrator.application.sla_report import DEFAULT_MIN_CALLS
+from orchestrator.application.sla_report import build_report as build_sla_report
+from orchestrator.application.sla_report import render_markdown as render_sla_report
 from orchestrator.bootstrap import llm_client
 from orchestrator.cli_optimize import add_optimize_command, run_optimize
 from orchestrator.cli_otp import add_otp_commands, run_otp
@@ -352,6 +356,59 @@ def _shadow_report(args: argparse.Namespace) -> str:
     return render_shadow_report(report)
 
 
+class SlaBreachAlertError(Exception):
+    """``--fail-on-breach``: the report printed, and the exit code says a contract broke."""
+
+    def __init__(self, report: str, breaches: int) -> None:
+        super().__init__(f"{breaches} SLA breaches")
+        self.report = report
+
+
+def _sla_report(args: argparse.Namespace) -> str:
+    connection = open_lake(args.lake)
+    try:
+        report = build_sla_report(
+            connection,
+            shipped_sla_catalogs(),
+            sla_version=args.sla_version,
+            month=args.month,
+            min_calls=args.min_calls,
+        )
+    finally:
+        connection.close()
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2) + "\n")
+    output = render_sla_report(report)
+    if args.fail_on_breach and report.breaches:
+        raise SlaBreachAlertError(output, report.breaches)
+    return output
+
+
+def _add_provider_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    commands = groups.add_parser(
+        "providers", help="external providers and their SLAs"
+    ).add_subparsers(dest="command", required=True)
+    report = commands.add_parser(
+        "sla-report",
+        help="availability, latency, breaches and estimated credits per provider (from the lake)",
+    )
+    report.add_argument("--lake", type=Path, default=Path("data/lake"))
+    report.add_argument("--month", help="only this month, YYYY-MM (UTC; default: every month)")
+    report.add_argument(
+        "--sla-version", help="judge against this contract (default: the one in force)"
+    )
+    report.add_argument(
+        "--min-calls",
+        type=int,
+        default=DEFAULT_MIN_CALLS,
+        help="months with fewer calls are shown but not judged",
+    )
+    report.add_argument(
+        "--fail-on-breach", action="store_true", help="exit with code 2 when a contract broke"
+    )
+    report.add_argument("--json", type=Path, help="also write the full report as JSON")
+
+
 def _day_start(at: datetime) -> datetime:
     return datetime.combine(at.astimezone(UTC).date(), time(), tzinfo=UTC)
 
@@ -571,6 +628,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_backtest_command(groups)
     add_review_commands(groups)
     add_otp_commands(groups)
+    _add_provider_commands(groups)
     return parser
 
 
@@ -597,6 +655,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
         return await _features(args)
     if args.group == "backtest":
         return _backtest(args)
+    if args.group == "providers":
+        return _sla_report(args)
     if args.group == "lake":
         if args.command == "export":
             if args.batch_size < 1:
@@ -631,6 +691,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     url: str = args.database_url or get_settings().database_url
     try:
         output = asyncio.run(_run(args, url))
+    except SlaBreachAlertError as alert:
+        print(alert.report)
+        print(f"alert: {alert}", file=sys.stderr)
+        return 2
     except (
         PriceCatalogError,
         PolicyLifecycleError,
