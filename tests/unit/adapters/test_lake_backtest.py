@@ -18,7 +18,7 @@ from orchestrator.infra.lake import open_lake, write_lake
 from tests.unit.adapters.test_lake_features import _rows
 
 CONFIG = LakeConfig(
-    seed=5, subjects=150, events=4000, days=30, end_date=date(2026, 12, 15), fraud_rate=0.05
+    seed=7, subjects=150, events=4000, days=30, end_date=date(2026, 12, 15), fraud_rate=0.05
 )
 START = datetime(2026, 12, 9, tzinfo=UTC)
 END = datetime(2026, 12, 16, tzinfo=UTC)

@@ -159,6 +159,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     face enrollment rule and the bureau selfie, with new metrics (reviews for no face, bureau
     selfies, selfies failed); `attack-matrix-v3` (a mule also defeats the bureau selfie) is the
     backtest default; report `docs/backtests/2026-12-17-face-onboarding.md`
+  - Legitimate new accounts in the lake (ADR-0033): `synthetic-lake-v6` opens 8% of legitimate
+    accounts inside the window (one new phone, one network and place, activity x0.7, events
+    only after the opening; SYNTHETIC); `LakeConfig.new_account_rate`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
