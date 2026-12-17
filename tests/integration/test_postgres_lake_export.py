@@ -19,6 +19,7 @@ from orchestrator.ports.lake import (
     COST_EVENTS,
     DECISIONS,
     FACTOR_ATTEMPTS,
+    PROVIDER_CALLS,
     REVIEW_VERDICTS,
 )
 from tests.lake_helpers import history, runtime_with
@@ -50,6 +51,7 @@ async def test_export_from_postgres(engine: AsyncEngine, tmp_path: Path) -> None
         COST_EVENTS: 7,
         FACTOR_ATTEMPTS: 2,
         REVIEW_VERDICTS: 0,
+        PROVIDER_CALLS: 8,
         AUDIT_EVENTS: 5,
     }
 

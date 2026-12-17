@@ -22,7 +22,7 @@ from orchestrator.domain.challenge import (
     Challenge,
     FactorAttempt,
 )
-from orchestrator.domain.enums import AssuranceLevel, FactorType
+from orchestrator.domain.enums import AssuranceLevel, FactorType, ProviderStatus
 from orchestrator.domain.otp_suspension import OtpSuspensionEvent, SuspensionKind
 from orchestrator.ports.challenge_store import ChallengeStore
 from tests.factories import EVENT_ID, FIXED_NOW, make_context
@@ -85,6 +85,24 @@ async def test_challenge_and_attempts_round_trip(engine: AsyncEngine) -> None:
     assert list(await store.attempts(CID)) == [_attempt(1), _attempt(2)]
     assert await store.get(uuid4()) is None
     assert await store.attempts(uuid4()) == ()
+
+
+async def test_attempts_keep_the_provider_call(engine: AsyncEngine) -> None:
+    called = _attempt(1).model_copy(
+        update={"provider": "otp-sim", "provider_status": ProviderStatus.OK, "latency_ms": 42}
+    )
+    await _record(engine, challenge=CHALLENGE, attempts=[called])
+    assert list(await PostgresChallengeStore(engine).attempts(CID)) == [called]
+    with pytest.raises(DBAPIError, match="ck_factor_attempt_provider_call"):
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO factor_attempt (challenge_id, seq, kind, factor, result,"
+                    " occurred_at, provider) VALUES (:cid, 2, 'dispatch', 'otp_whatsapp',"
+                    " 'sent', now(), 'otp-sim')"
+                ),
+                {"cid": CID},
+            )
 
 
 @pytest.mark.parametrize(

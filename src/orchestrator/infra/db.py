@@ -102,6 +102,10 @@ factor_attempt = Table(
     Column("result", String(32), nullable=False),
     Column("occurred_at", DateTime(timezone=True), nullable=False),
     Column("provider_reference", String(64), nullable=True),
+    # The provider call behind the attempt (ADR-0030); NULL on fallbacks and older rows.
+    Column("provider", String(64), nullable=True),
+    Column("provider_status", String(16), nullable=True),
+    Column("latency_ms", Integer, nullable=True),
 )
 
 #: Append-only OTP suspension log: the latest event per subject is its state (ADR-0027).

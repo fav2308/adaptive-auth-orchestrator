@@ -34,6 +34,7 @@ from orchestrator.ports.lake import (
     DECISIONS,
     EXPORT_TABLES,
     FACTOR_ATTEMPTS,
+    PROVIDER_CALLS,
     REVIEW_VERDICTS,
     ExportChunk,
     LakeSink,
@@ -182,8 +183,107 @@ def attempt_rows(entry: AuditEntry) -> list[dict[str, Any]]:
                 "result": attempt.result.value,
                 "occurred_at": _utc(attempt.occurred_at),
                 "provider_reference": attempt.provider_reference,
+                "provider": attempt.provider,
+                "provider_status": attempt.provider_status.value
+                if attempt.provider_status
+                else None,
+                "latency_ms": attempt.latency_ms,
             }
         )
+    return rows
+
+
+#: Enrichment calls, in the order the enricher records them (``Signals.providers``).
+_ENRICHMENT_SERVICES = ("device_lookup", "bureau_check")
+_CONTEXT_KEYS = ("consumer_id", "cost_center", "business_unit", "use_case")
+
+
+def _call_row(
+    entry: AuditEntry,
+    at: datetime,
+    context: object,
+    source: str,
+    operation: str,
+    service: str,
+    call: Mapping[str, Any],
+) -> dict[str, Any]:
+    ctx = context if isinstance(context, Mapping) else {}
+    return {
+        "audit_sequence": entry.sequence,
+        "event_id": str(entry.event_id),
+        "called_at": _utc(at),
+        "source": source,
+        "operation": operation,
+        "provider": call["provider"],
+        "service": service,
+        "status": call["status"],
+        "latency_ms": call["latency_ms"],
+        **{key: ctx.get(key) for key in _CONTEXT_KEYS},
+    }
+
+
+def _section(data: object, key: str) -> Mapping[str, Any]:
+    """``data[key]`` when both are mappings, else an empty one (sections may be null)."""
+    value = data.get(key) if isinstance(data, Mapping) else None
+    return value if isinstance(value, Mapping) else {}
+
+
+def provider_call_rows(entry: AuditEntry) -> list[dict[str, Any]]:
+    """Every provider call an audit entry records, once (ADR-0030).
+
+    Decision: device and bureau, the SIM check and the face enrollment lookup of the active
+    path; a face enrollment lookup only the shadow made (it reuses the active one otherwise,
+    and never asks the carrier). Challenge: each dispatch or verification that called a
+    provider.
+    """
+    payload = entry.payload
+    rows: list[dict[str, Any]] = []
+    if entry.type == DECISION:
+        event = _section(payload, "event")
+        context = _section(event, "context")
+        snapshot = _section(_section(payload, "assessment"), "signals_snapshot")
+        providers = snapshot.get("providers")
+        calls: list[tuple[str, str, Mapping[str, Any]]] = [
+            ("decision", service, call)
+            for service, call in zip(
+                _ENRICHMENT_SERVICES, providers if isinstance(providers, list) else [], strict=False
+            )
+            if isinstance(call, Mapping)
+        ]
+        sim, face = _section(payload, "sim_check"), _section(payload, "face_enrollment")
+        shadow_face = _section(_section(payload, "shadow"), "face_enrollment")
+        if "provider" in sim:
+            calls.append(("decision", "sim_swap_check", sim))
+        if "provider" in face:
+            calls.append(("decision", "face_enrollment", face))
+        elif "provider" in shadow_face:
+            calls.append(("shadow", "face_enrollment", shadow_face))
+        rows.extend(
+            _call_row(entry, entry.timestamp, context, source, "lookup", service, call)
+            for source, service, call in calls
+        )
+    elif entry.type in CHALLENGE_TYPES:
+        attempts = payload.get("attempts")
+        for raw in attempts if isinstance(attempts, list) else []:
+            attempt = FactorAttempt.model_validate(raw)
+            if attempt.provider is None:
+                continue
+            call = {
+                "provider": attempt.provider,
+                "status": attempt.provider_status.value if attempt.provider_status else None,
+                "latency_ms": attempt.latency_ms,
+            }
+            rows.append(
+                _call_row(
+                    entry,
+                    attempt.occurred_at,
+                    payload.get("context"),
+                    "challenge",
+                    attempt.kind.value,
+                    attempt.factor.value,
+                    call,
+                )
+            )
     return rows
 
 
@@ -278,6 +378,7 @@ class LakeExporter:
     async def _chunk(self, entries: Sequence[AuditEntry]) -> ExportChunk:
         decisions: list[dict[str, Any]] = []
         attempts: list[dict[str, Any]] = []
+        calls: list[dict[str, Any]] = []
         verdicts: list[dict[str, Any]] = []
         cost_owner: dict[UUID, int] = {}
         for entry in entries:
@@ -287,6 +388,7 @@ class LakeExporter:
                 attempts.extend(attempt_rows(entry))
             elif entry.type == REVIEW_VERDICT:
                 verdicts.append(verdict_row(entry))
+            calls.extend(provider_call_rows(entry))
             for cost_id in _cost_ids(entry):
                 cost_owner.setdefault(cost_id, entry.sequence)
         found = await self.costs.by_ids(list(cost_owner))
@@ -307,6 +409,7 @@ class LakeExporter:
                 COST_EVENTS: costs,
                 FACTOR_ATTEMPTS: attempts,
                 REVIEW_VERDICTS: verdicts,
+                PROVIDER_CALLS: calls,
                 AUDIT_EVENTS: [audit_row(e) for e in entries],
             },
         )

@@ -43,8 +43,19 @@ Step 1 (this ADR's first part):
   `SlaBudgetError` and the process does not start. Synthetic defaults: 120 + 20 + 60 + 40 +
   50 + 10 = 300 ms.
 
+Provider calls (step 2):
+- Each OTP or face attempt records the call it made: `provider`, `provider_status` and
+  `latency_ms` on `factor_attempt` (migration `0014`, all three or none, never on a fallback).
+  A timeout is recorded as `timeout` with the time waited. The challenge audit entry now
+  carries the consumption context.
+- The lake gains `provider_calls`, one row per call, built from the audit entries:
+  - decisions: device and bureau lookups (from `signals.providers`), the SIM check when the
+    carrier was asked, and the face enrollment lookup;
+  - a face enrollment lookup made only by the shadow policy counts once, with source `shadow`;
+    a SIM check skipped in shadow is not a call;
+  - challenges: dispatch and verify attempts, with the factor as the service.
+
 Next steps:
-- provider calls in the lake (`provider_calls`);
 - `providers sla-report`, with breaches and estimated credits (C-i, D);
 - simulators calibrated from the catalog, and a load check of the p95.
 

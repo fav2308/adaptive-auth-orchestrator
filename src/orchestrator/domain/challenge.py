@@ -28,7 +28,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from orchestrator.domain.context import ConsumptionContext
-from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome, UseCase
+from orchestrator.domain.enums import AssuranceLevel, FactorType, Outcome, ProviderStatus, UseCase
 from orchestrator.domain.errors import DomainError
 from orchestrator.domain.primitives import FROZEN, Identifier, ReasonCode
 
@@ -139,9 +139,21 @@ class FactorAttempt(BaseModel):
     occurred_at: AwareDatetime
     #: Opaque provider reference (message id, biometric session id). Never raw personal data.
     provider_reference: Identifier | None = None
+    #: The provider call behind a dispatch or a verification, for SLA measurement (ADR-0030);
+    #: ``None`` on a fallback and on attempts recorded before it.
+    provider: Identifier | None = None
+    provider_status: ProviderStatus | None = None
+    latency_ms: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _consistent(self) -> "FactorAttempt":
+        call = (self.provider, self.provider_status, self.latency_ms)
+        if any(v is None for v in call) and any(v is not None for v in call):
+            msg = "provider, provider_status and latency_ms go together"
+            raise ValueError(msg)
+        if self.kind is AttemptKind.FALLBACK and self.provider is not None:
+            msg = "a fallback calls no provider"
+            raise ValueError(msg)
         if self.result not in _RESULTS_BY_KIND[self.kind]:
             msg = f"result {self.result} is not valid for a {self.kind} attempt"
             raise ValueError(msg)

@@ -10,12 +10,15 @@ COST_EVENTS = "cost_events"
 FACTOR_ATTEMPTS = "factor_attempts"
 #: Human verdicts of manual reviews: ground truth, in ``label_verdict`` (ADR-0021).
 REVIEW_VERDICTS = "review_verdicts"
+#: One row per call to an external provider, for SLA measurement (ADR-0030).
+PROVIDER_CALLS = "provider_calls"
 #: Tables filled by the export from the orchestrator's own store, in write order.
 EXPORT_TABLES: tuple[str, ...] = (
     DECISIONS,
     COST_EVENTS,
     FACTOR_ATTEMPTS,
     REVIEW_VERDICTS,
+    PROVIDER_CALLS,
     AUDIT_EVENTS,
 )
 

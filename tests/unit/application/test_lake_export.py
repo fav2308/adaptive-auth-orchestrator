@@ -26,6 +26,7 @@ from orchestrator.ports.lake import (
     COST_EVENTS,
     DECISIONS,
     FACTOR_ATTEMPTS,
+    PROVIDER_CALLS,
     REVIEW_VERDICTS,
 )
 from tests.lake_helpers import history, runtime_with
@@ -55,9 +56,16 @@ async def test_full_export(tmp_path: Path) -> None:
         COST_EVENTS: 7,
         FACTOR_ATTEMPTS: 2,
         REVIEW_VERDICTS: 0,
+        PROVIDER_CALLS: 8,  # device and bureau of 3 decisions, an OTP dispatch and its verify
         AUDIT_EVENTS: 5,
     }
-    assert set(lake_tables(tmp_path)) == {DECISIONS, COST_EVENTS, FACTOR_ATTEMPTS, AUDIT_EVENTS}
+    assert set(lake_tables(tmp_path)) == {
+        DECISIONS,
+        COST_EVENTS,
+        FACTOR_ATTEMPTS,
+        PROVIDER_CALLS,
+        AUDIT_EVENTS,
+    }
 
     lake = open_lake(tmp_path)
     assert lake.execute("SELECT max(sequence) FROM audit_events").fetchone() == (5,)
