@@ -49,11 +49,16 @@ def needs_deadline(use_case: UseCase, decision: Decision) -> bool:
     return use_case is UseCase.PIX and decision.outcome is Outcome.MANUAL_REVIEW
 
 
+def deadline_minutes(rule: PixReviewDeadline, hour: int) -> int:
+    """Minutes to the verdict for a Pix held at ``hour`` (0-23) in Brasília time."""
+    day = rule.day_starts_at <= hour < rule.night_starts_at
+    return rule.day_minutes if day else rule.night_minutes
+
+
 def review_deadline(rule: PixReviewDeadline, held_at: datetime) -> datetime:
     """When the verdict is due: by day or night as the Pix was held, in Brasília time."""
     hour = held_at.astimezone(BRASILIA).hour
-    day = rule.day_starts_at <= hour < rule.night_starts_at
-    return held_at + timedelta(minutes=rule.day_minutes if day else rule.night_minutes)
+    return held_at + timedelta(minutes=deadline_minutes(rule, hour))
 
 
 #: A held Pix with no verdict by its deadline is denied (ADR-0034, decision B).

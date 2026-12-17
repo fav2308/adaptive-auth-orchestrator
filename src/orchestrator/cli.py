@@ -7,7 +7,7 @@ and loaded with the name of the approver (no admin API in Phase 2, product decis
 import argparse
 import asyncio
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -47,10 +47,22 @@ from orchestrator.agents.policy_optimizer import (
     OptimizationUnavailableError,
     PolicyNotFoundError,
 )
-from orchestrator.application.backtest import SCORERS, Backtester, Candidate, render_markdown
+from orchestrator.application.backtest import (
+    SCORERS,
+    Backtester,
+    BacktestReport,
+    Candidate,
+    Replayed,
+    render_markdown,
+)
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.application.otp_suspension import NotSuspendedError
+from orchestrator.application.review_load import (
+    ReviewLoadCollector,
+    build_review_load,
+    render_review_load,
+)
 from orchestrator.application.shadow_report import ShadowCriteria
 from orchestrator.application.shadow_report import build_report as build_shadow_report
 from orchestrator.application.shadow_report import render_markdown as render_shadow_report
@@ -63,6 +75,7 @@ from orchestrator.config import get_settings
 from orchestrator.domain.api_key import new_key
 from orchestrator.domain.attack_matrix import ATTACK_MATRICES, ATTACK_MATRIX_V3
 from orchestrator.domain.audit import DuplicateEntryError
+from orchestrator.domain.pix_review import PixReviewDeadline
 from orchestrator.domain.policy_lifecycle import (
     PolicyLifecycleError,
     PolicyStatus,
@@ -307,8 +320,11 @@ def _candidates(specs: Sequence[str]) -> list[Candidate]:
     return candidates
 
 
-def _backtest(args: argparse.Namespace) -> str:
-    candidates = _candidates(args.candidate or DEFAULT_CANDIDATES)
+def _replay(
+    args: argparse.Namespace,
+    candidates: list[Candidate],
+    observer: Callable[[Replayed], None] | None = None,
+) -> BacktestReport:
     if args.days < 1 or not 1 <= args.refresh_hours <= 24 or 24 % args.refresh_hours:
         msg = "--days must be at least 1 and --refresh-hours divide 24"
         raise ValueError(msg)
@@ -323,12 +339,13 @@ def _backtest(args: argparse.Namespace) -> str:
         end = datetime.combine(last_day + timedelta(days=1), time(), tzinfo=UTC)
         start = max(end - timedelta(days=args.days), _day_start(span[0]))
         since = args.face_bureau_since
-        report = Backtester(
+        return Backtester(
             source=source,
             consumers=SYNTHETIC_CONSUMERS,
             prices=synthetic_price_catalog(),
             attack_matrix=ATTACK_MATRICES[args.attack_matrix],
             face_bureau_since=datetime.combine(since, time(), tzinfo=UTC) if since else None,
+            observer=observer,
         ).run(
             candidates,
             start,
@@ -338,9 +355,41 @@ def _backtest(args: argparse.Namespace) -> str:
         )
     finally:
         connection.close()
+
+
+def _backtest(args: argparse.Namespace) -> str:
+    report = _replay(args, _candidates(args.candidate or DEFAULT_CANDIDATES))
     if args.json:
         args.json.write_text(report.model_dump_json(indent=2) + "\n")
     return render_markdown(report)
+
+
+def _review_load(args: argparse.Namespace) -> str:
+    if args.handle_minutes <= 0 or not 0 < args.service_level < 1:
+        msg = "--handle-minutes must be positive and --service-level in (0, 1)"
+        raise ValueError(msg)
+    (candidate,) = _candidates([args.candidate])
+    settings = get_settings()
+    rule = PixReviewDeadline(
+        day_minutes=settings.pix_review_deadline_day_minutes,
+        night_minutes=settings.pix_review_deadline_night_minutes,
+    )
+    if args.handle_minutes > min(rule.day_minutes, rule.night_minutes):
+        msg = "--handle-minutes must fit in the shortest review deadline"
+        raise ValueError(msg)
+    collector = ReviewLoadCollector(candidate.name)
+    replay = _replay(args, [candidate], collector)
+    report = build_review_load(
+        collector,
+        rule,
+        start=replay.start,
+        end=replay.end,
+        handle_minutes=args.handle_minutes,
+        service_level=args.service_level,
+    )
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2) + "\n")
+    return render_review_load(report)
 
 
 def _shadow_report(args: argparse.Namespace) -> str:
@@ -368,6 +417,34 @@ def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentP
     backtest = groups.add_parser(
         "backtest", help="replay the SYNTHETIC lake through scorer+policy candidates"
     )
+    _add_replay_args(backtest)
+    backtest.add_argument(
+        "--candidate",
+        action="append",
+        metavar="SCORER:POLICY",
+        help="e.g. rules-v2:policy-v1; repeat; the first is the baseline "
+        f"(default: {' '.join(DEFAULT_CANDIDATES)})",
+    )
+    backtest.add_argument("--json", type=Path, help="also write the full report as JSON")
+    load = groups.add_parser(
+        "review-load",
+        help="analysts needed by hour for held Pix deadlines (ADR-0034), from a lake replay",
+    )
+    _add_replay_args(load)
+    load.add_argument("--candidate", default="rules-v3:policy-v5", metavar="SCORER:POLICY")
+    load.add_argument(
+        "--handle-minutes", type=float, default=10.0, help="mean analyst time per case"
+    )
+    load.add_argument(
+        "--service-level",
+        type=float,
+        default=0.95,
+        help="share of held Pix decided by the deadline",
+    )
+    load.add_argument("--json", type=Path, help="also write the full report as JSON")
+
+
+def _add_replay_args(backtest: argparse.ArgumentParser) -> None:
     backtest.add_argument("--lake", type=Path, default=Path("data/lake"))
     backtest.add_argument("--days", type=int, default=14, help="last N days of the lake")
     backtest.add_argument(
@@ -378,13 +455,6 @@ def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentP
         type=int,
         default=24,
         help="features are recomputed every N hours, like a batch materialization",
-    )
-    backtest.add_argument(
-        "--candidate",
-        action="append",
-        metavar="SCORER:POLICY",
-        help="e.g. rules-v2:policy-v1; repeat; the first is the baseline "
-        f"(default: {' '.join(DEFAULT_CANDIDATES)})",
     )
     backtest.add_argument(
         "--attack-matrix",
@@ -398,7 +468,6 @@ def _add_backtest_command(groups: "argparse._SubParsersAction[argparse.ArgumentP
         help="counterfactual face-bureau go-live (UTC date): accounts opened since then have "
         "a bureau-checked face (default: not live)",
     )
-    backtest.add_argument("--json", type=Path, help="also write the full report as JSON")
 
 
 def _add_feature_commands(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -618,6 +687,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
         return await _features(args)
     if args.group == "backtest":
         return _backtest(args)
+    if args.group == "review-load":
+        return _review_load(args)
     if args.group == "providers":
         return await run_providers(args)
     if args.group == "lake":

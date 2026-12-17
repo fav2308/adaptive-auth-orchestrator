@@ -439,6 +439,41 @@ def test_backtest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert ".. 2026-12-15T00:00:00+00:00" in out
 
 
+def test_review_load(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    lake = tmp_path / "lake"
+    gen = ["lake", "generate", "--out", str(lake), "--events", "3000", "--subjects", "200"]
+    assert cli.main([*gen, "--days", "10", "--end-date", "2026-12-15", "--fraud-rate", "0.1"]) == 0
+    capsys.readouterr()
+    report = tmp_path / "load.json"
+    args = ["review-load", "--lake", str(lake), "--days", "10", "--json", str(report)]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("# Review queue load by hour (SYNTHETIC lake): rules-v3+policy-v5")
+    assert "30 min by day (06:00-20:00), 60 min at night" in out
+    assert "Assumed handling time 10 min per case; target 95%" in out
+    saved = json.loads(report.read_text())
+    assert saved["candidate"] == "rules-v3+policy-v5"
+    assert len(saved["hours"]) == 24
+    assert saved["days"] == 10
+    assert sum(h["held_pix"] for h in saved["hours"]) == saved["held_pix"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--handle-minutes", "0"], "--handle-minutes"),
+        (["--service-level", "1"], "--service-level"),
+        (["--handle-minutes", "31"], "shortest review deadline"),
+        (["--candidate", "rules-v3:policy-v9"], "unknown policy"),
+    ],
+)
+def test_review_load_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str], message: str
+) -> None:
+    assert cli.main(["review-load", "--lake", str(tmp_path), *extra]) == 1
+    assert message in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("extra", "message"),
     [
