@@ -58,7 +58,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 | rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit` |

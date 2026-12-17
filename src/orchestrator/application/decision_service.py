@@ -73,6 +73,7 @@ from orchestrator.domain.pix_limit import (
     hold_for_review,
     limit_reason,
 )
+from orchestrator.domain.pix_review import PixReviewDeadline, needs_deadline, review_deadline
 from orchestrator.domain.policy import Policy, PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.pricing import UnknownPriceError
@@ -123,6 +124,8 @@ class DecisionService:
     bureau_selfie: FactorSpec | None = None
     #: Since when onboarding enrolls a bureau-checked face (ADR-0032); ``None``: no check.
     face_onboarding_since: datetime | None = None
+    #: Deadline of a Pix held for manual review (ADR-0034); ``None``: no deadline.
+    pix_review_deadline: PixReviewDeadline | None = None
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -189,6 +192,12 @@ class DecisionService:
         factor_estimate = choice.expected_cost_brl if choice else Decimal("0.0000")
         total_estimate = (enrichment_cost + factor_estimate).quantize(Decimal("0.0001"))
         challenge = self._challenge(event, decision, now)
+        rule = self.pix_review_deadline
+        deadline = (
+            review_deadline(rule, now).isoformat()
+            if rule is not None and needs_deadline(event.context.use_case, decision)
+            else None
+        )
 
         response: dict[str, JsonValue] = {
             "event_id": str(event.event_id),
@@ -206,6 +215,7 @@ class DecisionService:
             "estimated_total_cost_brl": str(total_estimate),
             "challenge_id": str(challenge.challenge_id) if challenge else None,
             "challenge_expires_at": challenge.expires_at.isoformat() if challenge else None,
+            "review_deadline": deadline,
         }
 
         await self.journal.record(
@@ -230,6 +240,7 @@ class DecisionService:
                 },
                 "cost_event_ids": [str(c.cost_event_id) for c in cost_events],
                 "challenge_id": str(challenge.challenge_id) if challenge else None,
+                "review_deadline": deadline,
                 "consumer_version": consumer.version,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             },

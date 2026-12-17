@@ -89,6 +89,11 @@ class DecisionResponse(BaseModel):
         default=None, description="Set for step_up: send and answer the factor through it."
     )
     challenge_expires_at: str | None = None
+    review_deadline: str | None = Field(
+        default=None,
+        description="Set for a Pix held for manual review (ADR-0034): the verdict is due by "
+        "then; with none, the Pix is denied.",
+    )
 
 
 def get_decision_service(request: Request) -> DecisionService:

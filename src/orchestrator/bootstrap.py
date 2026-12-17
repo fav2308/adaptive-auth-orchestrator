@@ -89,6 +89,7 @@ from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
 from orchestrator.domain.factors import FACE_BUREAU_SPEC
 from orchestrator.domain.llm import LlmRequest
+from orchestrator.domain.pix_review import PixReviewDeadline
 from orchestrator.domain.sla import (
     SlaCatalog,
     Timeouts,
@@ -303,6 +304,10 @@ def build_runtime(
         feature_timeout_ms=settings.feature_timeout_ms,
         bureau_selfie=FACE_BUREAU_SPEC,
         face_onboarding_since=settings.face_onboarding_since,
+        pix_review_deadline=PixReviewDeadline(
+            day_minutes=settings.pix_review_deadline_day_minutes,
+            night_minutes=settings.pix_review_deadline_night_minutes,
+        ),
     )
     return Runtime(
         decisions=decisions,
@@ -408,6 +413,7 @@ def build_decision_service(
         feature_timeout_ms=runtime.decisions.feature_timeout_ms,
         bureau_selfie=runtime.decisions.bureau_selfie,
         face_onboarding_since=runtime.decisions.face_onboarding_since,
+        pix_review_deadline=runtime.decisions.pix_review_deadline,
     )
 
 
