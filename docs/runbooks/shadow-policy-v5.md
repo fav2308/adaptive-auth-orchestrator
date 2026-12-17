@@ -59,6 +59,10 @@ Open `http://localhost:8000/inspect`. A replaced review shows as
 | F, KYC rejected | `subj-demo-kyc-rejected`, credit | `manual_review` | `manual_review`, `none` |
 | C | `subj-demo-no-face`, profile change | `manual_review`, `FACE_NOT_ENROLLED` | `face_bureau_match`, `BUREAU_SELFIE_WITHOUT_FACE`, `review_to_face` |
 
+An account opened since `AAO_FACE_ONBOARDING_SINCE` must have a bureau-checked face (ADR-0032).
+If it has no face, it goes to review in both policies, with `NEW_ACCOUNT_FACE_INCONSISTENT`,
+and is never offered a selfie.
+
 With curl (the key is public and SYNTHETIC):
 ```bash
 KEY=aao_democards_demo-cards-app-synthetic-not-secret

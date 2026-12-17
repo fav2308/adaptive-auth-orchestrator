@@ -1,9 +1,10 @@
 """Application settings, loaded from environment variables (12-factor)."""
 
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +45,9 @@ class Settings(BaseSettings):
     factor_timeout_ms: int | None = None
     # Face bureau (ADR-0031), in a challenge too; default: its contracted p99.
     face_bureau_timeout_ms: int | None = None
+    #: Since when onboarding enrolls a face checked against the face bureau (ADR-0032): an
+    #: account opened from then on must have one. SYNTHETIC date, the bureau's go-live.
+    face_onboarding_since: AwareDatetime | None = datetime(2026, 12, 17, tzinfo=UTC)
 
     # Postgres-backed catalogs (prices, consumers) are served from memory and reloaded
     # at this interval; a deactivated consumer is rejected within one interval.

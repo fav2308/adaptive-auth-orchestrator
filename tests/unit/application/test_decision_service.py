@@ -296,6 +296,7 @@ async def test_shadow_result_goes_to_audit_only() -> None:
         "otp_suspended": None,
         "sim_check": None,
         "face_enrollment": None,
+        "face_onboarding": None,
     }
     assert verify_chain(await shadowed.audit.read())
 
