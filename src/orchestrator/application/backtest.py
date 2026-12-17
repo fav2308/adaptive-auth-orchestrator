@@ -313,6 +313,19 @@ def _stable_unit(*parts: object) -> float:
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
+#: Account-age segments of the report (ADR-0033): younger than the scorer's new-account
+#: threshold and the new-account Pix limit (30 days), older, or unknown (bureau down).
+NEW_ACCOUNT_DAYS = 30
+AGE_SEGMENTS: tuple[str, ...] = ("under_30_days", "30_days_or_more", "unknown")
+
+
+def account_age_segment(item: LabeledEvent) -> str:
+    bureau = item.signals.bureau
+    if bureau is None or bureau.account_age_days is None:
+        return "unknown"
+    return "under_30_days" if bureau.account_age_days < NEW_ACCOUNT_DAYS else "30_days_or_more"
+
+
 _BLOCKING = frozenset({Outcome.DENY, Outcome.MANUAL_REVIEW})
 _OUTCOME_KEY: Mapping[Outcome, str] = {
     Outcome.ALLOW: "allowed",
@@ -331,6 +344,8 @@ class CandidateReport(BaseModel):
     overall: Metrics
     by_use_case: dict[str, Metrics]
     by_scenario: dict[str, Metrics]
+    #: By the bureau's account age (ADR-0033): ``AGE_SEGMENTS``. Empty in older reports.
+    by_account_age: dict[str, Metrics] = {}
 
 
 class BacktestReport(BaseModel):
@@ -364,6 +379,7 @@ class _Run:
     overall: _Tally = field(default_factory=_Tally)
     by_use_case: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
     by_scenario: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
+    by_account_age: defaultdict[str, _Tally] = field(default_factory=lambda: defaultdict(_Tally))
 
     def report(self) -> CandidateReport:
         return CandidateReport(
@@ -373,6 +389,9 @@ class _Run:
             overall=self.overall.metrics(),
             by_use_case={k: t.metrics() for k, t in sorted(self.by_use_case.items())},
             by_scenario={k: t.metrics() for k, t in sorted(self.by_scenario.items())},
+            by_account_age={
+                k: t.metrics() for k in AGE_SEGMENTS if (t := self.by_account_age.get(k))
+            },
         )
 
 
@@ -562,6 +581,7 @@ class Backtester:
             run.overall,
             run.by_use_case[event.context.use_case.value],
             run.by_scenario[item.scenario],
+            run.by_account_age[account_age_segment(item)],
         ):
             tally.enrichment += enrichment
             tally.add(item, decision, choice, self.attack_matrix, bureau_checked=checked)
@@ -781,8 +801,13 @@ def render_markdown(report: BacktestReport) -> str:
         "",
         *_table(reports, lambda r: r.overall),
     ]
-    for title, attr in (("By use case", "by_use_case"), ("By scenario", "by_scenario")):
-        keys = sorted({k for r in reports for k in getattr(r, attr)})
+    for title, attr in (
+        ("By use case", "by_use_case"),
+        ("By scenario", "by_scenario"),
+        ("By account age", "by_account_age"),
+    ):
+        seen = {k for r in reports for k in getattr(r, attr)}
+        keys = [k for k in AGE_SEGMENTS if k in seen] if attr == "by_account_age" else sorted(seen)
         for key in keys:
             lines += ["", f"## {title}: {key}", ""]
             lines += _table(reports, _segment(attr, key))

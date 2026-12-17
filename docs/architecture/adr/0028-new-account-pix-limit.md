@@ -51,3 +51,9 @@ review". Numbers proposed and approved in the plan, adjustable in the policy:
   their first month. The review queue (ADR-0021) has to absorb them.
 - The counter lives in Redis, outside the audit transaction: losing Redis loses the window
   (new accounts then go to review until it fills again), not the audit.
+
+## Update (ADR-0033, synthetic-lake-v6)
+With legitimate accounts opened inside the window, the limit was measured on them (90 days,
+`docs/backtests/2026-12-17-new-accounts.md`): it holds 713 fraudulent and 49 legitimate Pix
+(1.1% of the young legitimate customers' Pix, the ones over R$ 3,000 in 24 h), close to the
+1.4% proxy above. Fraud stopped on accounts under 30 days goes from 31% to 79%.

@@ -162,6 +162,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Legitimate new accounts in the lake (ADR-0033): `synthetic-lake-v6` opens 8% of legitimate
     accounts inside the window (one new phone, one network and place, activity x0.7, events
     only after the opening; SYNTHETIC); `LakeConfig.new_account_rate`
+  - Backtest segment by account age (`under_30_days`, `30_days_or_more`, `unknown`) and report
+    `docs/backtests/2026-12-17-new-accounts.md`: `ACCOUNT_NEW`, the new-account Pix limit and
+    face instead of review measured on legitimate new customers
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

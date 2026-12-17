@@ -29,7 +29,8 @@ existed before the window, so no attack precedes its victim's opening.
 
 ## Consequences
 + Legitimate customers now reach the rules about young accounts, so the backtest can measure
-  what they cost them (next step: the report in `docs/backtests/`).
+  what they cost them: `docs/backtests/2026-12-17-new-accounts.md` (the report has a segment by
+  account age).
 − The new draws move the generator's random sequence: every column changes against v5, and
   reports are comparable only on the same lake.
 − Accounts that exist before the window can still be 0 days old at its start with an old
