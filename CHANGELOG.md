@@ -90,6 +90,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     Pix count or a suspension; the SIM check is reused from the active decision or recorded as
     `skipped_in_shadow`; audit `shadow` gains `selected_factor`, `divergence` and the rule
     sections; own budget `AAO_SHADOW_TIMEOUT_MS` (50 ms)
+  - Shadow divergence kind (ADR-0029): `none`, `stricter`, `more_permissive`, `factor`, `error`;
+    lake `decisions` gain `shadow_required_assurance`, `shadow_selected_factor`,
+    `shadow_reason_codes`, `shadow_divergence_kind`, `shadow_error`, `shadow_sim_check_status`,
+    `shadow_pix_limit_reason`; `/inspect` shows the shadow factor and the kind
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

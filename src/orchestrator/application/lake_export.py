@@ -25,6 +25,7 @@ from orchestrator.domain.decision import Decision
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.review import ReviewVerdict
 from orchestrator.domain.risk import RiskAssessment
+from orchestrator.domain.shadow import payload_divergence
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.lake import (
@@ -87,6 +88,10 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
     device, bureau = signals.device, signals.bureau
     shadow = payload.get("shadow")
     shadow = shadow if isinstance(shadow, dict) else {}
+    shadow_codes = shadow.get("reason_codes")
+    shadow_sim = shadow.get("sim_check")
+    shadow_pix = shadow.get("pix_limit")
+    divergence = payload_divergence(payload)
     v2 = payload.get("shadow_score")
     v2 = v2 if isinstance(v2, dict) else {}
     v2_codes = v2.get("reason_codes")
@@ -132,6 +137,17 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
         "shadow_policy_version": shadow.get("policy_version"),
         "shadow_outcome": shadow.get("outcome"),
         "shadow_diverges": shadow.get("diverges"),
+        "shadow_required_assurance": shadow.get("required_assurance"),
+        "shadow_selected_factor": shadow.get("selected_factor"),
+        "shadow_reason_codes": shadow_codes if isinstance(shadow_codes, list) else None,
+        "shadow_divergence_kind": divergence.value if divergence else None,
+        "shadow_error": shadow.get("error"),
+        "shadow_sim_check_status": (
+            shadow_sim.get("status") if isinstance(shadow_sim, dict) else None
+        ),
+        "shadow_pix_limit_reason": (
+            shadow_pix.get("reason") if isinstance(shadow_pix, dict) else None
+        ),
         "shadow_scorer_version": v2.get("scorer_version"),
         "shadow_features_available": v2.get("features_available"),
         "shadow_score": v2.get("score"),

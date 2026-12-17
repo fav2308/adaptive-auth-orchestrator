@@ -28,6 +28,14 @@ Shadow plan for `policy-v4`, approved by the product owner ("Vamos conforme o re
   reason_codes, diverges, divergence, pix_limit, otp_suspended, sim_check, face_enrollment}`.
   `reason_codes` are the shadow's final codes; `divergence` lists which of `outcome`,
   `required_assurance` and `selected_factor` differ from the active decision.
+- **Divergence kind** (`domain/shadow.py`, step 2): `none`, `stricter` (stricter outcome or
+  higher assurance), `more_permissive` (the reverse), `factor` (same outcome and assurance,
+  another factor) or `error` (the shadow failed). It is derived from the audit payload, so
+  shadows audited before this ADR classify too (without the factor). The lake `decisions`
+  table gets `shadow_required_assurance`, `shadow_selected_factor`, `shadow_reason_codes`,
+  `shadow_divergence_kind`, `shadow_error`, `shadow_sim_check_status` and
+  `shadow_pix_limit_reason` (older files read as null); `/inspect` shows the shadow factor,
+  the kind (a more permissive one or an error in red) and the shadow codes on hover.
 - **Rollout (plan B-i):** activate `policy-v3`, then put `policy-v4` in shadow against it.
 - **Promotion criteria (plan C)**, checked by the shadow report (next steps):
   at least 14 days in shadow; the Pix-limit review queue fits the review team's capacity
