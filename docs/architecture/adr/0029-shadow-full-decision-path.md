@@ -39,8 +39,8 @@ Shadow plan for `policy-v4`, approved by the product owner ("Vamos conforme o re
 - **Rollout (plan B-i):** activate `policy-v3`, then put `policy-v4` in shadow against it.
 - **Promotion criteria (plan C)**, checked by the shadow report:
   1. at least 14 days in shadow;
-  2. the manual reviews the shadow adds fit the review team's capacity (a parameter,
-     reviews per day). Counted conservatively: every decision the shadow sends to review and
+  2. the manual reviews the shadow adds fit the review team's capacity: **40 reviews per
+     day** (product-owner answer, 2026-12-17; `--review-capacity`). Counted conservatively: every decision the shadow sends to review and
      the active policy does not (Pix limit and no enrolled face), averaged over the window;
      the peak day is shown too;
   3. p95 decision latency stays under 300 ms with the shadow running;
