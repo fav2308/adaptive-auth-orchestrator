@@ -41,3 +41,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0035 | Pattern investigator: fixed detectors find, the model only explains | Accepted |
 | 0036 | Agent evals: a seeded synthetic lake, fixed gates and a US$ 5 cap per run | Accepted |
 | 0037 | LLM tracing to a self-hosted Langfuse: optional, masked text only, 30 days | Accepted |
+| 0038 | Operator access for the dashboard: keys with a role, separate from consumers | Accepted |

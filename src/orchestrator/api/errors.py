@@ -14,6 +14,7 @@ from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.idempotency import IdempotencyConflictError, IdempotencyErrorCode
+from orchestrator.domain.operator import ForbiddenError
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -22,6 +23,12 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 async def _consumer_rejected(_: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, ConsumerRejectedError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(403, exc.code, exc.message)
+
+
+async def _forbidden(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ForbiddenError):  # pragma: no cover - registered by type
         raise exc
     return _error(403, exc.code, exc.message)
 
@@ -93,6 +100,7 @@ async def _review_status_unavailable(_: Request, exc: Exception) -> JSONResponse
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
+    app.add_exception_handler(ForbiddenError, _forbidden)
     app.add_exception_handler(IdempotencyConflictError, _idempotency_conflict)
     app.add_exception_handler(ChallengeNotFoundError, _challenge_not_found)
     app.add_exception_handler(ChallengeError, _challenge_error)

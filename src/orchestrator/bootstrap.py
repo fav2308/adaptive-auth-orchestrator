@@ -46,6 +46,11 @@ from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
 from orchestrator.adapters.llm_anthropic import AnthropicLlm
 from orchestrator.adapters.llm_fake import FakeLlm
 from orchestrator.adapters.llm_tracer_langfuse import LangfuseTracer
+from orchestrator.adapters.operator_keys_memory import demo_operator_key_store
+from orchestrator.adapters.operator_keys_postgres import (
+    PostgresOperatorKeyRepository,
+    PostgresOperatorKeyStore,
+)
 from orchestrator.adapters.pix_volume_memory import InMemoryPixVolumeStore
 from orchestrator.adapters.pix_volume_redis import RedisPixVolumeStore
 from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
@@ -83,7 +88,7 @@ from orchestrator.agents.pattern_investigator import template_hypotheses
 from orchestrator.agents.policy_optimizer import AGENT as POLICY_OPTIMIZER
 from orchestrator.agents.policy_optimizer import template_suggestion
 from orchestrator.agents.runtime import AgentRunner
-from orchestrator.application.auth import Authenticator
+from orchestrator.application.auth import Authenticator, OperatorAuthenticator
 from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
 from orchestrator.application.clock import utc_now
 from orchestrator.application.decision_service import DecisionService
@@ -114,6 +119,7 @@ from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
 from orchestrator.ports.llm import LlmClient, LlmUnavailableError
+from orchestrator.ports.operator_keys import OperatorKeyStore
 from orchestrator.ports.pix_volume import PixVolumeStore
 from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
@@ -129,6 +135,8 @@ class Runtime:
     inspection: InspectionService
     authenticator: Authenticator
     showback: ShowbackService
+    #: Operators of the dashboard (ADR-0038): their own keys, with a role.
+    operators: OperatorAuthenticator
     #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
     explanations: ExplanationService | None = None
     #: Review status for consumers (ADR-0034); ``None`` without a review store: 503.
@@ -271,6 +279,7 @@ def build_runtime(
     prices: PriceCatalog | None = None,
     consumers: ConsumerRegistry | None = None,
     api_keys: ApiKeyStore | None = None,
+    operator_keys: OperatorKeyStore | None = None,
     policies: PolicyRegistry | None = None,
     features: FeatureStore | None = None,
     llm: LlmClient | None = None,
@@ -346,6 +355,8 @@ def build_runtime(
         # Memory mode is for local runs and tests: the SYNTHETIC demo keys are accepted.
         authenticator=Authenticator(keys=api_keys or demo_api_key_store()),
         showback=ShowbackService(costs=cost_ledger, consumers=consumers),
+        # Likewise the SYNTHETIC demo operator keys (ADR-0038).
+        operators=OperatorAuthenticator(keys=operator_keys or demo_operator_key_store()),
         explanations=_explanations(
             settings, llm, agent_store, audit_log, journal, prices, consumers
         ),
@@ -471,6 +482,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         prices: PriceCatalog | None = None
         consumers: ConsumerRegistry | None = None
         api_keys: ApiKeyStore | None = None
+        operator_keys: OperatorKeyStore | None = None
         policies: PolicyRegistry | None = None
         features: FeatureStore | None = None
         agent_store: AgentStore | None = None
@@ -491,6 +503,10 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             await _serve_refreshed(consumers, "consumers registry", settings, stack)
             api_keys = PostgresApiKeyStore(PostgresApiKeyRepository(engine))
             await _serve_refreshed(api_keys, "apikeys store", settings, stack, allow_empty=True)
+            operator_keys = PostgresOperatorKeyStore(PostgresOperatorKeyRepository(engine))
+            await _serve_refreshed(
+                operator_keys, "operators store", settings, stack, allow_empty=True
+            )
             policies = PostgresPolicyRegistry(PostgresPolicyRepository(engine))
             await _serve_refreshed(policies, "policies (no active version)", settings, stack)
             agent_store = PostgresAgentStore(engine)
@@ -521,6 +537,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             prices=prices,
             consumers=consumers,
             api_keys=api_keys,
+            operator_keys=operator_keys,
             policies=policies,
             features=features,
             agent_store=agent_store,

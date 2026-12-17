@@ -79,6 +79,17 @@ DEMO_API_KEYS: Mapping[str, str] = MappingProxyType(
 )
 
 
+#: Public SYNTHETIC operator keys for the local dashboard (ADR-0038): one per role. Loaded in
+#: memory mode, or with ``python -m orchestrator.cli operators seed-demo`` and
+#: AAO_ENVIRONMENT=local. Never load them anywhere else.
+DEMO_OPERATOR_KEYS: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "analyst-demo": ("analyst", "aaop_demoanalyst_demo-analyst-synthetic-not-secret-000"),
+        "finops-demo": ("finops", "aaop_demofinops_demo-finops-synthetic-not-secret-0000"),
+    }
+)
+
+
 class Scenario(BaseModel):
     model_config = ConfigDict(frozen=True)
 

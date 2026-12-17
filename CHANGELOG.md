@@ -3,6 +3,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- Phase 4 (in progress):
+  - Operator access (ADR-0038): operator keys `aaop_...` with role `analyst` or `finops`, hash
+    only, append-only (migration 0016); `operators create|revoke|list|seed-demo`; SYNTHETIC demo
+    keys per role; `GET /ops/me`; `require_role` dependency (401 without a valid key, 403 with
+    the wrong role)
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
