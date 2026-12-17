@@ -238,6 +238,16 @@ python -m orchestrator.cli policies optimize --use-case login --by analyst-01 --
 python -m orchestrator.cli policies shadow <draft-version> --approved-by analyst-01
 ```
 
+### Pattern investigator (reports only)
+Fixed detectors look for abuse groups in one use case of the lake: devices or networks shared
+by many customers, Pix bursts, young accounts moving a lot of money, and days with a spike of a
+risk signal (ADR-0035). They never read the labels. The investigator agent then writes
+hypotheses that must cite those findings. The report is a proposal: it changes nothing.
+```bash
+python -m orchestrator.cli patterns scan --use-case pix --lake data/lake          # no model
+python -m orchestrator.cli patterns investigate --use-case pix --by analyst-01 --lake data/lake
+```
+
 ### Budgets
 Each cost center has a monthly budget: the sum of `monthly_budget_brl` of its active consumers
 (consumer registry). Months follow Brasília time. When month-to-date spend reaches 80% and then

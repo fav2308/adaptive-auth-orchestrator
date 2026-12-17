@@ -77,6 +77,8 @@ from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
 from orchestrator.agents.case_review import template_opinion
 from orchestrator.agents.explainer import AGENT as EXPLAINER
 from orchestrator.agents.explainer import ExplanationService, template_answer
+from orchestrator.agents.pattern_investigator import AGENT as PATTERN_INVESTIGATOR
+from orchestrator.agents.pattern_investigator import template_hypotheses
 from orchestrator.agents.policy_optimizer import AGENT as POLICY_OPTIMIZER
 from orchestrator.agents.policy_optimizer import template_suggestion
 from orchestrator.agents.runtime import AgentRunner
@@ -355,6 +357,7 @@ FAKE_TEMPLATES: dict[str, Callable[[LlmRequest], str]] = {
     EXPLAINER: template_answer,
     CASE_REVIEWER: template_opinion,
     POLICY_OPTIMIZER: template_suggestion,
+    PATTERN_INVESTIGATOR: template_hypotheses,
 }
 
 

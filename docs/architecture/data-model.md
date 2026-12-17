@@ -124,6 +124,11 @@ candidate backtest aggregates, the gate result and the candidate policy. A candi
 the gate is also registered in `policy_version` / `policy_transition` as a draft, with
 `registered_by` / `approved_by` = `policy-optimizer`; it changes status only by a person.
 
+Pattern investigator reports (ADR-0035) are `agent_proposal` rows of kind `pattern_report`
+with `subject_ref = 'patterns:<use_case>:<start>:<end>'`. The payload holds the window, the
+thresholds, the findings (with the examples' ids) and the hypotheses (each citing findings).
+They change nothing.
+
 ## Manual review (Phase 3, ADR-0021)
 `review_verdict` is append-only (migration 0012). It holds one row per decision
 (`decision_audit_id` UNIQUE), written with a `review_verdict` audit entry in one transaction.
