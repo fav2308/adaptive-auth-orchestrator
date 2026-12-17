@@ -66,10 +66,14 @@ def _use_case(raw: dict[str, Any]) -> dict[str, Any]:
     return parsed
 
 
+#: Optional policy-wide sections (ADR-0026, ADR-0027).
+_SECTIONS = ("sim_check", "otp_suspension", "face_enrollment")
+
+
 def load_policy_file(path: Path) -> Policy:
     """Parse a policy file. Money is read as Decimal, never float."""
     data = tomllib.loads(path.read_text(encoding="utf-8"), parse_float=Decimal)
-    unknown = set(data) - {"version", "use_cases", "sim_check"}
+    unknown = set(data) - {"version", "use_cases", *_SECTIONS}
     if unknown:
         msg = f"unknown policy fields: {sorted(unknown)}"
         raise ValueError(msg)
@@ -77,7 +81,7 @@ def load_policy_file(path: Path) -> Policy:
         {
             "version": data["version"],
             "use_cases": {name: _use_case(raw) for name, raw in data["use_cases"].items()},
-            "sim_check": data.get("sim_check"),
+            **{section: data.get(section) for section in _SECTIONS},
         }
     )
 

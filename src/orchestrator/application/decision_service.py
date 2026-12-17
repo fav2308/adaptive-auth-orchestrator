@@ -7,9 +7,11 @@ The active policy decides. A shadow policy, if one is set, is evaluated on the s
 its result is written to the audit entry only: it never changes the response, the cost
 ledger or the challenge, and an error in it never fails the decision.
 
-When the active policy asks for it (ADR-0026) and the chosen factor is an OTP, the carrier is
-asked when the subject's SIM last changed. A recent change, or no answer, rules OTP out and the
-factor is chosen again; the call is billed to the consumer like any enrichment.
+When the chosen factor is an OTP, two checks may rule OTP out and choose the factor again:
+the subject's OTP is suspended after a failed face on a profile change (ADR-0027), or, when the
+active policy asks for it (ADR-0026), the carrier reports a recent SIM change or does not answer
+(that call is billed to the consumer like any enrichment). When the chosen factor is face on a
+use case the policy names (ADR-0027), a subject without an enrolled face goes to manual review.
 
 Scorer v2 (ADR-0016) runs the same way when a feature store is configured: features are read
 concurrently with enrichment under a short timeout, v2 is scored and evaluated against the
@@ -40,6 +42,11 @@ from orchestrator.domain.factors import (
     FactorSpec,
 )
 from orchestrator.domain.finalize import finalize
+from orchestrator.domain.otp_suspension import (
+    OTP_SUSPENDED,
+    is_suspended,
+    manual_review_without_face,
+)
 from orchestrator.domain.policy import PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
@@ -47,6 +54,7 @@ from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
 from orchestrator.domain.scoring_v2 import RULES_V3, FeatureView, ScoringRulesV2, score_v2
 from orchestrator.domain.signals import Signals
 from orchestrator.domain.sim_check import OTP_FACTORS, sim_check_exclusions
+from orchestrator.ports.challenge_store import OtpSuspensionStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
@@ -74,6 +82,8 @@ class DecisionService:
     feature_store: FeatureStore | None = None
     shadow_scoring_rules: ScoringRulesV2 = RULES_V3
     feature_timeout_ms: int = 20
+    #: OTP suspension log (ADR-0027); ``None``: no subject is ever suspended.
+    suspensions: OtpSuspensionStore | None = None
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -119,24 +129,51 @@ class DecisionService:
         now = self.clock()
         decision, choice = self._finalize(event, assessment, policy_result, now)
         cost_events = enrichment.cost_events
+        excluded: frozenset[FactorType] = frozenset()
+        reasons: tuple[str, ...] = ()
+        otp_suspended: bool | None = None
+        if self.suspensions is not None and decision.selected_factor in OTP_FACTORS:
+            otp_suspended = is_suspended(await self.suspensions.otp_suspensions(event.subject_id))
+            if otp_suspended:
+                excluded, reasons = OTP_FACTORS, (OTP_SUSPENDED,)
+                decision, choice = self._finalize(
+                    event, assessment, policy_result, now, excluded, reasons
+                )
         sim_check: dict[str, JsonValue] | None = None
         rule = policies.active.sim_check
         if rule is not None and decision.selected_factor in OTP_FACTORS:
             check = await self.enricher.sim_check(event)
             cost_events = (*cost_events, *check.cost_events)
-            excluded, reason = sim_check_exclusions(rule, check.signal)
+            excl, reason = sim_check_exclusions(rule, check.signal)
             sim_check = {
                 "provider": check.outcome.provider,
                 "status": check.outcome.status.value,
                 "latency_ms": check.outcome.latency_ms,
                 "days_since_change": check.signal.days_since_change if check.signal else None,
                 "max_days": rule.max_days,
-                "excluded_factors": [f.value for f in sorted(excluded)],
+                "excluded_factors": [f.value for f in sorted(excl)],
             }
             if reason is not None:
                 decision, choice = self._finalize(
-                    event, assessment, policy_result, now, excluded, (reason,)
+                    event, assessment, policy_result, now, excluded | excl, (*reasons, reason)
                 )
+        face_enrollment: dict[str, JsonValue] | None = None
+        enrollment_rule = policies.active.face_enrollment
+        if (
+            enrollment_rule is not None
+            and decision.selected_factor is FactorType.FACE_BIOMETRICS
+            and event.context.use_case in enrollment_rule.manual_review_without_face
+        ):
+            lookup = await self.enricher.face_enrollment(event)
+            face_enrollment = {
+                "provider": lookup.outcome.provider,
+                "status": lookup.outcome.status.value,
+                "latency_ms": lookup.outcome.latency_ms,
+                "enrolled": lookup.enrolled,
+            }
+            # No answer keeps the face challenge: it still has to be passed (never fails open).
+            if lookup.enrolled is False:
+                decision, choice = manual_review_without_face(decision), None
         enrichment_cost = sum((c.cost_brl for c in cost_events), Decimal(0)).quantize(
             Decimal("0.0001")
         )
@@ -177,6 +214,8 @@ class DecisionService:
                 "shadow": shadow,
                 "shadow_score": shadow_score,
                 "sim_check": sim_check,
+                "otp_suspended": otp_suspended,
+                "face_enrollment": face_enrollment,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {

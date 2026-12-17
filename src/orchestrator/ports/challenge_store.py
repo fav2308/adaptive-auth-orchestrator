@@ -9,6 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from orchestrator.domain.challenge import Challenge, FactorAttempt
+from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 
 
 class ChallengeStore(Protocol):
@@ -16,4 +17,16 @@ class ChallengeStore(Protocol):
 
     async def attempts(self, challenge_id: UUID) -> Sequence[FactorAttempt]:
         """Attempts of the challenge ordered by ``seq`` (empty if none)."""
+        ...
+
+    async def otp_suspensions(self, subject_id: str) -> Sequence[OtpSuspensionEvent]:
+        """The subject's OTP suspension events, oldest first (ADR-0027)."""
+        ...
+
+
+class OtpSuspensionStore(Protocol):
+    """Read side of the append-only OTP suspension log (ADR-0027); writes go through the journal."""
+
+    async def otp_suspensions(self, subject_id: str) -> Sequence[OtpSuspensionEvent]:
+        """The subject's suspension events, oldest first (empty if none)."""
         ...

@@ -62,7 +62,7 @@ _ALLOWED_FROM: Mapping[PolicyStatus, frozenset[PolicyStatus]] = {
 
 #: Policy fields added after versions were registered. Left out of the hash when unset, so a
 #: version registered before them keeps its hash.
-_ADDED_LATER = ("sim_check",)
+_ADDED_LATER = ("sim_check", "otp_suspension", "face_enrollment")
 
 
 def content_hash(policy: Policy) -> str:

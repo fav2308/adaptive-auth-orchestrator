@@ -45,7 +45,11 @@ from tests.factories import FIXED_NOW, make_context, make_event
 
 RULE = SimCheckRule(max_days=7)
 SUBJECT = "subj-synthetic-0001"
+POLICY_V3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
 POLICY_V4 = load_policy_file(POLICIES_DIR / "policy-v4.toml")
+#: policy-v3 plus the SIM check only: a profile change still lands on OTP (policy-v4 asks for
+#: face there since ADR-0027), so the SIM check can be seen on its own.
+SIM_ONLY = POLICY_V3.model_copy(update={"version": "policy-sim-only", "sim_check": RULE})
 
 
 # -- rule -----------------------------------------------------------------------------------
@@ -73,11 +77,11 @@ def test_otp_factors_and_rule_bounds() -> None:
         SimSignal(days_since_change=-1)
 
 
-def test_policy_v4_is_v3_plus_the_sim_check() -> None:
-    v3 = load_policy_file(POLICIES_DIR / "policy-v3.toml")
+def test_policy_v4_has_the_sim_check_and_v3_does_not() -> None:
     assert POLICY_V4.sim_check == RULE
-    assert POLICY_V4.use_cases == v3.use_cases
-    assert v3.sim_check is None
+    assert POLICY_V3.sim_check is None
+    changed = {u for u in UseCase if POLICY_V4.use_cases[u] != POLICY_V3.use_cases[u]}
+    assert changed == {UseCase.PROFILE_CHANGE}  # face on every profile change (ADR-0027)
 
 
 # -- simulator ------------------------------------------------------------------------------
@@ -160,7 +164,7 @@ class _Service(DecisionService):
         return self.journal.costs
 
 
-def _service(sim: Any, policy: Any = POLICY_V4) -> _Service:
+def _service(sim: Any, policy: Any = SIM_ONLY) -> _Service:
     prices = synthetic_price_catalog()
     return _Service(
         consumers=synthetic_registry(),
@@ -267,7 +271,7 @@ def test_finalize_never_fails_open_when_the_exclusion_leaves_no_factor() -> None
         signals_snapshot=Signals(confidence=1.0),
         scorer_version="rules-v1",
     )
-    result = evaluate(event, assessment, POLICY_V4)
+    result = evaluate(event, assessment, SIM_ONLY)
     catalog = tuple(s for s in FACTOR_CATALOG_V1 if s.factor is not FactorType.FACE_BIOMETRICS)
     costs = {s.factor: Decimal("0.10") for s in catalog}
     decision, choice = finalize(

@@ -91,7 +91,10 @@ registered. `make up` registers them and activates `policy-v1`. A shadow version
 every decision, but its result goes only to the audit trail. Rollback means activating the
 previous version again. `policy-v3` (ADR-0024) is registered as a draft: on login, a
 bureau-only outage no longer degrades the decision. `policy-v4` (ADR-0026) adds a carrier SIM
-check before any OTP: a SIM change in the last 7 days, or no answer, rules OTP out.
+check before any OTP: a SIM change in the last 7 days, or no answer, rules OTP out. It also asks
+for face on every profile change (ADR-0027): no enrolled face goes to manual review, and a face
+that fails all attempts suspends OTP for the customer until they pass a face challenge or an
+analyst lifts it (`python -m orchestrator.cli otp restore <subject_id> --by <analyst>`).
 ```bash
 python -m orchestrator.cli policies shadow policy-v2 --approved-by risk-team
 python -m orchestrator.cli policies activate policy-v2 --approved-by po   # v1 is retired
@@ -120,7 +123,8 @@ users and cost, overall, per use case and per attack scenario (ADR-0017). Report
 [`rules-v2`](docs/backtests/2026-12-16-rules-v2.md),
 [`rules-v3` (habitual context)](docs/backtests/2026-12-16-rules-v3.md),
 [attack x factor matrix](docs/backtests/2026-12-16-attack-matrix.md),
-[SIM check](docs/backtests/2026-12-16-sim-check.md). A fraud counts as
+[SIM check](docs/backtests/2026-12-16-sim-check.md),
+[face on profile change](docs/backtests/2026-12-16-profile-change-face.md). A fraud counts as
 *stopped* only when it is denied, reviewed or stepped up with a factor that resists the attack
 (ADR-0025); a step-up with a factor the attacker defeats is only *challenged*.
 ```bash

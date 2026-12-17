@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from orchestrator.domain.audit import AuditEntry
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.cost import CostEvent
+from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 
 
 class DecisionJournal(Protocol):
@@ -26,6 +27,7 @@ class DecisionJournal(Protocol):
         challenge: Challenge | None = None,
         attempts: Sequence[FactorAttempt] = (),
         budgets: Mapping[str, Decimal | None] | None = None,
+        suspension: OtpSuspensionEvent | None = None,
     ) -> AuditEntry:
         """Append everything atomically (all or nothing).
 
@@ -33,7 +35,8 @@ class DecisionJournal(Protocol):
         the month-to-date spend in the same unit of work: events over budget are flagged,
         alerts crossed are stored, and the audit payload gets a ``budget`` section.
 
-        Facts: cost events, the audit entry, and optionally a new challenge and/or challenge
-        attempts. Raises ``DuplicateEntryError`` if an id or an attempt ``seq`` is taken.
+        Facts: cost events, the audit entry, and optionally a new challenge, challenge
+        attempts and an OTP suspension event (ADR-0027). Raises ``DuplicateEntryError`` if an id
+        or an attempt ``seq`` is taken.
         """
         ...

@@ -66,6 +66,20 @@ REASON_GLOSSARY: dict[str, str] = {
         "A operadora não respondeu sobre o chip: por segurança, código por SMS ou WhatsApp "
         "não é usado."
     ),
+    "OTP_SUSPENDED_FACE_REQUIRED": (
+        "O envio de códigos está suspenso para este cliente após falha na validação facial: "
+        "para voltar a receber códigos, valide seu rosto."
+    ),
+    "FACE_NOT_ENROLLED": (
+        "O cliente não tem face cadastrada para confirmar a alteração cadastral: "
+        "a alteração vai para revisão manual."
+    ),
+    "OTP_SUSPENDED_BY_FACE_FAILURE": (
+        "A validação facial falhou em todas as tentativas numa alteração cadastral: "
+        "a alteração foi negada e o envio de códigos ficou suspenso."
+    ),
+    "OTP_RESTORED_BY_FACE": "A validação facial passou: o envio de códigos voltou a valer.",
+    "OTP_RESTORED_BY_ANALYST": ("Um analista liberou o envio de códigos após análise manual."),
 }
 
 _MAX_FACTORS = 32

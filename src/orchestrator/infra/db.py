@@ -104,6 +104,20 @@ factor_attempt = Table(
     Column("provider_reference", String(64), nullable=True),
 )
 
+#: Append-only OTP suspension log: the latest event per subject is its state (ADR-0027).
+otp_suspension_event = Table(
+    "otp_suspension_event",
+    metadata,
+    Column("suspension_event_id", Uuid, primary_key=True),
+    Column("subject_id", String(64), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("challenge_id", Uuid, ForeignKey("challenge.challenge_id"), nullable=True),
+    Column("reviewer", String(64), nullable=True),
+    Column("event_id", Uuid, nullable=False),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Index("ix_otp_suspension_subject", "subject_id", "occurred_at"),
+)
+
 #: Versioned price catalog. A new price is a new row with a later valid_from (ADR-0003).
 price_entry = Table(
     "price_entry",
@@ -280,6 +294,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "agent_run",
     "agent_proposal",
     "review_verdict",
+    "otp_suspension_event",
 )
 
 

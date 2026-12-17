@@ -7,6 +7,11 @@ effective results) and one audit entry linked to the decision's event.
 Answers (OTP code, password, biometric capture reference) are never stored, logged or
 included in the idempotency fingerprint.
 
+A face challenge that ends changes the subject's OTP state (ADR-0027): a definitive failure on a
+use case the active policy names suspends OTP, a pass restores it; the suspension event is
+written in the same unit as the attempt. While suspended, an OTP is never sent: dispatch falls
+back to the next eligible factor.
+
 Only one dispatch or verification runs per challenge at a time (``locks``, shared across
 processes when Redis is configured). Without it, two concurrent requests would both call the
 provider, which bills both, while only one attempt and cost event could be recorded.
@@ -34,6 +39,7 @@ from orchestrator.domain.challenge import (
     ChallengeError,
     ChallengeNotFoundError,
     ChallengeState,
+    ChallengeStatus,
     FactorAttempt,
     derive_state,
     ensure_can_dispatch,
@@ -51,7 +57,16 @@ from orchestrator.domain.factors import (
     select_factor,
 )
 from orchestrator.domain.idempotency import IdempotencyConflictError
-from orchestrator.ports.challenge_store import ChallengeStore
+from orchestrator.domain.otp_suspension import (
+    OTP_RESTORED_BY_FACE,
+    OTP_SUSPENDED_BY_FACE_FAILURE,
+    OtpSuspensionEvent,
+    SuspensionKind,
+    is_suspended,
+    suspension_change,
+)
+from orchestrator.domain.sim_check import OTP_FACTORS
+from orchestrator.ports.challenge_store import ChallengeStore, OtpSuspensionStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.factors import (
@@ -60,6 +75,7 @@ from orchestrator.ports.factors import (
     TransactionalPasswordVerifier,
 )
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.policy_registry import PolicyRegistry
 from orchestrator.ports.price_catalog import PriceCatalog
 from orchestrator.ports.providers import ProviderError
 
@@ -92,6 +108,10 @@ class ChallengeService:
     timeout_ms: int = 2000
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
+    #: OTP suspension (ADR-0027): the log, and the policies whose active one says which use
+    #: cases suspend. Without ``suspensions`` OTP is never suspended nor checked.
+    suspensions: OtpSuspensionStore | None = None
+    policies: PolicyRegistry | None = None
 
     # --- use cases ------------------------------------------------------------------------
 
@@ -143,39 +163,63 @@ class ChallengeService:
 
         new: list[FactorAttempt] = []
         unavailable = set(state.unavailable_factors)
-        factor = state.active_factor
+        factor: FactorType | None = state.active_factor
         seq = state.next_seq
-        while True:
+        extra: dict[str, JsonValue] = {}
+        if state.active_factor in OTP_FACTORS and await self._otp_suspended(challenge.subject_id):
+            # Suspended after the decision (ADR-0027): never send a code, fall back instead.
+            extra["otp_suspended"] = True
+            unavailable |= OTP_FACTORS
+            factor = self._fall_back(challenge, state.active_factor, unavailable, seq, now, new)
+            seq += 1
+        while factor is not None and factor in REQUIRES_DISPATCH:
             attempt = await self._send(challenge, factor, seq, now)
             new.append(attempt)
             seq += 1
             if attempt.result is AttemptResult.SENT:
                 break
             unavailable.add(factor)
-            try:
-                choice = select_factor(
-                    challenge.required_assurance,
-                    self.factor_catalog,
-                    self._unit_costs(now),
-                    frozenset(unavailable),
-                )
-            except NoEligibleFactorError:
-                new.append(
-                    self._attempt(
-                        challenge, seq, AttemptKind.FALLBACK, factor, AttemptResult.EXHAUSTED, now
-                    )
-                )
-                break
-            factor = choice.spec.factor
+            factor = self._fall_back(challenge, factor, unavailable, seq, now, new)
+            seq += 1
+        return await self._record(
+            challenge, state, new, now, audit_type="challenge_dispatch", extra=extra
+        )
+
+    def _fall_back(
+        self,
+        challenge: Challenge,
+        factor: FactorType,
+        unavailable: set[FactorType],
+        seq: int,
+        now: datetime,
+        new: list[FactorAttempt],
+    ) -> FactorType | None:
+        """Append a fallback attempt; the next factor, or ``None`` when none is left."""
+        try:
+            choice = select_factor(
+                challenge.required_assurance,
+                self.factor_catalog,
+                self._unit_costs(now),
+                frozenset(unavailable),
+            )
+        except NoEligibleFactorError:
             new.append(
                 self._attempt(
-                    challenge, seq, AttemptKind.FALLBACK, factor, AttemptResult.SWITCHED, now
+                    challenge, seq, AttemptKind.FALLBACK, factor, AttemptResult.EXHAUSTED, now
                 )
             )
-            seq += 1
-            if factor not in REQUIRES_DISPATCH:
-                break
-        return await self._record(challenge, state, new, now, audit_type="challenge_dispatch")
+            return None
+        new.append(
+            self._attempt(
+                challenge,
+                seq,
+                AttemptKind.FALLBACK,
+                choice.spec.factor,
+                AttemptResult.SWITCHED,
+                now,
+            )
+        )
+        return choice.spec.factor
 
     async def _verify(
         self, challenge: Challenge, factor: FactorType, answer: str
@@ -341,6 +385,14 @@ class ChallengeService:
         costs = self._cost_events(challenge, new, now)
         cost = sum((c.cost_brl for c in costs), _ZERO).quantize(_ZERO)
         outcome = final_outcome(challenge, after)
+        suspension = await self._suspension_event(challenge, before, after, new, now)
+        reasons: list[JsonValue] = list(after.reason_codes)
+        if suspension is not None:
+            reasons.append(
+                OTP_SUSPENDED_BY_FACE_FAILURE
+                if suspension.kind is SuspensionKind.SUSPENDED
+                else OTP_RESTORED_BY_FACE
+            )
         try:
             await self.journal.record(
                 cost_events=costs,
@@ -355,7 +407,8 @@ class ChallengeService:
                     "active_factor": after.active_factor.value,
                     "remaining_attempts": after.remaining_attempts,
                     "final_outcome": outcome.value if outcome else None,
-                    "reason_codes": list(after.reason_codes),
+                    "reason_codes": reasons,
+                    "otp_suspension": suspension.kind.value if suspension else None,
                     "cost_event_ids": [str(c.cost_event_id) for c in costs],
                     "attempt_cost_brl": str(cost),
                     **(extra or {}),
@@ -363,11 +416,53 @@ class ChallengeService:
                 timestamp=now,
                 attempts=new,
                 budgets=await budgets_for(self.consumers, costs),
+                suspension=suspension,
             )
         except DuplicateEntryError as exc:
             msg = "another attempt was recorded concurrently; retry with a new key"
             raise ChallengeError("CHALLENGE_CONCURRENT_ATTEMPT", msg) from exc
-        return _view(challenge, after, last=new[-1], attempt_cost=cost)
+        return _view(challenge, after, last=new[-1], attempt_cost=cost, reasons=reasons)
+
+    async def _otp_suspended(self, subject_id: str) -> bool:
+        if self.suspensions is None:
+            return False
+        return is_suspended(await self.suspensions.otp_suspensions(subject_id))
+
+    async def _suspension_event(
+        self,
+        challenge: Challenge,
+        before: ChallengeState,
+        after: ChallengeState,
+        new: Sequence[FactorAttempt],
+        now: datetime,
+    ) -> OtpSuspensionEvent | None:
+        """The OTP state change caused by a face challenge that just ended (ADR-0027)."""
+        last = new[-1]
+        if (
+            self.suspensions is None
+            or last.kind is not AttemptKind.VERIFY
+            or last.factor is not FactorType.FACE_BIOMETRICS
+            or before.status is not ChallengeStatus.PENDING
+        ):
+            return None
+        rule = self.policies.current().active.otp_suspension if self.policies else None
+        kind = suspension_change(
+            use_case=challenge.use_case,
+            face_failed=after.status is ChallengeStatus.FAILED,
+            face_passed=after.status is ChallengeStatus.PASSED,
+            suspended=await self._otp_suspended(challenge.subject_id),
+            rule=rule,
+        )
+        if kind is None:
+            return None
+        return OtpSuspensionEvent(
+            suspension_event_id=self.id_factory(),
+            subject_id=challenge.subject_id,
+            kind=kind,
+            challenge_id=challenge.challenge_id,
+            event_id=challenge.event_id,
+            occurred_at=now,
+        )
 
 
 def _view(
@@ -376,6 +471,7 @@ def _view(
     *,
     last: FactorAttempt | None,
     attempt_cost: Decimal,
+    reasons: list[JsonValue] | None = None,
 ) -> dict[str, JsonValue]:
     outcome = final_outcome(challenge, state)
     return {
@@ -388,7 +484,7 @@ def _view(
         "dispatched": state.dispatched,
         "remaining_attempts": state.remaining_attempts,
         "expires_at": challenge.expires_at.isoformat(),
-        "reason_codes": list(state.reason_codes),
+        "reason_codes": list(state.reason_codes) if reasons is None else reasons,
         "last_attempt": (
             {"kind": last.kind.value, "factor": last.factor.value, "result": last.result.value}
             if last

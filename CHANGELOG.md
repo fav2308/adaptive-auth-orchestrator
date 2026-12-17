@@ -71,6 +71,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     carrier answers (`synthetic-sim-2026-12`); `synthetic-lake-v4` with the carrier answer;
     lake `decisions` gain `sim_check_status`, `sim_days_since_change`. Report
     `docs/backtests/2026-12-16-sim-check.md`: SIM swap value not stopped R$ 152k → R$ 0
+  - Face on profile change and OTP suspension (ADR-0027): in `policy-v4` every profile change
+    asks for face 1:1; without an enrolled face it goes to manual review (`FACE_NOT_ENROLLED`,
+    port `FaceEnrollmentProvider`); a definitive face failure suspends OTP for the subject in
+    every use case (`OTP_SUSPENDED_FACE_REQUIRED`) until a face passes or an analyst lifts it
+    after manual analysis (`otp status`, `otp restore --by`); it never expires; append-only
+    `otp_suspension_event` (migration 0013) written by the journal; challenge dispatch never
+    sends an OTP to a suspended subject; backtest simulates suspensions (`otp_suspensions`,
+    `legit_otp_suspended_events`). Report `docs/backtests/2026-12-16-profile-change-face.md`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
