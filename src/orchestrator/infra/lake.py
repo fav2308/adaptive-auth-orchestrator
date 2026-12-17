@@ -33,6 +33,7 @@ from orchestrator.ports.lake import (
     DECISIONS,
     EXPORT_TABLES,
     FACTOR_ATTEMPTS,
+    PROVIDER_CALLS,
     REVIEW_VERDICTS,
     ExportChunk,
     ExportCursor,
@@ -202,9 +203,37 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("result", pa.string(), nullable=False),
                 pa.field("occurred_at", _TIME, nullable=False),
                 pa.field("provider_reference", pa.string()),
+                # Provider call behind the attempt (ADR-0030); null on fallbacks, older files.
+                pa.field("provider", pa.string()),
+                pa.field("provider_status", pa.string()),
+                pa.field("latency_ms", pa.int32()),
             ]
         ),
         "occurred_at",
+    ),
+    PROVIDER_CALLS: (
+        pa.schema(
+            [
+                pa.field("audit_sequence", pa.int64(), nullable=False),
+                pa.field("event_id", pa.string(), nullable=False),
+                pa.field("called_at", _TIME, nullable=False),
+                # decision (active policy), shadow (a lookup only the shadow made) or challenge.
+                pa.field("source", pa.string(), nullable=False),
+                # lookup, dispatch or verify.
+                pa.field("operation", pa.string(), nullable=False),
+                pa.field("provider", pa.string(), nullable=False),
+                # The SLA service (ADR-0030): device_lookup, otp_sms, face_biometrics, ...
+                pa.field("service", pa.string(), nullable=False),
+                pa.field("status", pa.string(), nullable=False),
+                pa.field("latency_ms", pa.int32(), nullable=False),
+                # Who triggered the call; null for challenges recorded before ADR-0030.
+                pa.field("consumer_id", pa.string()),
+                pa.field("cost_center", pa.string()),
+                pa.field("business_unit", pa.string()),
+                pa.field("use_case", pa.string()),
+            ]
+        ),
+        "called_at",
     ),
     REVIEW_VERDICTS: (
         pa.schema(

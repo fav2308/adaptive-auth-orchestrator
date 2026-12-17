@@ -517,6 +517,9 @@ async def _insert_attempts(conn: AsyncConnection, attempts: Sequence[FactorAttem
                 "result": a.result.value,
                 "occurred_at": a.occurred_at,
                 "provider_reference": a.provider_reference,
+                "provider": a.provider,
+                "provider_status": a.provider_status.value if a.provider_status else None,
+                "latency_ms": a.latency_ms,
             }
             for a in attempts
         ],

@@ -18,11 +18,12 @@ provider, which bills both, while only one attempt and cost event could be recor
 """
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -48,7 +49,7 @@ from orchestrator.domain.challenge import (
 )
 from orchestrator.domain.consumer import ConsumerRejection
 from orchestrator.domain.cost import CostEvent
-from orchestrator.domain.enums import CostCategory, FactorType
+from orchestrator.domain.enums import CostCategory, FactorType, ProviderStatus
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.factors import (
     FACTOR_CATALOG_V1,
@@ -87,8 +88,14 @@ _LOCK_SCOPE = "challenge:lock"
 LOCK_TTL = timedelta(seconds=30)
 
 
-class _ProviderUnavailableError(Exception):
-    """The provider failed or timed out (as opposed to the user answering wrong)."""
+@dataclass(frozen=True)
+class _Timed[R]:
+    """A factor provider call: its value (``None`` when it failed) and how it went."""
+
+    value: R | None
+    provider: str
+    status: ProviderStatus
+    latency_ms: int
 
 
 @dataclass
@@ -230,24 +237,33 @@ class ChallengeService:
 
         reference: str | None = None
         extra: dict[str, JsonValue] = {}
-        try:
-            if factor in REQUIRES_DISPATCH:
-                if state.dispatch_reference is None:  # pragma: no cover - ensure_can_verify
-                    raise ChallengeError("CHALLENGE_NOT_DISPATCHED", "no delivered code")
-                reference = state.dispatch_reference
-                passed = await self._call(self.otp.verify(reference, answer))
-            elif factor is FactorType.FACE_BIOMETRICS:
-                bio = await self._call(self.biometrics.verify(challenge.subject_id, answer))
+        call: _Timed[Any]
+        if factor in REQUIRES_DISPATCH:
+            if state.dispatch_reference is None:  # pragma: no cover - ensure_can_verify
+                raise ChallengeError("CHALLENGE_NOT_DISPATCHED", "no delivered code")
+            reference = state.dispatch_reference
+            call = await self._call(self.otp.name, self.otp.verify(reference, answer))
+            passed = call.value
+        elif factor is FactorType.FACE_BIOMETRICS:
+            call = await self._call(
+                self.biometrics.name, self.biometrics.verify(challenge.subject_id, answer)
+            )
+            if call.value is not None:
+                bio = call.value
                 passed, reference = bio.passed, bio.provider_reference
                 extra["liveness_score"] = bio.liveness_score
-            else:
-                passed = await self._call(self.password.verify(challenge.subject_id, answer))
+        else:
+            call = await self._call(
+                self.password.name, self.password.verify(challenge.subject_id, answer)
+            )
+            passed = call.value
+        if call.status is ProviderStatus.OK:
             result = AttemptResult.PASSED if passed else AttemptResult.REJECTED
-        except _ProviderUnavailableError:
+        else:
             result = AttemptResult.PROVIDER_ERROR
 
         attempt = self._attempt(
-            challenge, state.next_seq, AttemptKind.VERIFY, factor, result, now, reference
+            challenge, state.next_seq, AttemptKind.VERIFY, factor, result, now, reference, call
         )
         return await self._record(
             challenge, state, [attempt], now, audit_type="challenge_verify", extra=extra
@@ -289,22 +305,35 @@ class ChallengeService:
         attempts = await self.challenges.attempts(challenge.challenge_id)
         return derive_state(challenge, attempts, now)
 
-    async def _call(self, call: Awaitable[T]) -> T:
+    async def _call(self, provider: str, call: Awaitable[T]) -> "_Timed[T]":
+        """Call a factor provider under the factor timeout; never raises for its failure."""
+        start = time.perf_counter()
+        value: T | None = None
         try:
-            return await asyncio.wait_for(call, timeout=self.timeout_ms / 1000)
-        except (ProviderError, TimeoutError) as exc:
-            raise _ProviderUnavailableError from exc
+            value = await asyncio.wait_for(call, timeout=self.timeout_ms / 1000)
+            status = ProviderStatus.OK
+        except TimeoutError:
+            status = ProviderStatus.TIMEOUT
+        except ProviderError:
+            status = ProviderStatus.ERROR
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        return _Timed(value, provider, status, latency_ms)
 
     async def _send(
         self, challenge: Challenge, factor: FactorType, seq: int, now: datetime
     ) -> FactorAttempt:
-        try:
-            sent = await self._call(
-                self.otp.send(factor, challenge.challenge_id, challenge.subject_id, seq)
-            )
-        except _ProviderUnavailableError:
+        call = await self._call(
+            self.otp.name, self.otp.send(factor, challenge.challenge_id, challenge.subject_id, seq)
+        )
+        if call.value is None:
             return self._attempt(
-                challenge, seq, AttemptKind.DISPATCH, factor, AttemptResult.DELIVERY_FAILED, now
+                challenge,
+                seq,
+                AttemptKind.DISPATCH,
+                factor,
+                AttemptResult.DELIVERY_FAILED,
+                now,
+                call=call,
             )
         return self._attempt(
             challenge,
@@ -313,7 +342,8 @@ class ChallengeService:
             factor,
             AttemptResult.SENT,
             now,
-            sent.provider_reference,
+            call.value.provider_reference,
+            call,
         )
 
     @staticmethod
@@ -325,6 +355,7 @@ class ChallengeService:
         result: AttemptResult,
         now: datetime,
         reference: str | None = None,
+        call: "_Timed[Any] | None" = None,
     ) -> FactorAttempt:
         return FactorAttempt(
             challenge_id=challenge.challenge_id,
@@ -334,6 +365,9 @@ class ChallengeService:
             result=result,
             occurred_at=now,
             provider_reference=reference,
+            provider=call.provider if call else None,
+            provider_status=call.status if call else None,
+            latency_ms=call.latency_ms if call else None,
         )
 
     def _spec(self, factor: FactorType) -> FactorSpec:
@@ -401,6 +435,8 @@ class ChallengeService:
                 event_id=challenge.event_id,
                 payload={
                     "challenge_id": str(challenge.challenge_id),
+                    # Who triggered the provider calls below (SLA measurement, ADR-0030).
+                    "context": challenge.context.model_dump(mode="json"),
                     "attempts": [a.model_dump(mode="json") for a in new],
                     "status_before": before.status.value,
                     "status_after": after.status.value,

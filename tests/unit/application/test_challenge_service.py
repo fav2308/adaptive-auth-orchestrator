@@ -29,7 +29,13 @@ from orchestrator.domain.challenge import (
     ChallengeError,
     ChallengeNotFoundError,
 )
-from orchestrator.domain.enums import AssuranceLevel, CostCategory, FactorType, UseCase
+from orchestrator.domain.enums import (
+    AssuranceLevel,
+    CostCategory,
+    FactorType,
+    ProviderStatus,
+    UseCase,
+)
 from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
 from tests.factories import EVENT_ID, FIXED_NOW, make_context
 
@@ -335,6 +341,29 @@ async def test_timeouts_count_as_provider_failures() -> None:
         timeout_ms=10,
     )
     assert (await h2.verify(F.FACE_BIOMETRICS, "x"))["last_attempt"]["result"] == "provider_error"
+    # Each provider call is recorded with its status and latency (ADR-0030).
+    dispatches = [a for a in await h.journal.challenges.attempts(CID) if a.kind.value == "dispatch"]
+    assert {(a.provider, a.provider_status) for a in dispatches} == {
+        ("otp-sim", ProviderStatus.TIMEOUT)
+    }
+    assert all(a.latency_ms is not None and a.latency_ms >= 10 for a in dispatches)
+    (verify,) = await h2.journal.challenges.attempts(CID)
+    assert (verify.provider, verify.provider_status) == ("biometrics-sim", ProviderStatus.TIMEOUT)
+
+
+async def test_attempts_record_the_provider_call_and_the_audit_its_context() -> None:
+    h = await _harness()
+    await h.dispatch()
+    await h.verify(F.OTP_WHATSAPP, DEMO_OTP_CODE)
+    attempts = await h.journal.challenges.attempts(CID)
+    assert [(a.kind.value, a.provider, a.provider_status) for a in attempts] == [
+        ("dispatch", "otp-sim", ProviderStatus.OK),
+        ("verify", "otp-sim", ProviderStatus.OK),
+    ]
+    entries = await h.journal.audit.for_event(EVENT_ID)
+    payload: Any = entries[-1].payload
+    assert payload["context"]["cost_center"] == "CC-4120"
+    assert payload["attempts"][0]["latency_ms"] >= 0
 
 
 # --- ownership, idempotency, concurrency --------------------------------------------------
@@ -441,6 +470,8 @@ async def test_inactive_or_unknown_consumer_cannot_use_its_challenges() -> None:
 
 class _GatedBiometrics:
     """Counts provider calls; each one waits until the test lets it finish."""
+
+    name = "gated-biometrics"
 
     def __init__(self) -> None:
         self.calls = 0

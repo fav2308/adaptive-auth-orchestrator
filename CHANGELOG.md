@@ -110,6 +110,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `AAO_DECISION_TIMEOUT_MS` at startup (`SlaBudgetError`); `AAO_SLA_VERSION`,
     `AAO_DECISION_COMPUTE_RESERVE_MS`, `AAO_FACE_ENROLLMENT_TIMEOUT_MS`; the timeout settings
     become optional overrides
+  - Provider calls (ADR-0030, step 2): factor attempts record `provider`, `provider_status` and
+    `latency_ms` (migration `0014`); the challenge audit entry carries the consumption context;
+    new lake table `provider_calls`, one row per lookup, dispatch or verify (decision, shadow,
+    challenge)
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

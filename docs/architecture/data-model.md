@@ -35,7 +35,7 @@ erDiagram
 | `policy_transition` | `seq`, `version`, `from_status`, `to_status` (draft/shadow/active/retired), `approved_by`, `changed_at` |
 | `decision` | `outcome` (allow/step_up/deny/review), `required_assurance`, `selected_factor`, `policy_version`, shadow result |
 | `challenge` | `challenge_id`, `event_id` (indexed, not unique: one challenge per decision), consumption context, `subject_id`, `required_assurance`, `initial_factor`, `created_at`, `expires_at`, `max_attempts`, `max_dispatches` (immutable) |
-| `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer) |
+| `factor_attempt` | `challenge_id`, `seq`, `kind` (dispatch/verify/fallback), `factor`, `result`, `occurred_at`, `provider_reference` (never the answer), provider call (`provider`, `provider_status`, `latency_ms`; together or all `NULL`, never on a fallback; ADR-0030) |
 | `otp_suspension_event` | `suspension_event_id`, `subject_id`, `kind` (suspended/restored), `challenge_id` (face challenge) or `reviewer` (manual restore, never a suspension), `event_id`, `occurred_at`; the latest row per subject is its OTP state, it never expires (ADR-0027) |
 | `price_entry` | `price_version`, `item`, `provider`, `unit_cost_brl`, `valid_from`, `approved_by`, `loaded_at` |
 | `cost_event` | `cost_event_id`, `consumer_id`, `cost_center`, `business_unit`, `use_case`, `category` (factor/enrichment), `item`, `provider`, `quantity`, `unit_cost_brl`, `cost_brl`, `price_version`, `triggered_by_event_id`, `timestamp`, `over_budget` |
@@ -50,7 +50,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | Table | Where |
 |---|---|
 | `cost_event`, `audit_event` | Postgres `0001`; `over_budget` added in `0007` |
-| `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008); `event_id` no longer unique in `0008` |
+| `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008); `event_id` no longer unique in `0008`; provider call columns in `0014` (ADR-0030) |
 | `price_entry` | Postgres `0003` (ADR-0009) |
 | `otp_suspension_event` | Postgres `0013` (ADR-0027) |
 | `consumer_version` | Postgres `0004` (ADR-0009) |
@@ -79,7 +79,8 @@ Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `d
 | `audit_events` | `sequence`, `audit_id`, `type`, `event_id`, `recorded_at`, `hash_prev`, `hash`, `payload` (JSON) — exported, verified (ADR-0014) |
 | `decisions` | `audit_sequence`, event and context, same device, bureau and context columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow policy columns (`shadow_policy_version`, `shadow_outcome`, `shadow_diverges`; full path, ADR-0029, `NULL` in older files: `shadow_required_assurance`, `shadow_selected_factor`, `shadow_reason_codes[]`, `shadow_divergence_kind` = `none`/`stricter`/`more_permissive`/`factor`/`error`, `shadow_error`, `shadow_estimated_factor_cost_brl`, `shadow_sim_check_status`, `shadow_pix_limit_reason`), scorer v2 columns (`shadow_scorer_version`, `shadow_features_available`, `shadow_score`, `shadow_score_reason_codes[]`, `shadow_score_outcome`, `shadow_score_required_assurance`, `shadow_score_diverges`), SIM check (`sim_check_status`, `sim_days_since_change`; `NULL` when no check ran, ADR-0026), `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl` |
 | `cost_events` | every `cost_event` column plus the `audit_sequence` that recorded it |
-| `factor_attempts` | `audit_sequence`, `event_id`, `challenge_id`, `seq`, `kind`, `factor`, `result`, `occurred_at`, `provider_reference` |
+| `factor_attempts` | `audit_sequence`, `event_id`, `challenge_id`, `seq`, `kind`, `factor`, `result`, `occurred_at`, `provider_reference`, `provider`, `provider_status`, `latency_ms` (`NULL` in older files) |
+| `provider_calls` | one row per call to a provider (ADR-0030), partitioned by `called_at`: `audit_sequence`, `event_id`, `called_at`, `source` (`decision`/`shadow`/`challenge`), `operation` (`lookup`/`dispatch`/`verify`), `provider`, `service` (SLA catalog service), `status`, `latency_ms`, consumption context (`NULL` for challenge entries written before the audit carried it) |
 
 A missing provider shows as `NULL` signals. `label_*` columns are for backtests and evals only.
 The export cursor is `_export_state.json` (last audit sequence and hash).
