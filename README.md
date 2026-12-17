@@ -122,7 +122,8 @@ effects (ADR-0029); each decision row says how it diverges from the active one:
 ```bash
 python -m orchestrator.cli lake query "SELECT use_case, shadow_divergence_kind, count(*) FROM decisions GROUP BY ALL"
 ```
-After at least 14 days, the shadow report checks the promotion criteria (ADR-0029):
+After at least 14 days, the shadow report checks the promotion criteria (ADR-0029; step by
+step in [`docs/runbooks/shadow-policy-v4.md`](docs/runbooks/shadow-policy-v4.md)):
 ```bash
 python -m orchestrator.cli lake export --out data/lake-prod
 python -m orchestrator.cli policies shadow-report --lake data/lake-prod --review-capacity 40

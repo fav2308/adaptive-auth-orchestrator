@@ -56,6 +56,10 @@ Shadow plan for `policy-v4`, approved by the product owner ("Vamos conforme o re
   each criterion as pass or FAIL. Markdown, plus `--json`. It never promotes: activation
   stays `policies activate --approved-by`.
 
+- **Runbook (step 4):** `docs/runbooks/shadow-policy-v4.md` (prepare, activate v3, shadow
+  v4, demo traffic, daily monitoring, criteria, promotion, rollback), tested end to end in
+  `tests/integration/test_shadow_rollout.py`; `make shadow-report REVIEW_CAPACITY=<n>`.
+
 ## Consequences
 + The shadow shows the factor, reviews and holds v4 would produce, at no provider cost.
 + The same code decides and shadows, so a promoted policy behaves as it did in shadow, except

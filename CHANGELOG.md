@@ -100,6 +100,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `shadow_estimated_factor_cost_brl`), latency, SIM checks skipped, shadow errors; checks the
     five promotion criteria (14 days, review capacity, p95 < 300 ms, nothing more permissive,
     shadow errors under 1%)
+  - Shadow rollout runbook `docs/runbooks/shadow-policy-v4.md` and its end-to-end test (Postgres,
+    Redis, CLI, HTTP API: seed, v3 active, v4 shadow, mule / SIM swap / no-face traffic, lake
+    export, report, promotion); `make shadow-report REVIEW_CAPACITY=<n>`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
