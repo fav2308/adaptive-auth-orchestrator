@@ -33,10 +33,11 @@ from pydantic import JsonValue
 
 from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
-from orchestrator.application.enrichment import Enricher
+from orchestrator.application.enrichment import Enricher, FaceEnrollmentResult, SimCheckResult
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
 from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
+from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
@@ -57,7 +58,7 @@ from orchestrator.domain.pix_limit import (
     hold_for_review,
     limit_reason,
 )
-from orchestrator.domain.policy import PolicyResult, evaluate
+from orchestrator.domain.policy import Policy, PolicyResult, evaluate
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
@@ -98,6 +99,9 @@ class DecisionService:
     #: Rolling Pix volume per subject (ADR-0028); ``None``: a new account's window is unknown.
     pix_volume: PixVolumeStore | None = None
     pix_volume_timeout_ms: int = 20
+    #: The shadow policy's whole path (ADR-0029), after the active one; on timeout the
+    #: audit gets an error and the decision is unaffected.
+    shadow_timeout_ms: int = 50
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -126,7 +130,6 @@ class DecisionService:
         policies = self.policies.current()
         override = consumer.override_for(event.context.use_case)
         policy_result = evaluate(event, assessment, policies.active, override=override)
-        shadow = _shadow(event, assessment, policies, override, policy_result)
         shadow_score = (
             _shadow_score(
                 event,
@@ -141,56 +144,21 @@ class DecisionService:
             else None
         )
         now = self.clock()
-        decision, choice = self._finalize(event, assessment, policy_result, now)
-        decision, choice, pix_limit = await self._pix_limit(
-            event, enrichment.signals, policies, decision, choice, now
+        lookups = _Lookups(self, event, now)
+        active = await self._apply(
+            event,
+            assessment,
+            policy_result,
+            policies.active,
+            enrichment.signals,
+            lookups,
+            live=True,
         )
-        cost_events = enrichment.cost_events
-        excluded: frozenset[FactorType] = frozenset()
-        reasons: tuple[str, ...] = ()
-        otp_suspended: bool | None = None
-        if self.suspensions is not None and decision.selected_factor in OTP_FACTORS:
-            otp_suspended = is_suspended(await self.suspensions.otp_suspensions(event.subject_id))
-            if otp_suspended:
-                excluded, reasons = OTP_FACTORS, (OTP_SUSPENDED,)
-                decision, choice = self._finalize(
-                    event, assessment, policy_result, now, excluded, reasons
-                )
-        sim_check: dict[str, JsonValue] | None = None
-        rule = policies.active.sim_check
-        if rule is not None and decision.selected_factor in OTP_FACTORS:
-            check = await self.enricher.sim_check(event)
-            cost_events = (*cost_events, *check.cost_events)
-            excl, reason = sim_check_exclusions(rule, check.signal)
-            sim_check = {
-                "provider": check.outcome.provider,
-                "status": check.outcome.status.value,
-                "latency_ms": check.outcome.latency_ms,
-                "days_since_change": check.signal.days_since_change if check.signal else None,
-                "max_days": rule.max_days,
-                "excluded_factors": [f.value for f in sorted(excl)],
-            }
-            if reason is not None:
-                decision, choice = self._finalize(
-                    event, assessment, policy_result, now, excluded | excl, (*reasons, reason)
-                )
-        face_enrollment: dict[str, JsonValue] | None = None
-        enrollment_rule = policies.active.face_enrollment
-        if (
-            enrollment_rule is not None
-            and decision.selected_factor is FactorType.FACE_BIOMETRICS
-            and event.context.use_case in enrollment_rule.manual_review_without_face
-        ):
-            lookup = await self.enricher.face_enrollment(event)
-            face_enrollment = {
-                "provider": lookup.outcome.provider,
-                "status": lookup.outcome.status.value,
-                "latency_ms": lookup.outcome.latency_ms,
-                "enrolled": lookup.enrolled,
-            }
-            # No answer keeps the face challenge: it still has to be passed (never fails open).
-            if lookup.enrolled is False:
-                decision, choice = manual_review_without_face(decision), None
+        decision, choice = active.decision, active.choice
+        cost_events = (*enrichment.cost_events, *active.cost_events)
+        shadow = await self._shadow(
+            event, assessment, policies, override, enrichment.signals, lookups, decision
+        )
         enrichment_cost = sum((c.cost_brl for c in cost_events), Decimal(0)).quantize(
             Decimal("0.0001")
         )
@@ -230,10 +198,7 @@ class DecisionService:
                 "policy_result": policy_result.model_dump(mode="json"),
                 "shadow": shadow,
                 "shadow_score": shadow_score,
-                "sim_check": sim_check,
-                "otp_suspended": otp_suspended,
-                "face_enrollment": face_enrollment,
-                "pix_limit": pix_limit,
+                **active.sections,
                 "decision": decision.model_dump(mode="json"),
                 "factor_choice": choice.model_dump(mode="json") if choice else None,
                 "cost_estimate": {
@@ -254,41 +219,148 @@ class DecisionService:
         await self._count_pix(event, decision, now)
         return response
 
-    async def _pix_limit(
+    async def _apply(
         self,
         event: AuthEvent,
+        assessment: RiskAssessment,
+        result: PolicyResult,
+        policy: Policy,
         signals: Signals,
-        policies: PolicySet,
-        decision: Decision,
-        choice: FactorChoice | None,
-        now: datetime,
-    ) -> tuple[Decision, FactorChoice | None, dict[str, JsonValue] | None]:
-        """Hold a new account's Pix over its rolling limit (ADR-0028), with its audit section."""
-        rule = policies.active.new_account_pix_limit
-        age = signals.bureau.account_age_days if signals.bureau else None
-        if rule is None or event.value_brl is None or not applies(rule, event, age):
-            return decision, choice, None
-        total: Decimal | None = None
-        if self.pix_volume is not None:
-            try:
-                async with asyncio.timeout(self.pix_volume_timeout_ms / 1000):
-                    total = await self.pix_volume.total(
-                        event.subject_id, now - timedelta(hours=rule.window_hours), now
-                    )
-            except Exception:
-                logger.warning("pix volume unavailable; a new account's Pix goes to review")
-        reason = limit_reason(rule, event.value_brl, total)
-        audit: dict[str, JsonValue] = {
-            "account_age_days": age,
-            "window_hours": rule.window_hours,
-            "window_total_brl": str(total) if total is not None else None,
-            "limit_brl": str(rule.limit_brl),
-            "reason": reason,
+        lookups: "_Lookups",
+        *,
+        live: bool,
+    ) -> "_Applied":
+        """Finalize ``result`` and apply ``policy``'s rules: the same path for the active
+        policy (``live``) and the shadow one, which pays for nothing (ADR-0029).
+
+        Order: new-account Pix limit (ADR-0028), OTP suspension and SIM check before an OTP
+        (ADR-0027, ADR-0026), face enrollment before a face (ADR-0027).
+        """
+        now = lookups.now
+        decision, choice = self._finalize(event, assessment, result, now)
+        sections: dict[str, JsonValue] = {
+            "pix_limit": None,
+            "otp_suspended": None,
+            "sim_check": None,
+            "face_enrollment": None,
         }
-        if reason is None:
-            return decision, choice, audit
-        held = hold_for_review(decision, reason)
-        return held, (None if held is not decision else choice), audit
+        costs: tuple[CostEvent, ...] = ()
+
+        limit = policy.new_account_pix_limit
+        age = signals.bureau.account_age_days if signals.bureau else None
+        if limit is not None and event.value_brl is not None and applies(limit, event, age):
+            total = await lookups.pix_total(limit.window_hours)
+            reason = limit_reason(limit, event.value_brl, total)
+            sections["pix_limit"] = {
+                "account_age_days": age,
+                "window_hours": limit.window_hours,
+                "window_total_brl": str(total) if total is not None else None,
+                "limit_brl": str(limit.limit_brl),
+                "reason": reason,
+            }
+            if reason is not None:
+                held = hold_for_review(decision, reason)
+                if held is not decision:
+                    decision, choice = held, None
+
+        excluded: frozenset[FactorType] = frozenset()
+        reasons: tuple[str, ...] = ()
+        if self.suspensions is not None and decision.selected_factor in OTP_FACTORS:
+            suspended = await lookups.otp_suspended()
+            sections["otp_suspended"] = suspended
+            if suspended:
+                excluded, reasons = OTP_FACTORS, (OTP_SUSPENDED,)
+                decision, choice = self._finalize(event, assessment, result, now, excluded, reasons)
+
+        rule = policy.sim_check
+        if rule is not None and decision.selected_factor in OTP_FACTORS:
+            check = await lookups.sim_check(live=live)
+            if check is None:
+                # Shadow only, and the active decision did not ask the carrier: it is not
+                # paid for the shadow, so the SIM is assumed unchanged (ADR-0029).
+                sections["sim_check"] = {"status": SKIPPED_IN_SHADOW, "max_days": rule.max_days}
+            else:
+                if live:
+                    costs = check.cost_events
+                excl, reason = sim_check_exclusions(rule, check.signal)
+                sections["sim_check"] = {
+                    "provider": check.outcome.provider,
+                    "status": check.outcome.status.value,
+                    "latency_ms": check.outcome.latency_ms,
+                    "days_since_change": (check.signal.days_since_change if check.signal else None),
+                    "max_days": rule.max_days,
+                    "excluded_factors": [f.value for f in sorted(excl)],
+                }
+                if reason is not None:
+                    decision, choice = self._finalize(
+                        event, assessment, result, now, excluded | excl, (*reasons, reason)
+                    )
+
+        enrollment = policy.face_enrollment
+        if (
+            enrollment is not None
+            and decision.selected_factor is FactorType.FACE_BIOMETRICS
+            and event.context.use_case in enrollment.manual_review_without_face
+        ):
+            lookup = await lookups.face_enrollment()
+            sections["face_enrollment"] = {
+                "provider": lookup.outcome.provider,
+                "status": lookup.outcome.status.value,
+                "latency_ms": lookup.outcome.latency_ms,
+                "enrolled": lookup.enrolled,
+            }
+            # No answer keeps the face challenge: it still has to be passed (never fails open).
+            if lookup.enrolled is False:
+                decision, choice = manual_review_without_face(decision), None
+        return _Applied(decision, choice, costs, sections)
+
+    async def _shadow(
+        self,
+        event: AuthEvent,
+        assessment: RiskAssessment,
+        policies: PolicySet,
+        override: ConsumerPolicyOverride | None,
+        signals: Signals,
+        lookups: "_Lookups",
+        active: Decision,
+    ) -> dict[str, JsonValue] | None:
+        """What the shadow policy would decide, for the audit trail only; never raises.
+
+        It runs the whole decision path (ADR-0029) with the lookups the active decision
+        already made, under its own timeout, and never opens a challenge, bills or writes.
+        """
+        if policies.shadow is None:
+            return None
+        version = policies.shadow.version
+        try:
+            async with asyncio.timeout(self.shadow_timeout_ms / 1000):
+                result = evaluate(event, assessment, policies.shadow, override=override)
+                applied = await self._apply(
+                    event, assessment, result, policies.shadow, signals, lookups, live=False
+                )
+        except Exception as exc:
+            logger.exception("shadow policy %s failed; the decision is unaffected", version)
+            return {"policy_version": version, "error": type(exc).__name__}
+        shadow = applied.decision
+        divergence: list[JsonValue] = [
+            name
+            for name, mine, theirs in (
+                ("outcome", shadow.outcome, active.outcome),
+                ("required_assurance", shadow.required_assurance, active.required_assurance),
+                ("selected_factor", shadow.selected_factor, active.selected_factor),
+            )
+            if mine != theirs
+        ]
+        return {
+            "policy_version": version,
+            "outcome": shadow.outcome.value,
+            "required_assurance": shadow.required_assurance.name.lower(),
+            "selected_factor": shadow.selected_factor.value if shadow.selected_factor else None,
+            "reason_codes": list(shadow.reason_codes),
+            "diverges": bool(divergence),
+            "divergence": divergence,
+            **applied.sections,
+        }
 
     async def _count_pix(self, event: AuthEvent, decision: Decision, now: datetime) -> None:
         """Count a Pix that went through or was stepped up; never fails the decision."""
@@ -359,32 +431,6 @@ class DecisionService:
         }
 
 
-def _shadow(
-    event: AuthEvent,
-    assessment: RiskAssessment,
-    policies: PolicySet,
-    override: ConsumerPolicyOverride | None,
-    active: PolicyResult,
-) -> dict[str, JsonValue] | None:
-    """Evaluate the shadow policy for the audit trail; never raises."""
-    if policies.shadow is None:
-        return None
-    version = policies.shadow.version
-    try:
-        result = evaluate(event, assessment, policies.shadow, override=override)
-    except Exception as exc:
-        logger.exception("shadow policy %s failed; the decision is unaffected", version)
-        return {"policy_version": version, "error": type(exc).__name__}
-    return {
-        "policy_version": version,
-        "outcome": result.outcome.value,
-        "required_assurance": result.required_assurance.name.lower(),
-        "reason_codes": list(result.reason_codes),
-        "diverges": (result.outcome, result.required_assurance)
-        != (active.outcome, active.required_assurance),
-    }
-
-
 def _shadow_score(
     event: AuthEvent,
     signals: Signals,
@@ -417,3 +463,70 @@ def _shadow_score(
         "diverges": (result.outcome, result.required_assurance)
         != (active.outcome, active.required_assurance),
     }
+
+
+#: ``sim_check.status`` of a shadow decision that did not ask the carrier (ADR-0029).
+SKIPPED_IN_SHADOW = "skipped_in_shadow"
+
+
+@dataclass(frozen=True)
+class _Applied:
+    decision: Decision
+    choice: FactorChoice | None
+    #: Billable calls made on the way (the SIM check), active decision only.
+    cost_events: tuple[CostEvent, ...]
+    #: Audit sections: ``pix_limit``, ``otp_suspended``, ``sim_check``, ``face_enrollment``.
+    sections: dict[str, JsonValue]
+
+
+class _Lookups:
+    """Per-event reads shared by the active and the shadow decision (ADR-0029).
+
+    Each answer is read at most once; the shadow reuses what the active decision read. Only a
+    live call may ask the carrier (paid): the shadow gets ``None`` when nobody asked.
+    """
+
+    def __init__(self, service: DecisionService, event: AuthEvent, now: datetime) -> None:
+        self.service = service
+        self.event = event
+        self.now = now
+        self._pix: dict[int, Decimal | None] = {}
+        self._suspended: bool | None = None
+        self._sim: SimCheckResult | None = None
+        self._face: FaceEnrollmentResult | None = None
+
+    async def pix_total(self, window_hours: int) -> Decimal | None:
+        """Rolling Pix total, or ``None`` when the counter does not answer."""
+        if window_hours not in self._pix:
+            self._pix[window_hours] = await self._read_pix(window_hours)
+        return self._pix[window_hours]
+
+    async def _read_pix(self, window_hours: int) -> Decimal | None:
+        store = self.service.pix_volume
+        if store is None:
+            return None
+        try:
+            async with asyncio.timeout(self.service.pix_volume_timeout_ms / 1000):
+                return await store.total(
+                    self.event.subject_id, self.now - timedelta(hours=window_hours), self.now
+                )
+        except Exception:
+            logger.warning("pix volume unavailable; a new account's Pix goes to review")
+            return None
+
+    async def otp_suspended(self) -> bool:
+        if self._suspended is None:
+            store = self.service.suspensions
+            events = await store.otp_suspensions(self.event.subject_id) if store else ()
+            self._suspended = is_suspended(events)
+        return self._suspended
+
+    async def sim_check(self, *, live: bool) -> SimCheckResult | None:
+        if self._sim is None and live:
+            self._sim = await self.service.enricher.sim_check(self.event)
+        return self._sim
+
+    async def face_enrollment(self) -> FaceEnrollmentResult:
+        if self._face is None:
+            self._face = await self.service.enricher.face_enrollment(self.event)
+        return self._face
