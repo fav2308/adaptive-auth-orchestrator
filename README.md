@@ -122,6 +122,11 @@ effects (ADR-0029); each decision row says how it diverges from the active one:
 ```bash
 python -m orchestrator.cli lake query "SELECT use_case, shadow_divergence_kind, count(*) FROM decisions GROUP BY ALL"
 ```
+After at least 14 days, the shadow report checks the promotion criteria (ADR-0029):
+```bash
+python -m orchestrator.cli lake export --out data/lake-prod
+python -m orchestrator.cli policies shadow-report --lake data/lake-prod --review-capacity 40
+```
 
 ### Backtest
 Replays the labeled SYNTHETIC lake through scorer + policy candidates with the same decision code

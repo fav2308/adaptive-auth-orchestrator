@@ -94,6 +94,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     lake `decisions` gain `shadow_required_assurance`, `shadow_selected_factor`,
     `shadow_reason_codes`, `shadow_divergence_kind`, `shadow_error`, `shadow_sim_check_status`,
     `shadow_pix_limit_reason`; `/inspect` shows the shadow factor and the kind
+  - Shadow report (ADR-0029): `policies shadow-report --lake --review-capacity [--version]
+    [--json]`: divergence by use case and kind, added manual reviews (per day, peak, reason),
+    factor cost of both policies (shadow `estimated_factor_cost_brl`, lake
+    `shadow_estimated_factor_cost_brl`), latency, SIM checks skipped, shadow errors; checks the
+    five promotion criteria (14 days, review capacity, p95 < 300 ms, nothing more permissive,
+    shadow errors under 1%)
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,

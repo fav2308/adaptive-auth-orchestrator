@@ -9,6 +9,7 @@ import asyncio
 import sys
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -50,6 +51,9 @@ from orchestrator.application.backtest import SCORERS, Backtester, Candidate, re
 from orchestrator.application.clock import utc_now
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.application.otp_suspension import NotSuspendedError
+from orchestrator.application.shadow_report import ShadowCriteria
+from orchestrator.application.shadow_report import build_report as build_shadow_report
+from orchestrator.application.shadow_report import render_markdown as render_shadow_report
 from orchestrator.bootstrap import llm_client
 from orchestrator.cli_optimize import add_optimize_command, run_optimize
 from orchestrator.cli_otp import add_otp_commands, run_otp
@@ -331,6 +335,23 @@ def _backtest(args: argparse.Namespace) -> str:
     return render_markdown(report)
 
 
+def _shadow_report(args: argparse.Namespace) -> str:
+    criteria = ShadowCriteria(
+        review_capacity_per_day=args.review_capacity,
+        min_days=args.min_days,
+        max_p95_latency_ms=args.max_p95_ms,
+        max_error_rate=args.max_error_rate,
+    )
+    connection = open_lake(args.lake)
+    try:
+        report = build_shadow_report(connection, criteria, args.version)
+    finally:
+        connection.close()
+    if args.json:
+        args.json.write_text(report.model_dump_json(indent=2) + "\n")
+    return render_shadow_report(report)
+
+
 def _day_start(at: datetime) -> datetime:
     return datetime.combine(at.astimezone(UTC).date(), time(), tzinfo=UTC)
 
@@ -487,6 +508,22 @@ def _add_policy_commands(groups: "argparse._SubParsersAction[argparse.ArgumentPa
     commands.add_parser("list", help="list versions and their status")
     commands.add_parser("history", help="list every status change")
     add_optimize_command(commands)
+    report = commands.add_parser(
+        "shadow-report",
+        help="divergence, added reviews, cost and latency of a shadow policy (from the lake)",
+    )
+    report.add_argument("--lake", type=Path, default=Path("data/lake"))
+    report.add_argument("--version", help="shadow policy version (default: the latest shadowed)")
+    report.add_argument(
+        "--review-capacity",
+        type=int,
+        required=True,
+        help="manual reviews the team can absorb per day (promotion criterion)",
+    )
+    report.add_argument("--min-days", type=float, default=14.0)
+    report.add_argument("--max-p95-ms", type=int, default=300)
+    report.add_argument("--max-error-rate", type=Decimal, default=Decimal("0.01"))
+    report.add_argument("--json", type=Path, help="also write the full report as JSON")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -572,6 +609,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
     if args.group == "apikeys":
         return await _run_keys(args, url)
     if args.group == "policies":
+        if args.command == "shadow-report":
+            return _shadow_report(args)
         if args.command == "optimize":
             settings = get_settings()
             return await run_optimize(args, url, settings, llm_client(settings))
