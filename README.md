@@ -96,6 +96,9 @@ optional overrides, checked against the same budget.
 `make sla-report` measures each provider per month against its contract from the lake
 (availability, p95/p99, timeouts, factor success). It lists breaches and estimates the service
 credits to claim. It only reports: add `--fail-on-breach` to exit with code 2 for an alert.
+`make load-check` sends 1000 SYNTHETIC decisions through simulators calibrated on the
+contracts (`AAO_SIM_LATENCY_PROFILE=sla`) and checks the p95 against the budget. See the
+runbook `docs/runbooks/provider-slas.md`.
 ```bash
 python -m orchestrator.cli providers sla-report --lake data/lake --month 2026-12 --json sla.json
 ```

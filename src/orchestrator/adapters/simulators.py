@@ -8,9 +8,11 @@ import asyncio
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
 from orchestrator.domain.sim_check import SimSignal
+from orchestrator.domain.sla import ProviderSla, SlaCatalog, SlaService
 from orchestrator.ports.providers import ProviderError
 
 
@@ -20,11 +22,69 @@ def stable_unit(*parts: object) -> float:
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
+#: A healthy simulated provider answers within this share of its contracted p95 and p99.
+SLA_HEADROOM = 0.9
+
+
+@dataclass(frozen=True)
+class LatencyProfile:
+    """Latency distribution of a simulated service (ADR-0030, step 4).
+
+    Piecewise linear quantile function through (0, min), (0.5, p50), (0.95, p95), (0.99, p99)
+    and (1, max): a uniform draw ``u`` maps to a latency, so the simulated p95 and p99 are the
+    profile's by construction.
+    """
+
+    min_ms: float
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+
+    def __post_init__(self) -> None:
+        points = (self.min_ms, self.p50_ms, self.p95_ms, self.p99_ms, self.max_ms)
+        if self.min_ms < 0 or any(a > b for a, b in pairwise(points)):
+            msg = "latency quantiles must be >= 0 and non-decreasing"
+            raise ValueError(msg)
+
+    @classmethod
+    def from_sla(cls, sla: ProviderSla, headroom: float = SLA_HEADROOM) -> "LatencyProfile":
+        """A provider that keeps its contract with a margin: p95 and p99 at ``headroom``.
+
+        The slowest call stays under the p99 timeout, so a healthy simulator never times out.
+        """
+        p95, p99 = sla.p95_ms * headroom, sla.p99_ms * headroom
+        return cls(
+            min_ms=p95 * 0.2,
+            p50_ms=p95 * 0.5,
+            p95_ms=p95,
+            p99_ms=p99,
+            max_ms=p99 + (sla.p99_ms - p99) / 2,
+        )
+
+    def at(self, u: float) -> float:
+        knots = ((0.0, self.min_ms), (0.5, self.p50_ms), (0.95, self.p95_ms), (0.99, self.p99_ms))
+        segments = list(pairwise((*knots, (1.0, self.max_ms))))
+        (q0, v0), (q1, v1) = next((seg for seg in segments if u <= seg[1][0]), segments[-1])
+        return v0 + (v1 - v0) * (u - q0) / (q1 - q0)
+
+
+def calibrated_profiles(catalog: SlaCatalog) -> dict[str, LatencyProfile]:
+    """One profile per contracted service, keyed by the service (``SlaService`` value)."""
+    return {sla.service.value: LatencyProfile.from_sla(sla) for sla in catalog.providers}
+
+
 @dataclass(frozen=True)
 class SimulatorConfig:
+    """``latency_ms`` is a fixed delay; a service with a profile samples its latency instead."""
+
     latency_ms: int = 0
     failure_rate: float = 0.0
     seed: int = 0
+    #: Per service (``SlaService`` value): calibrated from the SLA catalog (ADR-0030).
+    profiles: Mapping[str, LatencyProfile] = field(default_factory=dict)
+    #: Multiplies sampled latencies: above 1 simulates a provider slower than its contract.
+    latency_scale: float = 1.0
 
     def __post_init__(self) -> None:
         if self.latency_ms < 0:
@@ -33,13 +93,29 @@ class SimulatorConfig:
         if not 0.0 <= self.failure_rate <= 1.0:
             msg = "failure_rate must be in [0, 1]"
             raise ValueError(msg)
+        if self.latency_scale <= 0:
+            msg = "latency_scale must be > 0"
+            raise ValueError(msg)
+
+    def latency_for(self, provider: str, service: str | None, key: str) -> float:
+        """Milliseconds a call waits: sampled per key when the service has a profile."""
+        profile = self.profiles.get(service) if service else None
+        if profile is None:
+            return float(self.latency_ms)
+        u = stable_unit(self.seed, provider, "latency", service, key)
+        return profile.at(u) * self.latency_scale
 
 
 async def simulate_call(
-    config: SimulatorConfig, provider: str, key: str, failing_keys: frozenset[str]
+    config: SimulatorConfig,
+    provider: str,
+    key: str,
+    failing_keys: frozenset[str],
+    service: str | None = None,
 ) -> None:
-    if config.latency_ms:
-        await asyncio.sleep(config.latency_ms / 1000)
+    latency_ms = config.latency_for(provider, service, key)
+    if latency_ms:
+        await asyncio.sleep(latency_ms / 1000)
     if key in failing_keys:
         msg = f"{provider}: simulated outage for a pinned key"
         raise ProviderError(msg)
@@ -60,7 +136,9 @@ class DeviceFingerprintSimulator:
     billable_item: str = "device_lookup"
 
     async def lookup(self, device_id: str) -> DeviceSignals:
-        await simulate_call(self.config, self.name, device_id, self.failing_keys)
+        await simulate_call(
+            self.config, self.name, device_id, self.failing_keys, SlaService.DEVICE_LOOKUP
+        )
         if device_id in self.overrides:
             return self.overrides[device_id]
         u = stable_unit(self.config.seed, self.name, "profile", device_id)
@@ -83,7 +161,9 @@ class BureauSimulator:
     billable_item: str = "bureau_check"
 
     async def check(self, subject_id: str) -> BureauSignals:
-        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        await simulate_call(
+            self.config, self.name, subject_id, self.failing_keys, SlaService.BUREAU_CHECK
+        )
         if subject_id in self.overrides:
             return self.overrides[subject_id]
         u = stable_unit(self.config.seed, self.name, "profile", subject_id)
@@ -110,7 +190,9 @@ class SimSwapSimulator:
     billable_item: str = "sim_swap_check"
 
     async def last_change(self, subject_id: str) -> SimSignal:
-        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        await simulate_call(
+            self.config, self.name, subject_id, self.failing_keys, SlaService.SIM_SWAP_CHECK
+        )
         if subject_id in self.overrides:
             return self.overrides[subject_id]
         u = stable_unit(self.config.seed, self.name, "profile", subject_id)

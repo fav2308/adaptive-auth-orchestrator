@@ -13,6 +13,7 @@ from uuid import UUID
 from orchestrator.adapters.simulators import SimulatorConfig, simulate_call, stable_unit
 from orchestrator.domain.enums import FactorType
 from orchestrator.domain.factor_results import BiometricVerification, OtpDispatch
+from orchestrator.domain.sla import SlaService
 from orchestrator.ports.providers import ProviderError
 
 #: SYNTHETIC demo secrets. Never real credentials.
@@ -38,6 +39,8 @@ class OtpSimulator:
     unavailable_channels: frozenset[FactorType] = frozenset()
     name: str = "otp-sim"
     channels: frozenset[FactorType] = _OTP_CHANNELS
+    #: The verify API is not per channel: its latency follows the slower channel's contract.
+    verify_service: str = FactorType.OTP_SMS.value
 
     async def send(
         self, channel: FactorType, challenge_id: UUID, subject_id: str, seq: int
@@ -46,7 +49,7 @@ class OtpSimulator:
             msg = f"{self.name} does not deliver {channel}"
             raise ValueError(msg)
         key = f"send:{channel}:{challenge_id}:{seq}"
-        await simulate_call(self.config, self.name, key, frozenset())
+        await simulate_call(self.config, self.name, key, frozenset(), channel.value)
         if channel in self.unavailable_channels:
             msg = f"{self.name}: {channel} is unavailable"
             raise ProviderError(msg)
@@ -54,7 +57,13 @@ class OtpSimulator:
         return OtpDispatch(channel=channel, provider_reference=reference)
 
     async def verify(self, provider_reference: str, code: str) -> bool:
-        await simulate_call(self.config, self.name, f"verify:{provider_reference}", frozenset())
+        await simulate_call(
+            self.config,
+            self.name,
+            f"verify:{provider_reference}",
+            frozenset(),
+            self.verify_service,
+        )
         if not provider_reference.startswith("otp-"):
             return False
         return hmac.compare_digest(code.encode(), self.accepted_code.encode())
@@ -80,11 +89,15 @@ class BiometricsSimulator:
 
     async def enrolled(self, subject_id: str) -> bool:
         """Whether a face is enrolled for the subject (``failing_keys`` match subject ids too)."""
-        await simulate_call(self.config, self.name, subject_id, self.failing_keys)
+        await simulate_call(
+            self.config, self.name, subject_id, self.failing_keys, SlaService.FACE_ENROLLMENT
+        )
         return subject_id not in self.not_enrolled
 
     async def verify(self, subject_id: str, capture_reference: str) -> BiometricVerification:
-        await simulate_call(self.config, self.name, capture_reference, self.failing_keys)
+        await simulate_call(
+            self.config, self.name, capture_reference, self.failing_keys, FactorType.FACE_BIOMETRICS
+        )
         u = stable_unit(self.config.seed, self.name, "match", subject_id, capture_reference)
         passed = self.overrides.get(capture_reference, u < self.pass_rate)
         liveness = 0.85 + 0.15 * u if passed else 0.5 * u

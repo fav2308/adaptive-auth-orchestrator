@@ -118,6 +118,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     p95/p99, timeout rate and factor success against the contract in force, breaches and
     estimated service credits (never in the ledger); `--month`, `--sla-version`,
     `--min-calls`, `--fail-on-breach` (exit 2), `--json`; `make sla-report`
+  - Simulators calibrated on the SLA catalog (ADR-0030, step 4): per-service latency profiles
+    (p95/p99 at 90% of the contract, never reaching the timeout), `AAO_SIM_LATENCY_PROFILE`
+    (`fixed` | `sla`), `AAO_SIM_LATENCY_SCALE`; `providers load-check` (decision p95 under
+    SYNTHETIC load, degraded decisions, exit 2 over budget), `make load-check`; runbook
+    `docs/runbooks/provider-slas.md`; `providers` commands moved to `cli_providers.py`
 - Phase 2: factors, policy and FinOps:
   - Step-up challenges (ADR-0008): immutable challenge plus append-only attempts; OTP
     (WhatsApp/SMS), biometrics and transactional password ports with simulators; 3 attempts,
