@@ -42,6 +42,8 @@ There is no hosted instance: you run it on a machine of yours, with Docker Compo
    $cli operators create --operator fabio --role finops --approved-by <you>
    $cli apikeys create --consumer <consumer_id> --approved-by <you>
    ```
+   The API reloads keys from Postgres every `AAO_CATALOG_REFRESH_SECONDS` (30 s by default),
+   so a new key works within that time, and so does a revocation.
 4. Put the two operator keys in `deploy/.env` (`AAO_ANALYST_OPERATOR_KEY`,
    `AAO_FINOPS_OPERATOR_KEY`), then run the same `up -d --wait` again. Only the dashboards
    restart.
