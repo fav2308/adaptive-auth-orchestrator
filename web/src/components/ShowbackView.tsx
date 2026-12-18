@@ -16,6 +16,7 @@ import type {
   ShowbackLine,
   ShowbackReport,
 } from "@/lib/types";
+import { TableWrap } from "./TableWrap";
 
 const CATEGORIES: CostCategory[] = ["factor", "enrichment", "llm"];
 /** Business unit the API uses for spend whose cost center has no active consumer any more. */
@@ -174,7 +175,7 @@ function CategoryMatrix({
       <h2 className="section-title" id="matrix-title">
         {t.showback.matrix.title}
       </h2>
-      <div className="table-wrap">
+      <TableWrap label={t.showback.matrix.title}>
         <table className="table" aria-labelledby="matrix-title">
           <thead>
             <tr>
@@ -208,7 +209,7 @@ function CategoryMatrix({
             })}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
     </section>
   );
 }
@@ -264,7 +265,7 @@ function CostCenterCard({
 function LinesTable({ lines, t, locale }: { lines: ShowbackLine[]; t: Messages; locale: Locale }) {
   const useCases = t.showback.useCase as Record<string, string>;
   return (
-    <div className="table-wrap">
+    <TableWrap label={format(t.showback.lines.summary, { count: lines.length })}>
       <table className="table table--compact">
         <thead>
           <tr>
@@ -309,7 +310,7 @@ function LinesTable({ lines, t, locale }: { lines: ShowbackLine[]; t: Messages; 
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }
 
@@ -324,7 +325,7 @@ function LlmCosts({ report, t, locale }: { report: AgentCostReport; t: Messages;
       ) : (
         <>
           <p className="muted">{format(t.llm.note, { runs: report.runs })}</p>
-          <div className="table-wrap">
+          <TableWrap label={t.llm.title}>
             <table className="table" aria-labelledby="llm-title">
               <thead>
                 <tr>
@@ -374,7 +375,7 @@ function LlmCosts({ report, t, locale }: { report: AgentCostReport; t: Messages;
                 </tr>
               </tfoot>
             </table>
-          </div>
+          </TableWrap>
         </>
       )}
     </section>

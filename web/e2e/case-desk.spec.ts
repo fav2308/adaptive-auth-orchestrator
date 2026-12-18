@@ -8,7 +8,7 @@ import { shortcutsReady } from "./ready";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     for (const screen of ["home", "reviews", "case"]) {
-      localStorage.setItem(`aao.tour.v1.analyst.${screen}`, "seen");
+      localStorage.setItem(`aao.tour.v2.analyst.${screen}`, "seen");
     }
   });
 });

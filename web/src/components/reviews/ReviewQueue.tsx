@@ -6,6 +6,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import type { CaseSummary } from "@/lib/types";
 
 import { Icon } from "../Icon";
+import { TableWrap } from "../TableWrap";
 
 interface Props {
   cases: CaseSummary[];
@@ -51,7 +52,7 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
       {cases.length === 0 ? (
         <p className="empty">{t.reviews.empty}</p>
       ) : (
-        <div className="table-wrap" data-tour="queue">
+        <TableWrap label={t.reviews.title} tour="queue">
           <table className="table" aria-labelledby="queue-title">
             <caption id="queue-title" className="sr-only">
               {t.reviews.title}
@@ -128,7 +129,7 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
               })}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
     </>
   );

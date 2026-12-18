@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { TraceView } from "@/components/decisions/TraceView";
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { shortId } from "@/components/reviews/ReviewQueue";
 import { PageBar } from "@/components/shell/PageBar";
 import { format } from "@/i18n/messages";
@@ -33,9 +34,11 @@ export default async function TracePage({ params }: { params: Promise<{ eventId:
           { label: t.nav.decisions, href: "/decisions" },
           { label: format(t.trace.title, { event: shortId(trace.event_id) }) },
         ]}
+        tour={{ role: operator.role, screen: "trace" }}
         t={t}
       />
       <TraceView trace={trace} t={t} locale={locale} />
+      <HelpPanel screen="trace" t={t} />
     </>
   );
 }

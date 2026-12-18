@@ -1,6 +1,7 @@
 import { format, type Locale, type Messages } from "@/i18n/messages";
 import { formatBRL, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
 import type { CaseHistory } from "@/lib/types";
+import { TableWrap } from "../TableWrap";
 
 interface Props {
   /** Null when the API could not answer: the case stays usable without it. */
@@ -40,7 +41,7 @@ export function CustomerHistory({ history, now, t, locale }: Props) {
               <dd>{formatNumber(history.summary.devices, locale)}</dd>
             </div>
           </dl>
-          <div className="table-wrap">
+          <TableWrap label={h.title}>
             <table className="table table--compact">
               <thead>
                 <tr>
@@ -91,7 +92,7 @@ export function CustomerHistory({ history, now, t, locale }: Props) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
           {history.truncated && (
             <p className="muted">{format(h.truncated, { count: history.items.length })}</p>
           )}

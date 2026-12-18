@@ -52,3 +52,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0046 | Overview metrics per role and the North Star | Accepted |
 | 0047 | Cost explorer: daily series, forecast per cost center, cost per item | Accepted |
 | 0048 | Read-only policy viewer | Accepted |
+| 0049 | Tour v2 for the redesigned screens, and an accessibility gate in CI | Accepted |

@@ -33,7 +33,9 @@ test("analyst: home, queue and case tours open once, replay and can be skipped",
     [
       "Boas-vindas, analista de fraude",
       "Quem você é aqui",
+      "Busca e comandos",
       "Idioma",
+      "A visão geral da fila",
       "Fila de revisão",
       "Como funciona",
     ],
@@ -67,6 +69,7 @@ test("analyst: home, queue and case tours open once, replay and can be skipped",
       "Prazo deste caso",
       "Os fatos da decisão",
       "Por que o score",
+      "O histórico do cliente",
       "O parecer do agente é uma sugestão",
       "O veredito é seu e é final",
     ],
@@ -75,9 +78,9 @@ test("analyst: home, queue and case tours open once, replay and can be skipped",
 
   const seen = await page.evaluate(() => Object.keys(localStorage).sort());
   expect(seen).toEqual([
-    "aao.tour.v1.analyst.case",
-    "aao.tour.v1.analyst.home",
-    "aao.tour.v1.analyst.reviews",
+    "aao.tour.v2.analyst.case",
+    "aao.tour.v2.analyst.home",
+    "aao.tour.v2.analyst.reviews",
   ]);
 });
 
@@ -86,7 +89,17 @@ test("finops: home and showback tours in English", async ({ page, context }) => 
   await page.goto(FINOPS);
   await walk(
     page,
-    ["Welcome, FinOps", "Who you are here", "Language", "Showback", "Budgets", "LLM cost", "How it works"],
+    [
+      "Welcome, FinOps",
+      "Who you are here",
+      "Search and commands",
+      "Language",
+      "The month at a glance",
+      "Showback",
+      "Budgets",
+      "LLM cost",
+      "How it works",
+    ],
     en,
   );
 
@@ -96,6 +109,7 @@ test("finops: home and showback tours in English", async ({ page, context }) => 
     [
       "The month",
       "Totals",
+      "The cost explorer",
       "Who pays each cost",
       "Budgets and alerts",
       "Frozen price",
@@ -115,4 +129,23 @@ test("finops: home and showback tours in English", async ({ page, context }) => 
   await page.getByRole("link", { name: "See the glossary" }).click();
   await expect(page.getByRole("heading", { name: "Glossary" })).toBeVisible();
   await expect(page.getByText("Attribution to the trigger")).toBeVisible();
+});
+
+test("both roles: decisions, trace and policies have their own tours", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("aao.tour.v2.analyst.home", "seen"));
+  await page.goto(`${ANALYST}/decisions`);
+  await walk(page, ["Filtros", "Toda decisão", "Como funciona"], pt);
+
+  await page.goto(`${ANALYST}/decisions/${EVENT_ID}`);
+  await walk(page, ["O resumo da decisão", "Etapa por etapa", "Como funciona"], pt);
+
+  await page.goto(`${ANALYST}/policies`);
+  await walk(
+    page,
+    ["O que a sombra mudaria", "Faixas com o piso", "Regras gerais", "Como funciona"],
+    pt,
+  );
+
+  await page.goto(`${FINOPS}/policies`);
+  await expect(title(page)).toHaveText("O que a sombra mudaria");
 });

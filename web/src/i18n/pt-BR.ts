@@ -699,6 +699,54 @@ export const ptBR = {
     close: "Pular o tour",
     progress: "{{current}} de {{total}}",
     steps: {
+      palette: {
+        title: "Busca e comandos",
+        body: "Ctrl ou ⌘ + K abre a busca: casos na fila, consumidores, centros de custo e comandos. O ? mostra os atalhos de teclado; nenhum atalho registra um veredito sozinho.",
+      },
+      overviewAnalyst: {
+        title: "A visão geral da fila",
+        body: "Quantos casos esperam, quantos Pix retidos vencem nos próximos 5 minutos, os vereditos recentes e o resultado das decisões no período. Tudo vem da trilha de auditoria.",
+      },
+      overviewFinops: {
+        title: "A visão geral do mês",
+        body: "Autenticações seguras por real: decisões permitidas sem fricção mais desafios aprovados, divididas pelo gasto. Ao lado, o gasto no ritmo do orçamento e os centros de custo mais perto do limite.",
+      },
+      history: {
+        title: "O histórico do cliente",
+        body: "As decisões anteriores do mesmo cliente, sem identificá-lo, com os vereditos já dados. Ajuda a ver um padrão; não muda o score.",
+      },
+      explorer: {
+        title: "O explorador de custos",
+        body: "O mês dia a dia por categoria, a previsão de cada centro de custo e o custo de cada item cobrado. A previsão é uma linha reta no ritmo do mês: nada é gravado e nenhuma decisão muda.",
+      },
+      decisionsFilters: {
+        title: "Filtros",
+        body: "Filtre por período, caso de uso, resultado, consumidor, centro de custo, reason code ou faixa de score. Os filtros ficam na URL, para compartilhar a mesma busca.",
+      },
+      decisionsList: {
+        title: "Toda decisão",
+        body: "A mais recente primeiro, com o tempo e o custo. Abra uma para ver o trace: cada etapa na ordem em que rodou.",
+      },
+      traceKpis: {
+        title: "O resumo da decisão",
+        body: "O tempo total, o tempo medido por etapa e o custo registrado. O custo do fator é uma estimativa: ele só é cobrado quando o desafio acontece.",
+      },
+      timeline: {
+        title: "Etapa por etapa",
+        body: "Cada barra é uma etapa; os provedores rodam em paralelo dentro do enriquecimento. Abaixo, cada etapa com os seus eventos de custo, de quem disparou a chamada.",
+      },
+      policyShadow: {
+        title: "O que a sombra mudaria",
+        body: "A versão sombra roda ao lado da ativa só para comparar. Aqui aparecem as faixas de score, as configurações e as regras que mudariam se ela fosse ativada.",
+      },
+      policyUseCases: {
+        title: "Faixas com o piso",
+        body: "Cada caso de uso mostra o resultado de cada score depois do piso de segurança, que fica no código e nenhuma política de consumidor afrouxa. A tabela marca onde o piso endureceu a política.",
+      },
+      policyRules: {
+        title: "Regras gerais",
+        body: "As regras que valem para todos os casos de uso, na ordem em que a decisão as aplica. Esta tela só lê: registrar, rodar em sombra e ativar são feitos pela CLI, com um aprovador nomeado.",
+      },
       welcomeAnalyst: {
         title: "Boas-vindas, analista de fraude",
         body: "Aqui você entende as decisões do orquestrador e revisa os casos que foram para revisão manual. Use as setas do teclado para navegar e Esc para sair; o botão Tour guiado repete este passeio.",
@@ -797,6 +845,21 @@ export const ptBR = {
     title: "Como funciona",
     glossaryLink: "Ver o glossário",
     screens: {
+      decisions: [
+        "Toda decisão do orquestrador vem da trilha de auditoria, que é só de inclusão.",
+        "Score determinístico mais política versionada: a mesma entrada dá a mesma decisão.",
+        "O custo de cada decisão vai para o consumidor que a disparou.",
+      ],
+      trace: [
+        "O tempo de cada etapa foi medido na decisão; decisões antigas mostram só o tempo dos provedores.",
+        "Um fator só é cobrado quando o desafio acontece: antes disso, o custo é estimado.",
+        "Nenhum LLM participa da decisão; uma explicação, se houver, foi gerada depois.",
+      ],
+      policies: [
+        "Esta tela só lê. Registrar, rodar em sombra e ativar uma política são feitos pela CLI, com um aprovador nomeado.",
+        "O piso de segurança de cada caso de uso fica no código; nenhuma política de consumidor o afrouxa.",
+        "A versão sombra só é comparada: nenhuma decisão segue o resultado dela.",
+      ],
       home: [
         "Cada painel atende a um perfil: analista de fraude ou FinOps.",
         "A chave de operador fica só no servidor; o navegador nunca a recebe.",

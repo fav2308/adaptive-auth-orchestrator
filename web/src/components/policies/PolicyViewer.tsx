@@ -21,6 +21,7 @@ import type {
 
 import { formatShare, OUTCOMES } from "../dashboards/charts";
 import { Icon } from "../Icon";
+import { TableWrap } from "../TableWrap";
 
 function range(from: number, to: number): string {
   return from === to ? String(from) : `${from}–${to}`;
@@ -108,7 +109,7 @@ export function PolicyViewer({
           locale={locale}
         />
       )}
-      <section aria-labelledby="policy-use-cases">
+      <section aria-labelledby="policy-use-cases" data-tour="use-cases">
         <h2 className="section-title" id="policy-use-cases">
           {p.useCases}
         </h2>
@@ -285,7 +286,11 @@ function Rules({
 }) {
   const r = t.policies.rules;
   return (
-    <section className="panel policy-rules" aria-labelledby="policy-rules">
+    <section
+      className="panel policy-rules"
+      aria-labelledby="policy-rules"
+      data-tour="rules"
+    >
       <h2 className="section-title" id="policy-rules">
         {r.title}
       </h2>
@@ -325,7 +330,11 @@ function ShadowChanges({
     settings.length === 0 &&
     rules.length === 0;
   return (
-    <section className="panel policy-shadow" aria-labelledby="policy-shadow">
+    <section
+      className="panel policy-shadow"
+      aria-labelledby="policy-shadow"
+      data-tour="shadow"
+    >
       <h2 className="section-title" id="policy-shadow">
         {format(s.title, { version: shadow.version })}
       </h2>
@@ -341,7 +350,7 @@ function ShadowChanges({
           {overview.changes.length === 0 ? (
             <p className="muted">{s.noScores}</p>
           ) : (
-            <div className="table-wrap">
+            <TableWrap label={s.scores}>
               <table className="table table--compact">
                 <caption className="sr-only">{s.scores}</caption>
                 <thead>
@@ -363,7 +372,7 @@ function ShadowChanges({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
           )}
           {settings.length > 0 && (
             <>

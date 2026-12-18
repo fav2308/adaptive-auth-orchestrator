@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import { AnalystDashboard } from "@/components/dashboards/AnalystDashboard";
+import { FinopsDashboard } from "@/components/dashboards/FinopsDashboard";
+import { DecisionList } from "@/components/decisions/DecisionList";
+import { TraceView } from "@/components/decisions/TraceView";
 import { Glossary } from "@/components/Glossary";
+import { PolicyViewer } from "@/components/policies/PolicyViewer";
 import { HelpPanel } from "@/components/HelpPanel";
 import { RoleHome } from "@/components/RoleHome";
 import { CaseView } from "@/components/reviews/CaseView";
@@ -25,7 +30,19 @@ import {
   type TourScreen,
 } from "@/tour/tours";
 
-import { caseDetail, caseSummary, LLM, OPINION, SHOWBACK } from "./fixtures";
+import {
+  analystOverview,
+  caseDetail,
+  caseSummary,
+  costExplorer,
+  decisionRow,
+  decisionTrace,
+  finopsOverview,
+  LLM,
+  OPINION,
+  policyOverview,
+  SHOWBACK,
+} from "./fixtures";
 
 const drive = vi.fn();
 const driverFactory = vi.fn<(config: unknown) => { drive: typeof drive }>(() => ({ drive }));
@@ -53,7 +70,21 @@ function page(role: OperatorRole, screen: TourScreen, t: Messages, locale: Local
     </>
   );
   const body = {
-    home: <RoleHome operator={{ operator_id: "op", role }} t={t} />,
+    home: (
+      <RoleHome operator={{ operator_id: "op", role }} t={t}>
+        {role === "analyst" ? (
+          <AnalystDashboard
+            overview={analystOverview()}
+            queue={[caseSummary()]}
+            now={NOW}
+            t={t}
+            locale={locale}
+          />
+        ) : (
+          <FinopsDashboard overview={finopsOverview()} showback={SHOWBACK} t={t} locale={locale} />
+        )}
+      </RoleHome>
+    ),
     reviews: (
       <ReviewQueue cases={[caseSummary()]} now={NOW} recorded={null} t={t} locale={locale} />
     ),
@@ -71,8 +102,26 @@ function page(role: OperatorRole, screen: TourScreen, t: Messages, locale: Local
       />
     ),
     showback: (
-      <ShowbackView data={SHOWBACK} llm={LLM} currentPeriod="2026-12" t={t} locale={locale} />
+      <ShowbackView
+        data={SHOWBACK}
+        llm={LLM}
+        costs={costExplorer()}
+        currentPeriod="2026-12"
+        t={t}
+        locale={locale}
+      />
     ),
+    decisions: (
+      <DecisionList
+        page={{ items: [decisionRow()], limit: 50, next_before: null }}
+        filters={{}}
+        now={NOW}
+        t={t}
+        locale={locale}
+      />
+    ),
+    trace: <TraceView trace={decisionTrace()} t={t} locale={locale} />,
+    policies: <PolicyViewer overview={policyOverview()} t={t} locale={locale} />,
   }[screen];
   return (
     <>
@@ -92,8 +141,14 @@ describe("tour definitions", () => {
       ["analyst", "home"],
       ["analyst", "reviews"],
       ["analyst", "case"],
+      ["analyst", "decisions"],
+      ["analyst", "trace"],
+      ["analyst", "policies"],
       ["finops", "home"],
       ["finops", "showback"],
+      ["finops", "decisions"],
+      ["finops", "trace"],
+      ["finops", "policies"],
     ]);
   });
 
@@ -144,6 +199,11 @@ describe("tour definitions", () => {
     expect(text("finops", "showback")).toMatch(/80% e 100%/);
     expect(text("finops", "showback")).toContain("CSV");
     expect(text("finops", "showback")).toMatch(/LLM/);
+    expect(text("finops", "showback")).toMatch(/linha reta/);
+    expect(text("analyst", "policies")).toMatch(/CLI, com um aprovador nomeado/);
+    expect(text("finops", "policies")).toBe(text("analyst", "policies"));
+    expect(text("analyst", "trace")).toMatch(/estimativa/);
+    expect(text("analyst", "decisions")).toMatch(/URL/);
   });
 });
 

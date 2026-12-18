@@ -107,7 +107,7 @@ export function TraceView({ trace, t, locale }: Props) {
         </div>
       </header>
 
-      <dl className="kpis" aria-label={tr.kpis.label}>
+      <dl className="kpis" aria-label={tr.kpis.label} data-tour="trace-kpis">
         <Kpi label={tr.kpis.latency}>
           {trace.latency_ms === null ? tr.kpis.notMeasured : formatMs(trace.latency_ms, locale)}
         </Kpi>

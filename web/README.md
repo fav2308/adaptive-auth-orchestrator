@@ -62,3 +62,9 @@ change: score ranges, settings and rules. Registering, shadowing and activating 
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.
+Tours are at version 2 (ADR-0049). Home, reviews, case, showback, decisions, trace and
+policies each have one; every screen has a "How it works" panel.
+
+**Accessibility** (ADR-0049): `e2e/a11y.spec.ts` runs axe-core (WCAG 2.2 A and AA) on every
+screen of each role, in both themes, with the table views open; any violation fails CI. A table
+that scrolls sideways goes in `TableWrap`, so a keyboard can reach it.

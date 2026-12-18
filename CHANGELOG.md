@@ -100,6 +100,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     per use case the bands with the floor as a 0–100 ribbon plus a table, the floor, the
     fail-safe and high-value rules; the policy-wide rules in words; with a shadow, the score
     ranges, settings and rules activating it would change. Read-only
+  - Dashboard redesign, step D8: tour v2 (ADR-0049). Home gains the palette and overview
+    steps, the case gains the history, showback gains the cost explorer; decisions, trace and
+    policies get their own tours and help panels. axe-core audit of every screen per role and
+    theme (WCAG 2.2 AA) in CI; fixed keyboard access to scrolling tables and a contrast issue
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

@@ -701,6 +701,54 @@ export const enUS: Messages = {
     close: "Skip the tour",
     progress: "{{current}} of {{total}}",
     steps: {
+      palette: {
+        title: "Search and commands",
+        body: "Ctrl or ⌘ + K opens the search: cases in the queue, consumers, cost centers and commands. ? shows the keyboard shortcuts; no shortcut records a verdict on its own.",
+      },
+      overviewAnalyst: {
+        title: "The queue at a glance",
+        body: "How many cases wait, how many held Pix are due in the next 5 minutes, the recent verdicts and the outcome of the decisions in the period. It all comes from the audit trail.",
+      },
+      overviewFinops: {
+        title: "The month at a glance",
+        body: "Secured authentications per real: decisions allowed without friction plus passed challenges, divided by the spend. Next to it, the spend against the budget pace and the cost centers closest to their limit.",
+      },
+      history: {
+        title: "The customer's history",
+        body: "The same customer's earlier decisions, without identifying them, with the verdicts already given. It helps spot a pattern; it does not change the score.",
+      },
+      explorer: {
+        title: "The cost explorer",
+        body: "The month day by day by category, each cost center's forecast and the cost of each billed item. The forecast is a straight line at the month's pace: nothing is recorded and no decision changes.",
+      },
+      decisionsFilters: {
+        title: "Filters",
+        body: "Filter by period, use case, outcome, consumer, cost center, reason code or score range. The filters stay in the URL, to share the same search.",
+      },
+      decisionsList: {
+        title: "Every decision",
+        body: "Most recent first, with its time and cost. Open one to see its trace: each step in the order it ran.",
+      },
+      traceKpis: {
+        title: "The decision in short",
+        body: "The total time, the time measured per step and the recorded cost. The factor's cost is an estimate: it is billed only when the challenge happens.",
+      },
+      timeline: {
+        title: "Step by step",
+        body: "Each bar is a step; the providers run in parallel inside enrichment. Below, each step with its cost events, charged to whoever triggered the call.",
+      },
+      policyShadow: {
+        title: "What the shadow would change",
+        body: "The shadow version runs next to the active one only to compare. Here are the score ranges, settings and rules that would change if it were activated.",
+      },
+      policyUseCases: {
+        title: "Bands with the floor",
+        body: "Each use case shows the outcome of each score after the security floor, which lives in code and no consumer policy loosens. The table marks where the floor made the policy stricter.",
+      },
+      policyRules: {
+        title: "Policy-wide rules",
+        body: "The rules that apply to every use case, in the order the decision applies them. This screen only reads: registering, shadowing and activating are done in the CLI, with a named approver.",
+      },
       welcomeAnalyst: {
         title: "Welcome, fraud analyst",
         body: "Here you understand the orchestrator's decisions and review the cases sent to manual review. Use the arrow keys to move and Esc to leave; the Guided tour button replays this tour.",
@@ -799,6 +847,21 @@ export const enUS: Messages = {
     title: "How it works",
     glossaryLink: "See the glossary",
     screens: {
+      decisions: [
+        "Every decision of the orchestrator comes from the audit trail, which is append-only.",
+        "Deterministic score plus versioned policy: the same input gives the same decision.",
+        "Each decision's cost goes to the consumer that triggered it.",
+      ],
+      trace: [
+        "Each step's time was measured during the decision; older decisions show only the providers' times.",
+        "A factor is billed only when the challenge happens: before that, its cost is estimated.",
+        "No LLM takes part in the decision; an explanation, if any, was generated afterwards.",
+      ],
+      policies: [
+        "This screen only reads. Registering, shadowing and activating a policy are done in the CLI, with a named approver.",
+        "Each use case's security floor lives in code; no consumer policy loosens it.",
+        "The shadow version is only compared: no decision follows its result.",
+      ],
       home: [
         "Each dashboard serves one role: fraud analyst or FinOps.",
         "The operator key stays on the server; the browser never receives it.",
