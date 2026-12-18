@@ -1,61 +1,45 @@
-// Turn the walkthrough's frames (demo/frames/*.png) into docs/assets/demo.gif.
-// Pure JavaScript (pngjs + gifenc): no ffmpeg needed. Run from web/: node demo/make-gif.mjs
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+// Turn the walkthrough's screen recording (demo/frames/*.jpg + frames.json) into
+// docs/assets/demo.gif with ffmpeg (two passes: a palette from the whole clip, then the GIF).
+// Run from web/ after the walkthrough: node demo/make-gif.mjs
+import { spawnSync } from "node:child_process";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
-import gifenc from "gifenc";
-import { PNG } from "pngjs";
-
-const { GIFEncoder, applyPalette, quantize } = gifenc;
 const FRAMES = "demo/frames";
 const OUT = "../docs/assets/demo.gif";
-/** Output width; frames are 1280×800 and are scaled down by area averaging. */
+const FPS = 12;
 const WIDTH = 960;
-/** Hold time when a frame name carries none (NN.png); the walkthrough writes NN-<ms>.png. */
-const HOLD_MS = 2600;
+/** A frame never stays longer than this (waits for the network are not worth watching). */
+const MAX_HOLD_S = 1.6;
+/** The last frame stays this long before the GIF loops. */
+const LAST_HOLD_S = 2.5;
 
-function scale(png, width) {
-  const height = Math.round((png.height * width) / png.width);
-  const out = new Uint8Array(width * height * 4);
-  const fx = png.width / width;
-  const fy = png.height / height;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const x0 = Math.floor(x * fx);
-      const x1 = Math.max(x0 + 1, Math.floor((x + 1) * fx));
-      const y0 = Math.floor(y * fy);
-      const y1 = Math.max(y0 + 1, Math.floor((y + 1) * fy));
-      const sum = [0, 0, 0, 0];
-      for (let sy = y0; sy < y1; sy++) {
-        for (let sx = x0; sx < x1; sx++) {
-          const i = (sy * png.width + sx) * 4;
-          for (let c = 0; c < 4; c++) sum[c] += png.data[i + c];
-        }
-      }
-      const n = (x1 - x0) * (y1 - y0);
-      const o = (y * width + x) * 4;
-      for (let c = 0; c < 4; c++) out[o + c] = Math.round(sum[c] / n);
-    }
-  }
-  return { data: out, width, height };
+if (spawnSync("ffmpeg", ["-version"]).status !== 0) {
+  throw new Error("ffmpeg is needed: install it (apt install ffmpeg, brew install ffmpeg)");
 }
 
-function holdOf(file) {
-  const match = /-(\d+)\.png$/.exec(file);
-  return match ? Number(match[1]) : HOLD_MS;
-}
+const frames = JSON.parse(readFileSync(`${FRAMES}/frames.json`, "utf8"));
+if (frames.length === 0) throw new Error(`no frames in ${FRAMES}: run the walkthrough first`);
 
-const files = readdirSync(FRAMES).filter((f) => f.endsWith(".png")).sort();
-if (files.length === 0) throw new Error(`no frames in ${FRAMES}: run the walkthrough first`);
-const gif = GIFEncoder();
-for (const [index, file] of files.entries()) {
-  const frame = scale(PNG.sync.read(readFileSync(`${FRAMES}/${file}`)), WIDTH);
-  const palette = quantize(frame.data, 256);
-  gif.writeFrame(applyPalette(frame.data, palette), frame.width, frame.height, {
-    palette,
-    delay: holdOf(file) + (index === 0 ? 600 : 0),
-    repeat: 0,
-  });
-}
-gif.finish();
-writeFileSync(OUT, gif.bytes());
-console.log(`${OUT}: ${files.length} frames, ${Math.round(statSync(OUT).size / 1024)} KiB`);
+// The concat demuxer shows each image for its duration: the time until the next repaint.
+const lines = ["ffconcat version 1.0"];
+frames.forEach((frame, index) => {
+  const next = frames[index + 1];
+  const hold = next ? Math.min(MAX_HOLD_S, Math.max(0.001, next.at - frame.at)) : LAST_HOLD_S;
+  lines.push(`file '${resolve(FRAMES, frame.file)}'`, `duration ${hold.toFixed(3)}`);
+});
+// ffconcat ignores the duration of the very last entry: repeat it.
+lines.push(`file '${resolve(FRAMES, frames.at(-1).file)}'`);
+writeFileSync(`${FRAMES}/list.ffconcat`, `${lines.join("\n")}\n`);
+
+const filter =
+  `fps=${FPS},scale=${WIDTH}:-1:flags=lanczos,split[a][b];` +
+  "[a]palettegen=max_colors=256:stats_mode=full[p];" +
+  "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
+const run = spawnSync(
+  "ffmpeg",
+  ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", `${FRAMES}/list.ffconcat`, "-vf", filter, "-loop", "0", OUT],
+  { stdio: "inherit" },
+);
+if (run.status !== 0) throw new Error("ffmpeg failed");
+console.log(`${OUT}: ${frames.length} recorded frames, ${Math.round(statSync(OUT).size / 1024)} KiB`);

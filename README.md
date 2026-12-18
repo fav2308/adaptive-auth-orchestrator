@@ -79,7 +79,7 @@ Each instance acts with one operator key held on its server (SYNTHETIC demo keys
 There is no login in v0.1, so keep it on a private network (ADR-0040). For development:
 `make web-install`, then `AAO_OPERATOR_KEY=<key> make web-dev` (port 3100, API at
 `AAO_API_URL`, default `http://localhost:8000`). `make demo-gif` rebuilds the GIF above from
-a scripted walkthrough against the mock API (SYNTHETIC data).
+a scripted walkthrough against the mock API (SYNTHETIC data; needs ffmpeg).
 
 ### Run a release (self-hosted)
 Each version tag publishes the API and dashboard images to GitHub Container Registry

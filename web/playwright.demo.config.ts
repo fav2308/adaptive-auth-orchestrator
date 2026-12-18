@@ -4,7 +4,7 @@ import base from "./playwright.config";
 
 /**
  * The demo GIF (`make demo-gif`): the same servers as the browser tests (production build,
- * mock operator API with SYNTHETIC data), one walkthrough that saves a frame per scene.
+ * mock operator API with SYNTHETIC data), one walkthrough recorded as a screencast.
  */
 export default defineConfig({
   ...base,

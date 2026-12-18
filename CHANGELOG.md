@@ -109,10 +109,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     version). `deploy/compose.yml` runs a published release without demo keys or database
     ports, with secrets in `deploy/.env`; `deploy/smoke.sh` tests it in CI on every pull
     request. Runbook: `docs/runbooks/self-hosting.md`. Removed a stray empty `dump.rdb`
-  - Demo GIF, step 8: `make demo-gif` runs a scripted Playwright walkthrough of both roles
-    against the mock operator API (en-US, dark theme, captions, a drawn pointer and a ring on
-    each click) and encodes the frames into
-    `docs/assets/demo.gif`, shown in the README
+  - Demo GIF, step 8: `make demo-gif` records a scripted walkthrough of both roles against the
+    mock operator API (en-US, dark theme), played like a person: the pointer glides along a
+    curve, search is typed key by key, pages scroll smoothly, each click ripples, and captions
+    explain each screen. Chromium's screencast keeps every repaint with its time, and ffmpeg
+    turns it into `docs/assets/demo.gif` (about 45 s), shown in the README
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

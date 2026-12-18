@@ -108,6 +108,7 @@ web-check:
 web-e2e:
 	cd web && npm run e2e
 
-# Rebuild docs/assets/demo.gif: a scripted walkthrough (mock API, en-US, dark) turned into a GIF.
+# Rebuild docs/assets/demo.gif: a scripted walkthrough (mock API, en-US, dark) recorded and
+# turned into a GIF. Needs ffmpeg.
 demo-gif:
 	cd web && npm run build && npm run demo-gif
