@@ -29,3 +29,9 @@ class AuditLog(Protocol):
     async def recent(self, limit: int = 50, type: str | None = None) -> tuple[AuditEntry, ...]:
         """Most recent entries first, optionally only of one ``type``."""
         ...
+
+    async def for_subject(
+        self, subject_id: str, *, type: str = "decision", limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        """Most recent entries of ``type`` whose event is of ``subject_id`` (ADR-0044)."""
+        ...

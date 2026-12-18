@@ -69,3 +69,16 @@ class InMemoryAuditLog:
     async def recent(self, limit: int = 50, type: str | None = None) -> tuple[AuditEntry, ...]:
         matching = [e for e in reversed(self._entries) if type is None or e.type == type]
         return tuple(matching[:limit])
+
+    async def for_subject(
+        self, subject_id: str, *, type: str = "decision", limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        matching = [
+            e for e in reversed(self._entries) if e.type == type and _subject(e) == subject_id
+        ]
+        return tuple(matching[:limit])
+
+
+def _subject(entry: AuditEntry) -> object:
+    event = entry.payload.get("event")
+    return event.get("subject_id") if isinstance(event, dict) else None

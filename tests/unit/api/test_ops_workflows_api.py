@@ -246,3 +246,35 @@ async def test_spend_of_a_cost_center_with_no_active_consumer_still_shows() -> N
     assert centers["CC-3300"].business_unit == UNREGISTERED
     assert centers["CC-3300"].spent_brl > 0
     assert centers["CC-3300"].budget_brl is None
+
+
+def test_case_score_breakdown_and_subject_history() -> None:
+    runtime = _runtime()
+    event_id = _held_pix(runtime)
+    client = TestClient(create_app(runtime))
+
+    detail = client.get(f"/ops/reviews/{event_id}", headers=_as(ANALYST)).json()
+    breakdown = detail["score_breakdown"]
+    assert breakdown["scorer_version"] == detail["facts"]["scorer_version"]
+    assert breakdown["score"] == detail["facts"]["score"]
+    assert sum(c["points"] for c in breakdown["contributions"]) == breakdown["raw_total"]
+
+    response = client.get(f"/ops/reviews/{event_id}/history", headers=_as(ANALYST))
+    assert response.status_code == 200
+    history = response.json()
+    # The first Pix of the same new account, kept as an earlier decision.
+    assert history["summary"]["decisions"] == len(history["items"]) == 1
+    (item,) = history["items"]
+    assert item["use_case"] == "pix"
+    assert item["same_device"] is True
+    assert "subject_id" not in item and "device_id" not in item
+    assert history["limit"] == 20
+
+    url = f"/ops/reviews/{event_id}/history"
+    assert client.get(url, headers=_as(FINOPS)).status_code == 403
+    assert client.get(url).status_code == 401
+    assert client.get(f"{url}?limit=0", headers=_as(ANALYST)).status_code == 422
+    assert client.get(f"{url}?limit=51", headers=_as(ANALYST)).status_code == 422
+    unknown = client.get(f"/ops/reviews/{uuid4()}/history", headers=_as(ANALYST))
+    assert unknown.status_code == 404
+    assert unknown.json()["error"] == "CASE_NOT_FOUND"

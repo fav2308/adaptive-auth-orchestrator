@@ -25,6 +25,7 @@ from orchestrator.application.operations import (
     VerdictResult,
 )
 from orchestrator.application.review_status import ReviewStatusUnavailableError
+from orchestrator.domain.case_history import DEFAULT_LIMIT, MAX_LIMIT, CaseHistory
 from orchestrator.domain.operator import Operator, OperatorRole, authorize
 from orchestrator.domain.primitives import Identifier
 from orchestrator.domain.review import Verdict
@@ -140,6 +141,20 @@ async def review_queue(
 @router.get("/reviews/{event_id}", response_model=CaseDetail, summary="One pending case")
 async def review_case(event_id: UUID, _: Analyst, desk: Desk) -> CaseDetail:
     return await desk.case(event_id)
+
+
+@router.get(
+    "/reviews/{event_id}/history",
+    response_model=CaseHistory,
+    summary="Earlier decisions of the pending case's subject (no subject or device id)",
+)
+async def review_history(
+    event_id: UUID,
+    _: Analyst,
+    desk: Desk,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+) -> CaseHistory:
+    return await desk.history(event_id, limit)
 
 
 class OpinionRequest(BaseModel):

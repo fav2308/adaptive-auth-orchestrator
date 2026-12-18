@@ -277,6 +277,22 @@ class PostgresAuditLog:
         async with self._engine.connect() as conn:
             return tuple(_audit_from_row(r) for r in await conn.execute(query))
 
+    async def for_subject(
+        self, subject_id: str, *, type: str = "decision", limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        # Served by the expression index ix_audit_event_subject (migration 0017).
+        query = (
+            select(audit_event)
+            .where(
+                audit_event.c.type == type,
+                audit_event.c.payload["event"]["subject_id"].astext == subject_id,
+            )
+            .order_by(audit_event.c.sequence.desc())
+            .limit(limit)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(_audit_from_row(r) for r in await conn.execute(query))
+
 
 class PostgresCostLedger:
     def __init__(self, engine: AsyncEngine) -> None:
