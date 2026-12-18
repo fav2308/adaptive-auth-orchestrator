@@ -78,8 +78,9 @@ proposals, and the LLM spend by agent and cost center.
 Each instance acts with one operator key held on its server (SYNTHETIC demo keys by default).
 There is no login in v0.1, so keep it on a private network (ADR-0040). For development:
 `make web-install`, then `AAO_OPERATOR_KEY=<key> make web-dev` (port 3100, API at
-`AAO_API_URL`, default `http://localhost:8000`). `make demo-gif` rebuilds the GIF above from
-a scripted walkthrough against the mock API (SYNTHETIC data; needs ffmpeg).
+`AAO_API_URL`, default `http://localhost:8000`). In Portuguese: [demo.pt-BR.gif](docs/assets/demo.pt-BR.gif). `make demo-gif` rebuilds both
+from a scripted walkthrough against the mock API (SYNTHETIC data; needs ffmpeg); for the light
+theme, `DEMO_VARIANTS="en-US:light pt-BR:light" make demo-gif`.
 
 ### Run a release (self-hosted)
 Each version tag publishes the API and dashboard images to GitHub Container Registry

@@ -1,12 +1,12 @@
 // Turn the walkthrough's screen recording (demo/frames/*.jpg + frames.json) into
 // docs/assets/demo.gif with ffmpeg (two passes: a palette from the whole clip, then the GIF).
-// Run from web/ after the walkthrough: node demo/make-gif.mjs
+// Run from web/ after the walkthrough: node demo/make-gif.mjs [frames dir] [output gif]
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const FRAMES = "demo/frames";
-const OUT = "../docs/assets/demo.gif";
+const FRAMES = process.argv[2] ?? "demo/frames/en-US-dark";
+const OUT = process.argv[3] ?? "../docs/assets/demo.gif";
 const FPS = 12;
 const WIDTH = 960;
 /** A frame never stays longer than this (waits for the network are not worth watching). */

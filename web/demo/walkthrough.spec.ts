@@ -4,7 +4,16 @@ import { expect, test, type BrowserContext, type Locator, type Page } from "@pla
 
 import { ANALYST, FINOPS } from "../playwright.config";
 import { EVENT_ID } from "../test/fixtures.ts";
-import { FRAMES_DIR } from "./frames";
+import { enUS } from "../src/i18n/en-US";
+import { ptBR } from "../src/i18n/pt-BR";
+import { FRAMES_DIR, LOCALE, THEME } from "./frames";
+import { SCRIPTS } from "./script";
+
+/** The dashboard's own labels in the recorded language, so locators follow the language. */
+const L = LOCALE === "pt-BR" ? ptBR : enUS;
+const { captions: C, thoughts: T } = SCRIPTS[LOCALE];
+/** A whole-text match, any case (CSS may upper-case a label). Labels here have no regex characters. */
+const exact = (text: string): RegExp => new RegExp(`^${text}$`, "i");
 
 /**
  * A screen recording of both dashboards, in English, on SYNTHETIC data, played like a person
@@ -291,10 +300,10 @@ async function record(context: BrowserContext, page: Page): Promise<() => Promis
 }
 
 async function open(browser: import("@playwright/test").Browser, base: string): Promise<[BrowserContext, Page]> {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ locale: LOCALE });
   await context.addCookies([
-    { name: "aao_locale", value: "en-US", url: base },
-    { name: "aao_theme", value: "dark", url: base },
+    { name: "aao_locale", value: LOCALE, url: base },
+    { name: "aao_theme", value: THEME, url: base },
   ]);
   // The guided tours are shown elsewhere; here every screen opens without one.
   await context.addInitScript(() => {
@@ -320,61 +329,60 @@ test.beforeAll(() => {
 
 test("walkthrough", async ({ browser }) => {
   test.setTimeout(240_000);
+  const caseHit = L.palette.caseHit.replace("{event}", EVENT_ID.slice(0, 8));
 
   // Fraud analyst.
   {
     const [context, page] = await open(browser, ANALYST);
     const stop = await record(context, page);
-    await caption(page, "Fraud analyst: the queue at a glance");
+    await caption(page, C.home);
     await pause(page, 900);
-    await hover(page, page.getByText("Cases in the queue"), "Two cases waiting. Is any of them close to its deadline?");
-    await hover(page, page.getByRole("link", { name: "3f1c2a9e" }).first(), "This one has 24 minutes left: I start here.");
+    await hover(page, page.getByText(L.dashboard.analyst.queue.pending, { exact: true }), T.queue);
+    await hover(page, page.getByRole("link", { name: EVENT_ID.slice(0, 8) }).first(), T.nextCase);
 
-    await caption(page, "Search finds a case, a consumer or a command");
-    await click(page, page.getByRole("button", { name: /^Search/ }), "I jump straight to it by its id.");
-    await page.getByRole("combobox", { name: "Search and commands" }).pressSequentially(EVENT_ID.slice(0, 6), {
-      delay: 140,
-    });
-    const option = page.getByRole("option", { name: /Case 3f1c2a9e/ });
+    await caption(page, C.search);
+    await click(page, page.getByRole("button", { name: new RegExp(`^${L.palette.open}`) }), T.search);
+    await page.getByRole("combobox", { name: L.palette.title }).pressSequentially(EVENT_ID.slice(0, 6), { delay: 140 });
+    const option = page.getByRole("option", { name: new RegExp(caseHit) });
     await expect(option).toBeVisible();
     await pause(page, 500);
-    await click(page, option, "That is the held Pix. Open it.");
+    await click(page, option, T.option);
     await expect(page).toHaveURL(new RegExp(`/reviews/${EVENT_ID}$`));
     await page.waitForLoadState("networkidle");
 
-    await caption(page, "A held Pix: the deadline, the facts and why the score");
-    await hover(page, page.getByText(/^left$/i).first(), "Without my verdict in 24 minutes, the Pix is denied.");
-    await hover(page, page.getByText("NEW_DEVICE").first(), "First time on this device: +20 points.");
-    await hover(page, page.getByText("HIGH_VALUE_TRANSACTION").first(), "R$1,500 from a new account, on a new device. Suspicious.");
+    await caption(page, C.case);
+    await hover(page, page.getByText(exact(L.case.sla.left)).first(), T.deadline);
+    await hover(page, page.getByText("NEW_DEVICE").first(), T.newDevice);
+    await hover(page, page.getByText("HIGH_VALUE_TRANSACTION").first(), T.highValue);
 
-    await caption(page, "The analyst decides; recording always asks to confirm");
-    await click(page, page.getByRole("radio", { name: /Fraud/ }), "New device plus a high-value Pix: I call it fraud.");
-    await click(page, page.getByRole("button", { name: "Review and record" }), "One last look before it is final.");
-    const dialog = page.getByRole("dialog", { name: "Confirm verdict" });
+    await caption(page, C.verdict);
+    await click(page, page.getByRole("radio", { name: new RegExp(L.verdict.options.fraud) }), T.fraud);
+    await click(page, page.getByRole("button", { name: L.verdict.review }), T.review);
+    const dialog = page.getByRole("dialog", { name: L.verdict.confirm.title });
     await expect(dialog).toBeVisible();
-    await hover(page, dialog.getByRole("button", { name: "Confirm and record" }), "Final and audited. In real life I would confirm here...");
-    await caption(page, "Back: nothing is recorded in this demo");
-    await click(page, dialog.getByRole("button", { name: "Back" }), "...but this is a demo, so I back out.");
+    await hover(page, dialog.getByRole("button", { name: L.verdict.confirm.submit }), T.confirm);
+    await caption(page, C.back);
+    await click(page, dialog.getByRole("button", { name: L.verdict.confirm.cancel }), T.back);
     await expect(dialog).toBeHidden();
 
-    await click(page, page.getByRole("link", { name: "Decisions", exact: true }), "How did the orchestrator decide this one?");
+    await click(page, page.getByRole("link", { name: L.nav.decisions, exact: true }), T.decisions);
     await expect(page).toHaveURL(/\/decisions$/);
     await page.waitForLoadState("networkidle");
-    await caption(page, "Every decision, filterable, with its time and cost");
-    await hover(page, page.getByRole("combobox", { name: /Outcome/i }).first(), "I can filter by outcome, consumer, reason code or score.");
-    await click(page, page.locator(`a[href="/decisions/${EVENT_ID}"]`).first(), "Manual review, flagged as degraded. Let me see why.");
+    await caption(page, C.decisions);
+    await hover(page, page.getByRole("combobox", { name: new RegExp(L.decisions.filters.outcome, "i") }).first(), T.filters);
+    await click(page, page.locator(`a[href="/decisions/${EVENT_ID}"]`).first(), T.openDecision);
     await expect(page).toHaveURL(new RegExp(`/decisions/${EVENT_ID}$`));
     await page.waitForLoadState("networkidle");
 
-    await caption(page, "The trace: each step with its time and cost event");
-    await hover(page, page.getByText("timed out").first(), "The bureau timed out at 250 ms: the decision went on degraded.");
+    await caption(page, C.trace);
+    await hover(page, page.getByText(L.trace.status.timeout).first(), T.timeout);
     await scroll(page, 420);
     await pause(page, 900);
 
-    await click(page, page.getByRole("link", { name: "Policies", exact: true }), "Which policy sent it to review?");
+    await click(page, page.getByRole("link", { name: L.nav.policies, exact: true }), T.policies);
     await expect(page).toHaveURL(/\/policies$/);
     await page.waitForLoadState("networkidle");
-    await caption(page, "Policies, read-only: bands after the security floor, and the shadow");
+    await caption(page, C.policies);
     await pause(page, 900);
     await scroll(page, 360);
     await pause(page, 1200);
@@ -386,23 +394,24 @@ test("walkthrough", async ({ browser }) => {
   {
     const [context, page] = await open(browser, FINOPS);
     const stop = await record(context, page);
-    await caption(page, "FinOps: secured authentications per real, and the month's pace");
+    await caption(page, C.finops);
     await pause(page, 900);
-    await hover(page, page.getByText("Secured authentications per BRL"), "How much security does each real buy us?");
-    await hover(page, page.getByText("Month-end projection"), "At this pace we end the month right on budget.");
-    await hover(page, page.getByText("Over budget").first(), "Payments is already over budget. Who spent it?");
+    await hover(page, page.getByText(L.dashboard.finops.northStar.title, { exact: true }), T.northStar);
+    await hover(page, page.getByText(L.dashboard.finops.projected), T.projection);
+    await hover(page, page.getByText(L.showback.budget.status.over, { exact: true }).first(), T.overBudget);
 
-    await click(page, page.getByRole("link", { name: "Open showback" }), "The showback will tell me.");
+    await click(page, page.getByRole("link", { name: L.dashboard.finops.centers.open }), T.openShowback);
     await expect(page).toHaveURL(/\/showback/);
     await page.waitForLoadState("networkidle");
-    await caption(page, "Showback: each cost is charged to whoever triggered it");
+    await caption(page, C.showback);
     await pause(page, 700);
     await scroll(page, 520);
-    await caption(page, "Cost explorer: by day and category, forecast per cost center");
-    await hover(page, page.locator('[data-tour="explorer"]').getByText("Over budget on").first(), "At this pace, payments breaks its budget on 12/02.");
+    await caption(page, C.explorer);
+    const reached = (L.costs.forecast.status.reached.split("{day}")[0] ?? "").trim();
+    await hover(page, page.locator('[data-tour="explorer"]').getByText(reached).first(), T.forecast);
     await scroll(page, 480);
-    await caption(page, "Cost center by category, and each budget with its alerts");
-    await hover(page, page.locator('[data-tour="matrix"]').getByText("CC-4120").first(), "Cards: most of it is enrichment. Worth a talk with that team.");
+    await caption(page, C.matrix);
+    await hover(page, page.locator('[data-tour="matrix"]').getByText("CC-4120").first(), T.matrix);
     await pause(page, 1200);
     await stop();
     await context.close();
