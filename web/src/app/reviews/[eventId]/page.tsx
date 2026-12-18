@@ -2,10 +2,13 @@ import { notFound } from "next/navigation";
 
 import { ErrorPanel } from "@/components/ErrorPanel";
 import { HelpPanel } from "@/components/HelpPanel";
-import { RoleNav } from "@/components/RoleNav";
 import { CaseView } from "@/components/reviews/CaseView";
+import { shortId } from "@/components/reviews/ReviewQueue";
+import { PageBar } from "@/components/shell/PageBar";
+import { format } from "@/i18n/messages";
 import { getI18n } from "@/i18n/server";
-import { attempt, getCase, getOperator, opsClient } from "@/lib/ops";
+import { attempt, getCase, opsClient } from "@/lib/ops";
+import { currentOperator } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +19,7 @@ export default async function CasePage({ params }: { params: Promise<{ eventId: 
   const { eventId } = await params;
   if (!UUID.test(eventId)) notFound();
   const { locale, t } = await getI18n();
-  const client = opsClient();
-  const result = await attempt(Promise.all([getOperator(client), getCase(eventId, client)]));
+  const result = await attempt(Promise.all([currentOperator(), getCase(eventId, opsClient())]));
   if (!result.ok) {
     if (result.kind === "http") notFound();
     return <ErrorPanel kind={result.kind} t={t} />;
@@ -26,8 +28,15 @@ export default async function CasePage({ params }: { params: Promise<{ eventId: 
   const keys = { opinion: crypto.randomUUID(), verdict: crypto.randomUUID() };
   return (
     <>
-      <RoleNav role={operator.role} current="reviews" tour="case" t={t} />
-      <HelpPanel screen="case" t={t} />
+      <PageBar
+        crumbs={[
+          { label: t.shell.groups.operation },
+          { label: t.nav.reviews, href: "/reviews" },
+          { label: format(t.case.title, { event: shortId(detail.case.event_id) }) },
+        ]}
+        tour={{ role: operator.role, screen: "case" }}
+        t={t}
+      />
       <CaseView
         detail={detail}
         operatorId={operator.operator_id}
@@ -36,6 +45,7 @@ export default async function CasePage({ params }: { params: Promise<{ eventId: 
         t={t}
         locale={locale}
       />
+      <HelpPanel screen="case" t={t} />
     </>
   );
 }

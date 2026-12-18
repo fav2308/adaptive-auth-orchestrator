@@ -3,10 +3,13 @@ import Link from "next/link";
 import { format, type Messages } from "@/i18n/messages";
 import type { OperatorView } from "@/lib/ops";
 
+import { Icon, type IconName } from "./Icon";
+
 interface Card {
   id: string;
   title: string;
   body: string;
+  icon: IconName;
   /** The screen that does it. */
   href: string;
 }
@@ -14,14 +17,14 @@ interface Card {
 function cardsFor(operator: OperatorView, t: Messages): Card[] {
   if (operator.role === "analyst") {
     return [
-      { id: "queue", ...t.home.analyst.queue, href: "/reviews" },
-      { id: "decide", ...t.home.analyst.decide, href: "/reviews" },
+      { id: "queue", ...t.home.analyst.queue, icon: "queue", href: "/reviews" },
+      { id: "decide", ...t.home.analyst.decide, icon: "shield", href: "/reviews" },
     ];
   }
   return [
-    { id: "showback", ...t.home.finops.showback, href: "/showback" },
-    { id: "budgets", ...t.home.finops.budgets, href: "/showback#budgets" },
-    { id: "llm", ...t.home.finops.llm, href: "/showback#llm" },
+    { id: "showback", ...t.home.finops.showback, icon: "coins", href: "/showback" },
+    { id: "budgets", ...t.home.finops.budgets, icon: "clock", href: "/showback#budgets" },
+    { id: "llm", ...t.home.finops.llm, icon: "spark", href: "/showback#llm" },
   ];
 }
 
@@ -29,18 +32,24 @@ function cardsFor(operator: OperatorView, t: Messages): Card[] {
 export function RoleHome({ operator, t }: { operator: OperatorView; t: Messages }) {
   return (
     <>
-      <section className="identity" data-tour="identity">
-        <span className="badge">{t.operator.role[operator.role]}</span>
-        <span>{format(t.operator.signedAs, { operator: operator.operator_id })}</span>
-      </section>
-      <h1>{t.home.heading}</h1>
-      <ul className="cards">
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">{t.operator.role[operator.role]}</p>
+          <h1>{t.home.heading}</h1>
+          <p className="muted">{format(t.operator.signedAs, { operator: operator.operator_id })}</p>
+        </div>
+      </header>
+      <ul className="tiles">
         {cardsFor(operator, t).map((card) => (
-          <li key={card.id} className="card" data-tour={`card-${card.id}`}>
+          <li key={card.id} className="tile" data-tour={`card-${card.id}`}>
+            <span className="tile__icon" aria-hidden="true">
+              <Icon name={card.icon} size={18} />
+            </span>
             <h2>{card.title}</h2>
             <p>{card.body}</p>
-            <Link className="button" href={card.href}>
+            <Link className="button button--ghost" href={card.href}>
               {t.home.open}
+              <Icon name="arrowRight" size={14} />
             </Link>
           </li>
         ))}

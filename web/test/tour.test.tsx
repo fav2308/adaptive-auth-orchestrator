@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 
 import { Glossary } from "@/components/Glossary";
 import { HelpPanel } from "@/components/HelpPanel";
-import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { RoleHome } from "@/components/RoleHome";
-import { RoleNav } from "@/components/RoleNav";
 import { CaseView } from "@/components/reviews/CaseView";
 import { ReviewQueue } from "@/components/reviews/ReviewQueue";
+import { PageBar } from "@/components/shell/PageBar";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { ShowbackView } from "@/components/ShowbackView";
 import { enUS } from "@/i18n/en-US";
 import type { Locale, Messages } from "@/i18n/messages";
@@ -29,8 +29,12 @@ import { caseDetail, caseSummary, LLM, OPINION, SHOWBACK } from "./fixtures";
 const drive = vi.fn();
 const driverFactory = vi.fn<(config: unknown) => { drive: typeof drive }>(() => ({ drive }));
 vi.mock("driver.js", () => ({ driver: (config: unknown) => driverFactory(config) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => "/",
+}));
 vi.mock("@/i18n/actions", () => ({ setLocale: vi.fn(async () => {}) }));
+vi.mock("@/theme/actions", () => ({ setTheme: vi.fn(async () => {}) }));
 vi.mock("@/app/reviews/actions", () => ({
   requestOpinion: vi.fn(async () => ({ error: null })),
   recordVerdict: vi.fn(async () => ({ error: null })),
@@ -42,8 +46,8 @@ const NOW = new Date("2026-12-17T13:05:00Z");
 function page(role: OperatorRole, screen: TourScreen, t: Messages, locale: Locale): ReactNode {
   const chrome = (
     <>
-      <LanguageSwitch locale={locale} label={t.language.label} switchTo={t.language.switchTo} />
-      <RoleNav role={role} current={screen === "case" ? "reviews" : screen} t={t} />
+      <Sidebar operator={{ operator_id: "op", role }} locale={locale} theme="dark" t={t} />
+      <PageBar crumbs={[{ label: t.nav.home }]} tour={{ role, screen }} t={t} />
       <HelpPanel screen={screen} t={t} />
     </>
   );
@@ -254,14 +258,16 @@ describe("GuidedTour", () => {
   });
 });
 
-describe("RoleNav", () => {
-  it("offers the glossary to both roles and the tour only where there is one", () => {
-    const { unmount } = render(<RoleNav role="finops" current="showback" tour="showback" t={ptBR} />);
-    expect(screen.getByRole("link", { name: "Glossário" })).toHaveAttribute("href", "/glossary");
+describe("PageBar", () => {
+  it("offers the tour only where the screen has one", () => {
+    const { unmount } = render(
+      <PageBar crumbs={[{ label: "Showback" }]} tour={{ role: "finops", screen: "showback" }} t={ptBR} />,
+    );
     expect(screen.getByRole("button", { name: "Abrir o tour guiado desta tela" })).toBeInTheDocument();
     unmount();
-    render(<RoleNav role="analyst" current="glossary" t={enUS} />);
-    expect(screen.getByRole("link", { name: "Glossary" })).toHaveAttribute("aria-current", "page");
+    render(<PageBar crumbs={[{ label: "Glossary" }]} t={enUS} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    render(<PageBar crumbs={[{ label: "x" }]} tour={{ role: "finops", screen: "case" }} t={enUS} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

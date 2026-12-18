@@ -25,6 +25,24 @@ export const enUS: Messages = {
     reviews: "Review queue",
     glossary: "Glossary",
   },
+  shell: {
+    skip: "Skip to content",
+    environment: "SYNTHETIC",
+    environmentHint: "Demo environment: all data is synthetic.",
+    operator: "Operator",
+    breadcrumb: "You are here",
+    groups: {
+      operation: "Operations",
+      finops: "FinOps",
+      help: "Help",
+    },
+    theme: {
+      label: "Theme",
+      dark: "Dark",
+      light: "Light",
+      system: "System",
+    },
+  },
   showback: {
     title: "Showback",
     intro:
@@ -109,6 +127,13 @@ export const enUS: Messages = {
       dueIn: "due {relative}",
       passed: "Passed {relative}",
     },
+    stats: {
+      label: "Queue summary",
+      total: "In the queue",
+      due: "Deadline running",
+      passed: "Deadline passed",
+      withOpinion: "With agent opinion",
+    },
     noOpinion: "No opinion",
     open: "Open case",
     back: "Back to the queue",
@@ -190,6 +215,7 @@ export const enUS: Messages = {
   },
   verdict: {
     title: "Your verdict",
+    suggested: "Agent's suggestion",
     legend: "Verdict",
     options: {
       legitimate: "Legitimate",

@@ -23,6 +23,24 @@ export const ptBR = {
     reviews: "Fila de revisão",
     glossary: "Glossário",
   },
+  shell: {
+    skip: "Pular para o conteúdo",
+    environment: "SINTÉTICO",
+    environmentHint: "Ambiente de demonstração: todos os dados são sintéticos.",
+    operator: "Operador",
+    breadcrumb: "Você está em",
+    groups: {
+      operation: "Operação",
+      finops: "FinOps",
+      help: "Ajuda",
+    },
+    theme: {
+      label: "Tema",
+      dark: "Escuro",
+      light: "Claro",
+      system: "Do sistema",
+    },
+  },
   showback: {
     title: "Showback",
     intro:
@@ -107,6 +125,13 @@ export const ptBR = {
       dueIn: "vence {relative}",
       passed: "Vencido {relative}",
     },
+    stats: {
+      label: "Resumo da fila",
+      total: "Na fila",
+      due: "Com prazo correndo",
+      passed: "Prazo vencido",
+      withOpinion: "Com parecer do agente",
+    },
     noOpinion: "Sem parecer",
     open: "Abrir caso",
     back: "Voltar para a fila",
@@ -188,6 +213,7 @@ export const ptBR = {
   },
   verdict: {
     title: "Seu veredito",
+    suggested: "Sugerido pelo agente",
     legend: "Veredito",
     options: {
       legitimate: "Legítimo",

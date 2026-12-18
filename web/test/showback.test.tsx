@@ -1,7 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 
 import { BudgetBar } from "@/components/BudgetBar";
-import { RoleNav } from "@/components/RoleNav";
 import { ShowbackView } from "@/components/ShowbackView";
 import { enUS } from "@/i18n/en-US";
 import { ptBR } from "@/i18n/pt-BR";
@@ -164,15 +163,5 @@ describe("ShowbackView", () => {
     );
     expect(screen.getByText("Nenhum centro de custo neste mês.")).toBeInTheDocument();
     expect(screen.getByText("Nenhuma execução de agente ainda.")).toBeInTheDocument();
-  });
-});
-
-describe("RoleNav", () => {
-  it("marks the current screen and shows only the role's screens", () => {
-    const { rerender } = render(<RoleNav role="finops" current="showback" t={ptBR} />);
-    expect(screen.getByRole("link", { name: "Showback" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Início" })).not.toHaveAttribute("aria-current");
-    rerender(<RoleNav role="analyst" current="home" t={enUS} />);
-    expect(screen.queryByRole("link", { name: "Showback" })).not.toBeInTheDocument();
   });
 });

@@ -4,6 +4,8 @@ import { driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
 import { useCallback, useEffect } from "react";
 
+import { Icon } from "@/components/Icon";
+
 import { hasSeen, markSeen } from "./seen";
 import { anchorSelector, type TourStep } from "./tours";
 
@@ -80,7 +82,7 @@ export function GuidedTour({ storageKey, steps, labels }: Props) {
       aria-label={labels.startLabel}
       data-tour="tour-button"
     >
-      <span aria-hidden="true">?</span> {labels.start}
+      <Icon name="play" size={14} /> {labels.start}
     </button>
   );
 }

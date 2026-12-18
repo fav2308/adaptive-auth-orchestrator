@@ -22,6 +22,12 @@ npm run build
 npm run e2e     # guided tours in Chromium, against a mock operator API (after the build)
 ```
 
+**Design system** (ADR-0042): use the tokens of `src/app/globals.css`, never raw colours;
+each hue has one meaning (blue action, amber deadline, red fraud or over budget, green ok,
+lilac for what an agent wrote). Themes: dark (default), light and system, in the cookie
+`aao_theme`. The sidebar lives in the root layout; a page starts with `<PageBar>` (breadcrumb
+and the tour button).
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.
