@@ -78,6 +78,15 @@ There is no login in v0.1, so keep it on a private network (ADR-0040). For devel
 `make web-install`, then `AAO_OPERATOR_KEY=<key> make web-dev` (port 3100, API at
 `AAO_API_URL`, default `http://localhost:8000`).
 
+### Run a release (self-hosted)
+Each version tag publishes the API and dashboard images to GitHub Container Registry
+(ADR-0050). Run them with `deploy/compose.yml`: no demo keys, no database ports, secrets in
+`deploy/.env`. Steps, upgrades and backups: [self-hosting runbook](docs/runbooks/self-hosting.md).
+```bash
+cp deploy/.env.example deploy/.env   # set AAO_VERSION and POSTGRES_PASSWORD
+docker compose -f deploy/compose.yml --env-file deploy/.env up -d --wait
+```
+
 ### Operators (dashboard keys)
 People who use the dashboard have their own keys, separate from consumer keys, each with one
 role: `analyst` (review queue) or `finops` (spend of every cost center). See ADR-0038.

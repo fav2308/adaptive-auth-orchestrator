@@ -101,5 +101,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t adaptive-auth-orchestrator:ci .
-      - run: docker build -t adaptive-auth-orchestrator-web:ci web
+      - run: docker build -t local/adaptive-auth-orchestrator:ci .
+      - run: docker build -t local/adaptive-auth-orchestrator-web:ci web
+      - name: The self-hosted compose runs these images (ADR-0050)
+        run: deploy/smoke.sh
+        env:
+          AAO_REGISTRY: local
+          AAO_VERSION: ci

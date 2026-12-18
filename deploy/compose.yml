@@ -1,0 +1,102 @@
+# Self-hosted run of the published images (ADR-0050). Not the development stack: no demo keys,
+# no database or Redis port published, every secret comes from deploy/.env (see .env.example).
+#   cp deploy/.env.example deploy/.env   # then fill it in
+#   docker compose -f deploy/compose.yml --env-file deploy/.env up -d --wait
+# The API and the dashboards listen on 127.0.0.1 only. The dashboards have no login (ADR-0040):
+# keep them on a private network. Put a TLS reverse proxy in front of the API to expose it.
+name: aao
+
+x-api-image: &api-image ${AAO_REGISTRY:-ghcr.io/fav2308}/adaptive-auth-orchestrator:${AAO_VERSION:?set AAO_VERSION in deploy/.env, e.g. 0.1.0}
+x-web-image: &web-image ${AAO_REGISTRY:-ghcr.io/fav2308}/adaptive-auth-orchestrator-web:${AAO_VERSION:?set AAO_VERSION in deploy/.env, e.g. 0.1.0}
+x-api-env: &api-env
+  AAO_ENVIRONMENT: ${AAO_ENVIRONMENT:-production}
+  AAO_DATABASE_URL: postgresql://orchestrator:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/orchestrator
+  AAO_REDIS_URL: redis://redis:6379/0
+  AAO_STORAGE_BACKEND: postgres
+  AAO_IDEMPOTENCY_BACKEND: redis
+  AAO_INSPECT_ENABLED: "false"
+  AAO_LLM_BACKEND: ${AAO_LLM_BACKEND:-off}
+  AAO_LOG_LEVEL: ${AAO_LOG_LEVEL:-INFO}
+
+services:
+  # One-shot: apply migrations, then load the catalogs shipped with the image (SYNTHETIC
+  # prices, consumers and policies; each is a no-op once loaded). Replace them with your own
+  # through the CLI. The API starts only after this succeeds.
+  migrate:
+    image: *api-image
+    command: >-
+      sh -c "python -m orchestrator.infra.migrate
+      && python -m orchestrator.cli prices seed --approved-by deploy
+      && python -m orchestrator.cli consumers seed --approved-by deploy
+      && python -m orchestrator.cli policies seed --approved-by deploy"
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: *api-image
+    environment: *api-env
+    ports: ["127.0.0.1:${AAO_API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  # One dashboard per role, each acting with its own operator key held on its server (ADR-0040).
+  # Until its key is set, a dashboard only says that it has none: create the keys once the API
+  # is up (docs/runbooks/self-hosting.md), set them in deploy/.env and run `up` again.
+  web-finops:
+    image: *web-image
+    environment:
+      AAO_API_URL: http://api:8000
+      AAO_OPERATOR_KEY: ${AAO_FINOPS_OPERATOR_KEY:-}
+    ports: ["127.0.0.1:${AAO_FINOPS_PORT:-3100}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  web-analyst:
+    image: *web-image
+    environment:
+      AAO_API_URL: http://api:8000
+      AAO_OPERATOR_KEY: ${AAO_ANALYST_OPERATOR_KEY:-}
+    ports: ["127.0.0.1:${AAO_ANALYST_PORT:-3101}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  postgres:
+    image: public.ecr.aws/docker/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: orchestrator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: orchestrator
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orchestrator"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: public.ecr.aws/docker/library/redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
