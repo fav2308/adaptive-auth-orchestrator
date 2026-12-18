@@ -206,3 +206,65 @@ def test_network_and_coarse_location_are_optional_and_rounded() -> None:
     assert (row["network_id"], row["geo_lat"], row["geo_lon"]) == ("net-home-0001", -23.6, -46.6)
     bad = _body(location={"lat": 91, "lon": 0})
     assert _post(client, bad, key="idem-2").status_code == 422
+
+
+# --- CPF with the decision (ADR-0051); every CPF here is SYNTHETIC ---------------------
+
+
+def _identity_client() -> tuple[TestClient, Any]:
+    settings = Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0)
+    runtime = build_runtime(settings)
+    return TestClient(create_app(runtime)), runtime
+
+
+def test_cpf_is_linked_sealed_and_never_echoed() -> None:
+    from orchestrator.domain.cpf import format_cpf, synthetic_cpf
+
+    client, runtime = _identity_client()
+    cpf = synthetic_cpf(3)
+    body = _body(customer_document=format_cpf(cpf))
+    response = _post(client, body)
+    assert response.status_code == 200
+    assert cpf not in response.text and format_cpf(cpf) not in response.text
+    found = asyncio.run(runtime.identity.customers(cpf))
+    assert [(c.consumer_id, c.subject_id) for c in found] == [("cards-app", "subj-synthetic-0001")]
+    # The decision itself never carries it: not in the audit trail.
+    entries = asyncio.run(runtime.inspection.audit.read())
+    assert all(cpf not in str(entry.payload) for entry in entries)
+    # A retry with the same key and CPF replays the decision; the link stays one.
+    again = _post(client, body)
+    assert again.status_code == 200
+    assert again.headers["Idempotent-Replayed"] == "true"
+
+
+def test_another_cpf_for_the_same_decision_is_409() -> None:
+    from orchestrator.domain.cpf import synthetic_cpf
+
+    client, _ = _identity_client()
+    body = _body(customer_document=synthetic_cpf(3))
+    assert _post(client, body).status_code == 200
+    clash = _post(client, {**body, "customer_document": synthetic_cpf(4)})
+    assert clash.status_code == 409
+    assert clash.json()["error"] == "CUSTOMER_DOCUMENT_CONFLICT"
+
+
+@pytest.mark.parametrize("document", ["123.456.789-10", "111.111.111-11", "12345"])
+def test_invalid_cpf_is_422_and_nothing_is_decided(document: str) -> None:
+    client, runtime = _identity_client()
+    body = _body(customer_document=document)
+    response = _post(client, body)
+    assert response.status_code == 422
+    assert response.json()["error"] == "INVALID_CUSTOMER_DOCUMENT"
+    assert document not in response.text
+    # Nothing was decided: the same key with a valid body is a fresh decision.
+    fresh = _post(client, {k: v for k, v in body.items() if k != "customer_document"})
+    assert fresh.headers["Idempotent-Replayed"] == "false"
+    assert runtime is not None
+
+
+def test_cpf_of_the_wrong_type_is_422_without_echo() -> None:
+    client, _ = _identity_client()
+    response = _post(client, _body(customer_document=12345678909))
+    assert response.status_code == 422
+    assert "12345678909" not in response.text
+    assert response.json()["detail"][0]["loc"] == ["body", "customer_document"]

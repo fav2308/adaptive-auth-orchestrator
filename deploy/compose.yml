@@ -17,6 +17,9 @@ x-api-env: &api-env
   AAO_INSPECT_ENABLED: "false"
   AAO_LLM_BACKEND: ${AAO_LLM_BACKEND:-off}
   AAO_LOG_LEVEL: ${AAO_LOG_LEVEL:-INFO}
+  # CPF keys (ADR-0051): required in production; back them up apart from the database.
+  AAO_PII_ENCRYPTION_KEYS: ${AAO_PII_ENCRYPTION_KEYS:?set AAO_PII_ENCRYPTION_KEYS in deploy/.env}
+  AAO_PII_INDEX_KEY: ${AAO_PII_INDEX_KEY:?set AAO_PII_INDEX_KEY in deploy/.env}
 
 services:
   # One-shot: apply migrations, then load the catalogs shipped with the image (SYNTHETIC

@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     pix_review_deadline_day_minutes: int = Field(default=30, ge=1, le=1440)
     pix_review_deadline_night_minutes: int = Field(default=60, ge=1, le=1440)
 
+    # CPF sent with a decision (ADR-0051): sealed with AES-256-GCM, found by a blind index.
+    # Encryption keys as "id:base64[,id:base64...]" (32 bytes each; the first one seals, any
+    # can open) and a separate 32-byte index key, base64. Required outside environment=local;
+    # locally, fixed SYNTHETIC keys are used. New key: `python -m orchestrator.cli pii-key`.
+    pii_encryption_keys: SecretStr | None = None
+    pii_index_key: SecretStr | None = None
+
     # Postgres-backed catalogs (prices, consumers) are served from memory and reloaded
     # at this interval; a deactivated consumer is rejected within one interval.
     catalog_refresh_seconds: float = 30.0

@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     SmallInteger,
@@ -318,6 +319,21 @@ review_verdict = Table(
     Index("ix_review_verdict_decided_at", "decided_at"),
 )
 
+#: The CPF a consumer sent with a decision, sealed, found by its blind index (ADR-0051).
+customer_identity = Table(
+    "customer_identity",
+    metadata,
+    Column("event_id", Uuid, primary_key=True),
+    Column("consumer_id", String(64), nullable=False),
+    Column("subject_id", String(64), nullable=False),
+    Column("cpf_index", String(64), nullable=False),
+    Column("key_id", String(64), nullable=False),
+    Column("cpf_sealed", LargeBinary, nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Index("ix_customer_identity_index", "cpf_index", "recorded_at"),
+    Index("ix_customer_identity_subject", "consumer_id", "subject_id", "recorded_at"),
+)
+
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "cost_event",
     "audit_event",
@@ -337,6 +353,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "agent_proposal",
     "review_verdict",
     "otp_suspension_event",
+    "customer_identity",
 )
 
 

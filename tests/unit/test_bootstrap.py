@@ -18,7 +18,7 @@ from orchestrator.adapters.postgres_store import (
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceCatalog
 from orchestrator.adapters.review_store_postgres import PostgresReviewStore
-from orchestrator.bootstrap import app_runtime, build_decision_service
+from orchestrator.bootstrap import app_runtime, build_decision_service, build_runtime
 from orchestrator.config import Settings, get_settings
 from orchestrator.infra.db import async_url
 from orchestrator.main import create_app
@@ -165,3 +165,25 @@ async def test_postgres_runtime_refuses_to_start_without_an_active_policy(
     with pytest.raises(RuntimeError, match=r"no active version.*policies seed"):
         async with app_runtime(_PG_SETTINGS):
             pass  # pragma: no cover
+
+
+def test_cpf_keys_are_required_outside_local() -> None:
+    import base64
+
+    import pytest
+    from pydantic import SecretStr
+
+    from orchestrator.application.identity import PiiKeysError
+
+    with pytest.raises(PiiKeysError, match="required outside"):
+        build_runtime(Settings(environment="production"))
+    key = base64.b64encode(bytes(32)).decode()
+    index = base64.b64encode(bytes([1]) * 32).decode()
+    runtime = build_runtime(
+        Settings(
+            environment="production",
+            pii_encryption_keys=SecretStr(f"k1:{key}"),
+            pii_index_key=SecretStr(index),
+        )
+    )
+    assert runtime.identity is not None

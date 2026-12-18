@@ -6,6 +6,8 @@
 set -euo pipefail
 : "${AAO_VERSION:?set AAO_VERSION}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 24)}"
+export AAO_PII_ENCRYPTION_KEYS="${AAO_PII_ENCRYPTION_KEYS:-k1:$(openssl rand -base64 32)}"
+export AAO_PII_INDEX_KEY="${AAO_PII_INDEX_KEY:-$(openssl rand -base64 32)}"
 export AAO_FINOPS_OPERATOR_KEY="" AAO_ANALYST_OPERATOR_KEY=""
 compose=(docker compose -f "$(dirname "$0")/compose.yml" -p aao-smoke)
 trap '"${compose[@]}" logs --tail 50 >&2 || true; "${compose[@]}" down -v --remove-orphans' EXIT

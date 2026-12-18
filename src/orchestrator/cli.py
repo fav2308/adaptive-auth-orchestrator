@@ -58,6 +58,7 @@ from orchestrator.application.backtest import (
     render_markdown,
 )
 from orchestrator.application.clock import utc_now
+from orchestrator.application.identity import new_key as new_pii_key
 from orchestrator.application.lake_export import LakeDivergedError, LakeExporter
 from orchestrator.application.otp_suspension import NotSuspendedError
 from orchestrator.application.review_load import (
@@ -669,6 +670,9 @@ def _parser() -> argparse.ArgumentParser:
     add_provider_commands(groups)
     add_tracing_commands(groups)
     add_operator_commands(groups)
+    groups.add_parser(
+        "pii-key", help="print a new random 32-byte key, base64, for the CPF keys (ADR-0051)"
+    )
     return parser
 
 
@@ -686,6 +690,8 @@ async def _run_keys(args: argparse.Namespace, url: str) -> str:
 
 
 async def _run(args: argparse.Namespace, url: str) -> str:
+    if args.group == "pii-key":
+        return new_pii_key()
     if args.group == "review":
         settings = get_settings()
         return await run_review(args, url, settings, llm_client(settings))

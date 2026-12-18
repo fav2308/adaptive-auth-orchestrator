@@ -133,6 +133,22 @@ with `subject_ref = 'patterns:<use_case>:<start>:<end>'`. The payload holds the 
 thresholds, the findings (with the examples' ids) and the hypotheses (each citing findings).
 They change nothing.
 
+## Customer identity (Phase 4, ADR-0051)
+`customer_identity` is append-only (migration 0019). It holds one row per decision sent with a
+`customer_document` (CPF), and the CPF is never stored in clear.
+
+| Column | Meaning |
+|---|---|
+| `event_id` | PK: the decision that carried the CPF |
+| `consumer_id`, `subject_id` | The consumer's pseudonymous customer |
+| `cpf_index` | HMAC-SHA256 of the CPF digits under `AAO_PII_INDEX_KEY`, hex (search by equality) |
+| `key_id` | The encryption key that sealed it (rotation) |
+| `cpf_sealed` | Nonce + AES-256-GCM ciphertext; associated data: consumer and subject |
+| `recorded_at` | When |
+
+Indexes: `(cpf_index, recorded_at)` to search, `(consumer_id, subject_id, recorded_at)` to
+show a case's masked CPF.
+
 ## Manual review (Phase 3, ADR-0021)
 `review_verdict` is append-only (migration 0012). It holds one row per decision
 (`decision_audit_id` UNIQUE), written with a `review_verdict` audit entry in one transaction.
