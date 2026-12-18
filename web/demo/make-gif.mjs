@@ -10,6 +10,7 @@ const FRAMES = "demo/frames";
 const OUT = "../docs/assets/demo.gif";
 /** Output width; frames are 1280×800 and are scaled down by area averaging. */
 const WIDTH = 960;
+/** Hold time when a frame name carries none (NN.png); the walkthrough writes NN-<ms>.png. */
 const HOLD_MS = 2600;
 
 function scale(png, width) {
@@ -38,6 +39,11 @@ function scale(png, width) {
   return { data: out, width, height };
 }
 
+function holdOf(file) {
+  const match = /-(\d+)\.png$/.exec(file);
+  return match ? Number(match[1]) : HOLD_MS;
+}
+
 const files = readdirSync(FRAMES).filter((f) => f.endsWith(".png")).sort();
 if (files.length === 0) throw new Error(`no frames in ${FRAMES}: run the walkthrough first`);
 const gif = GIFEncoder();
@@ -46,7 +52,7 @@ for (const [index, file] of files.entries()) {
   const palette = quantize(frame.data, 256);
   gif.writeFrame(applyPalette(frame.data, palette), frame.width, frame.height, {
     palette,
-    delay: index === 0 ? HOLD_MS + 600 : HOLD_MS,
+    delay: holdOf(file) + (index === 0 ? 600 : 0),
     repeat: 0,
   });
 }

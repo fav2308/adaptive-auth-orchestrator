@@ -110,7 +110,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     ports, with secrets in `deploy/.env`; `deploy/smoke.sh` tests it in CI on every pull
     request. Runbook: `docs/runbooks/self-hosting.md`. Removed a stray empty `dump.rdb`
   - Demo GIF, step 8: `make demo-gif` runs a scripted Playwright walkthrough of both roles
-    against the mock operator API (en-US, dark theme, captions) and encodes the frames into
+    against the mock operator API (en-US, dark theme, captions, a drawn pointer and a ring on
+    each click) and encodes the frames into
     `docs/assets/demo.gif`, shown in the README
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
