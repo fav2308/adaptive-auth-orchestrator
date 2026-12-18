@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 import { ANALYST } from "../playwright.config";
 import { EVENT_ID, OTHER_EVENT_ID } from "../test/fixtures.ts";
 
+import { shortcutsReady } from "./ready";
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     for (const screen of ["home", "reviews", "case"]) {
@@ -35,6 +37,7 @@ test("a verdict is recorded only after confirming, then the next case opens", as
     if (request.method() === "POST") posts.push(request.url());
   });
   await page.goto(`${ANALYST}/reviews/${EVENT_ID}`);
+  await shortcutsReady(page);
   await page.keyboard.press("1");
   await expect(page.getByRole("radio", { name: /Legítimo/ })).toBeChecked();
 

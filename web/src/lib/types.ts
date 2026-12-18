@@ -190,3 +190,84 @@ export interface VerdictResult {
   agreed_with_agent: boolean | null;
   late: boolean;
 }
+
+/** One decision in the explorer (ADR-0045). No subject or device id. */
+export interface DecisionRow {
+  sequence: number;
+  event_id: string;
+  decided_at: string;
+  consumer_id: string;
+  cost_center: string;
+  use_case: string;
+  channel: string;
+  value_brl: Money | null;
+  outcome: string;
+  score: number | null;
+  reason_codes: string[];
+  selected_factor: string | null;
+  policy_version: string | null;
+  latency_ms: number | null;
+  cost_brl: Money | null;
+  degraded: boolean;
+  shadow_diverges: boolean | null;
+}
+
+export interface DecisionPage {
+  items: DecisionRow[];
+  limit: number;
+  /** Pass back as `before` for older decisions; null on the last page. */
+  next_before: number | null;
+}
+
+export type TraceStageName = "enrichment" | "scoring" | "policy" | "rules" | "shadow";
+
+export interface CostItem {
+  category: string;
+  item: string;
+  provider: string;
+  cost_brl: Money;
+  price_version: string;
+}
+
+export interface TraceStep {
+  name: string;
+  status: string;
+  latency_ms: number | null;
+  cost_brl: Money;
+  costs: CostItem[];
+  reason_codes: string[];
+  facts: Record<string, unknown>;
+}
+
+export interface TraceStage {
+  stage: TraceStageName;
+  /** Null for decisions recorded before stage times existed. */
+  latency_ms: number | null;
+  cost_brl: Money;
+  steps: TraceStep[];
+}
+
+export interface DecisionTrace {
+  event_id: string;
+  decided_at: string;
+  consumer_id: string;
+  cost_center: string;
+  business_unit: string;
+  use_case: string;
+  channel: string;
+  value_brl: Money | null;
+  outcome: string;
+  required_assurance: string;
+  selected_factor: string | null;
+  reason_codes: string[];
+  score: number;
+  degraded: boolean;
+  policy_version: string;
+  scorer_version: string;
+  latency_ms: number | null;
+  measured_ms: number | null;
+  cost_brl: Money;
+  estimated_factor_cost_brl: Money;
+  stages: TraceStage[];
+  other_costs: CostItem[];
+}

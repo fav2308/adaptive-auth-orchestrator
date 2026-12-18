@@ -42,6 +42,21 @@ provider's latency were recorded.
    what it cost; neither gets the subject or device id. Rule sections are copied through an
    allow-list of facts, and the shadow scorer's feature snapshots are left out.
 
+6. **The screens** (step D4b). `/decisions` is in both roles' navigation (`g d`):
+   - filters sit in one row in a GET form, so the URL is shareable; the dashboard checks each
+     value with the API's patterns before calling and drops one that does not match;
+   - the period is a window ("last 24 h") that becomes `since` on the server;
+   - older pages are links with `before`.
+
+   `/decisions/{id}` shows:
+   - the summary: total time, sum of the stages, cost billed and factor estimate;
+   - the timeline: one time axis and one hue, stages one after another, providers nested and in
+     parallel; a provider that did not answer is marked by a label as well as a colour;
+   - each stage with its steps and their cost events; the step list doubles as the
+     timeline's table.
+
+   The case desk links each case to its decision's trace.
+
 ## Consequences
 - An operator can answer "why, how long, how much" for any decision without SQL.
 - Search reads the audit table by primary key from the newest entry backwards. Selective

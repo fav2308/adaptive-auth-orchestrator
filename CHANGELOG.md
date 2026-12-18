@@ -68,6 +68,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     time, most recent first with keyset pages; `GET /ops/decisions/{event_id}/trace` shows the
     decision stage by stage with time and billed cost per step (provider calls, rules, factor
     estimate, shadow). Analyst and FinOps; no subject or device id
+  - Dashboard redesign, step D4b: decision explorer screens (ADR-0045). `/decisions` for both
+    roles (`g d`): filters by period, use case, outcome, consumer, cost center, reason code and
+    score, kept in the URL; time, cost and flags per decision; older pages. `/decisions/{id}`:
+    timeline of stage times with providers in parallel, then each step with status, reason
+    codes, facts and cost events. The case desk links to its decision's trace. The browser
+    tests wait for `<html data-shortcuts="ready">` before pressing keys
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

@@ -3,6 +3,8 @@ import type {
   CaseDetail,
   CaseOpinion,
   CaseSummary,
+  DecisionRow,
+  DecisionTrace,
   OpsShowback,
   ShowbackReport,
 } from "@/lib/types";
@@ -193,5 +195,140 @@ export function caseDetail(overrides: Partial<CaseSummary> = {}): CaseDetail {
       bureau: null,
     },
     explanation: null,
+  };
+}
+
+/** SYNTHETIC decision rows and trace, shaped like `/ops/decisions` (ADR-0045). */
+export function decisionRow(overrides: Partial<DecisionRow> = {}): DecisionRow {
+  return {
+    sequence: 42,
+    event_id: EVENT_ID,
+    decided_at: "2026-12-17T13:00:00Z",
+    consumer_id: "pix-app",
+    cost_center: "CC-3300",
+    use_case: "pix",
+    channel: "app",
+    value_brl: "1500.00",
+    outcome: "manual_review",
+    score: 35,
+    reason_codes: ["DEVICE_NEW", "NEW_ACCOUNT_PIX_LIMIT"],
+    selected_factor: null,
+    policy_version: "policy-v4",
+    latency_ms: 271,
+    cost_brl: "0.1500",
+    degraded: true,
+    shadow_diverges: true,
+    ...overrides,
+  };
+}
+
+export function decisionTrace(overrides: Partial<DecisionTrace> = {}): DecisionTrace {
+  return {
+    event_id: EVENT_ID,
+    decided_at: "2026-12-17T13:00:00Z",
+    consumer_id: "pix-app",
+    cost_center: "CC-3300",
+    business_unit: "payments",
+    use_case: "pix",
+    channel: "app",
+    value_brl: "1500.00",
+    outcome: "manual_review",
+    required_assurance: "high",
+    selected_factor: null,
+    reason_codes: ["DEVICE_NEW", "NEW_ACCOUNT_PIX_LIMIT"],
+    score: 35,
+    degraded: true,
+    policy_version: "policy-v4",
+    scorer_version: "rules-v1",
+    latency_ms: 271,
+    measured_ms: 265.3,
+    cost_brl: "0.1500",
+    estimated_factor_cost_brl: "0.0000",
+    stages: [
+      {
+        stage: "enrichment",
+        latency_ms: 260,
+        cost_brl: "0.1000",
+        steps: [
+          {
+            name: "device-sim",
+            status: "ok",
+            latency_ms: 12,
+            cost_brl: "0.1000",
+            costs: [
+              {
+                category: "enrichment",
+                item: "device_fingerprint",
+                provider: "device-sim",
+                cost_brl: "0.1000",
+                price_version: "prices-v1",
+              },
+            ],
+            reason_codes: [],
+            facts: {},
+          },
+          {
+            name: "bureau-sim",
+            status: "timeout",
+            latency_ms: 250,
+            cost_brl: "0.0000",
+            costs: [],
+            reason_codes: [],
+            facts: {},
+          },
+        ],
+      },
+      {
+        stage: "scoring",
+        latency_ms: 0.04,
+        cost_brl: "0.0000",
+        steps: [
+          {
+            name: "rules-v1",
+            status: "degraded",
+            latency_ms: null,
+            cost_brl: "0.0000",
+            costs: [],
+            reason_codes: ["DEVICE_NEW"],
+            facts: { score: 35, confidence: 0.5 },
+          },
+        ],
+      },
+      {
+        stage: "rules",
+        latency_ms: 5.26,
+        cost_brl: "0.0500",
+        steps: [
+          {
+            name: "pix_limit",
+            status: "held",
+            latency_ms: null,
+            cost_brl: "0.0000",
+            costs: [],
+            reason_codes: [],
+            facts: { limit_brl: "1000.00", reason: "NEW_ACCOUNT_PIX_LIMIT" },
+          },
+          {
+            name: "factor",
+            status: "none",
+            latency_ms: null,
+            cost_brl: "0.0000",
+            costs: [],
+            reason_codes: ["DEVICE_NEW", "NEW_ACCOUNT_PIX_LIMIT"],
+            facts: { selected_factor: null, estimated_cost_brl: "0.0000" },
+          },
+        ],
+      },
+    ],
+    other_costs: [
+      {
+        category: "enrichment",
+        item: "sim_swap_check",
+        provider: "carrier-sim",
+        cost_brl: "0.0500",
+        price_version: "prices-v1",
+      },
+    ],
+    ...overrides,
   };
 }
