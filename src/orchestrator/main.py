@@ -19,6 +19,7 @@ def _bind(app: FastAPI, runtime: Runtime) -> None:
     app.state.operator_authenticator = runtime.operators
     app.state.finops = runtime.finops
     app.state.review_desk = runtime.review_desk
+    app.state.explorer = runtime.explorer
     app.state.inspection = runtime.inspection
     app.state.showback = runtime.showback
     app.state.explanation_service = runtime.explanations

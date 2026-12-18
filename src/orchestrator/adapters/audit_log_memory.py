@@ -2,11 +2,13 @@
 
 import asyncio
 from datetime import datetime
+from itertools import islice
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
+from orchestrator.domain.decision_search import DecisionQuery, matches
 
 
 class InMemoryAuditLog:
@@ -77,6 +79,18 @@ class InMemoryAuditLog:
             e for e in reversed(self._entries) if e.type == type and _subject(e) == subject_id
         ]
         return tuple(matching[:limit])
+
+    async def decisions(
+        self, query: DecisionQuery, *, before: int | None = None, limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        matching = (
+            e
+            for e in reversed(self._entries)
+            if e.type == "decision"
+            and (before is None or e.sequence < before)
+            and matches(query, e)
+        )
+        return tuple(islice(matching, limit))
 
 
 def _subject(entry: AuditEntry) -> object:
