@@ -1,4 +1,4 @@
-PHONY_WEB := web-install web-dev web-check web-e2e
+PHONY_WEB := web-install web-dev web-check web-e2e demo-gif
 .PHONY: $(PHONY_WEB) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
@@ -107,3 +107,7 @@ web-check:
 # Browser tests of the guided tours, against a mock operator API (needs web-check's build).
 web-e2e:
 	cd web && npm run e2e
+
+# Rebuild docs/assets/demo.gif: a scripted walkthrough (mock API, en-US, dark) turned into a GIF.
+demo-gif:
+	cd web && npm run build && npm run demo-gif

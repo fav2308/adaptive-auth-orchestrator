@@ -20,6 +20,7 @@ AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 npm run d
 npm run check   # lint, typecheck, tests
 npm run build
 npm run e2e     # guided tours in Chromium, against a mock operator API (after the build)
+npm run demo-gif  # demo/walkthrough.spec.ts -> ../docs/assets/demo.gif (after the build)
 ```
 
 **Design system** (ADR-0042): use the tokens of `src/app/globals.css`, never raw colours;
