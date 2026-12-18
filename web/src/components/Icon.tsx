@@ -25,6 +25,7 @@ const PATHS = {
   shield: "M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3Z",
   alert: "M12 3 2 20h20L12 3Zm0 6v5m0 3h.01",
   check: "M5 12.5 10 17l9-10",
+  policy: "M7 3h8l4 4v14H7V3Zm8 0v4h4M10 12h6M10 16h6",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-10v6m0-9h.01",
 } as const;
 

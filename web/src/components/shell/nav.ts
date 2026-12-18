@@ -3,7 +3,7 @@ import type { OperatorRole } from "@/lib/ops";
 
 import type { IconName } from "../Icon";
 
-export type Screen = "home" | "showback" | "reviews" | "decisions" | "glossary";
+export type Screen = "home" | "showback" | "reviews" | "decisions" | "policies" | "glossary";
 export type NavGroup = keyof Messages["shell"]["groups"];
 
 export interface NavItem {
@@ -15,20 +15,21 @@ export interface NavItem {
 const HOME: NavItem = { id: "home", href: "/", icon: "home" };
 const GLOSSARY: NavItem = { id: "glossary", href: "/glossary", icon: "book" };
 const DECISIONS: NavItem = { id: "decisions", href: "/decisions", icon: "trace" };
+const POLICIES: NavItem = { id: "policies", href: "/policies", icon: "policy" };
 
 /** The screens of each role, grouped as the sidebar shows them (also the palette's "go to"). */
 export const NAV: Record<OperatorRole, { group: NavGroup; items: NavItem[] }[]> = {
   analyst: [
     {
       group: "operation",
-      items: [HOME, { id: "reviews", href: "/reviews", icon: "queue" }, DECISIONS],
+      items: [HOME, { id: "reviews", href: "/reviews", icon: "queue" }, DECISIONS, POLICIES],
     },
     { group: "help", items: [GLOSSARY] },
   ],
   finops: [
     {
       group: "finops",
-      items: [HOME, { id: "showback", href: "/showback", icon: "coins" }, DECISIONS],
+      items: [HOME, { id: "showback", href: "/showback", icon: "coins" }, DECISIONS, POLICIES],
     },
     { group: "help", items: [GLOSSARY] },
   ],

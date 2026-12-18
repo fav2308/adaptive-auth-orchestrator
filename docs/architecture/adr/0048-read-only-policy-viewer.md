@@ -24,6 +24,14 @@ with a named approver: the dashboard must show policies, never change them.
 5. The transition history and drafts stay in the CLI (`policies list|history`); the viewer
    shows what is in force.
 
+6. **The screen (D7b)**, `/policies`, both roles, `g p`. A shadow comes first: score ranges
+   that change, then the fail-safe and high-value settings and the policy-wide rules it adds,
+   removes or sets differently (compared in the browser, from the two views). Then one panel
+   per use case: the effective bands as a 0–100 ribbon in the outcome colors of the overview,
+   each range labeled below it in text (never by color alone), and a table with the policy's
+   outcome next to the effective one, marking where the floor raised it. The page has no
+   button that changes anything.
+
 ## Consequences
 - An operator can read a decision's trace (ADR-0045) next to the rule that produced it.
 - Nothing new is stored. A policy change still needs `policies shadow|activate --approved-by`.

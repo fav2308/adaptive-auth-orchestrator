@@ -9,6 +9,9 @@ import type {
   DecisionTrace,
   FinopsOverview,
   OpsShowback,
+  PolicyOverview,
+  PolicyView,
+  UseCaseView,
   ShowbackReport,
 } from "@/lib/types";
 
@@ -517,6 +520,147 @@ export function costExplorer(
         total_brl: "1.0000",
         avg_brl: "1.0000",
         share: "0.0083",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function caseView(
+  useCase: string,
+  overrides: Partial<UseCaseView> = {},
+): UseCaseView {
+  return {
+    use_case: useCase,
+    bands: [
+      {
+        from_score: 0,
+        to_score: 29,
+        spec: { outcome: "allow", assurance: "none" },
+      },
+      {
+        from_score: 30,
+        to_score: 69,
+        spec: { outcome: "step_up", assurance: "low" },
+      },
+      {
+        from_score: 70,
+        to_score: 100,
+        spec: { outcome: "manual_review", assurance: "none" },
+      },
+    ],
+    effective: [
+      {
+        from_score: 0,
+        to_score: 29,
+        spec: { outcome: "allow", assurance: "none" },
+      },
+      {
+        from_score: 30,
+        to_score: 69,
+        spec: { outcome: "step_up", assurance: "low" },
+      },
+      {
+        from_score: 70,
+        to_score: 100,
+        spec: { outcome: "manual_review", assurance: "none" },
+      },
+    ],
+    min_confidence: 0.7,
+    on_degraded: { outcome: "step_up", assurance: "substantial" },
+    high_value_from_brl: null,
+    high_value_min_assurance: "none",
+    high_value_on_degraded: null,
+    floor: {
+      min_assurance: "none",
+      deny_from_score: null,
+      block_on_reasons: ["KYC_REJECTED"],
+      block_outcome: "deny",
+    },
+    ...overrides,
+  };
+}
+
+/** A SYNTHETIC policy shaped like `/ops/policies`: the Pix floor denies from 90. */
+export function policyView(version = "policy-v4"): PolicyView {
+  return {
+    version,
+    use_cases: [
+      caseView("login"),
+      caseView("pix", {
+        // The floor's minimum assurance raises 0–29 to a step-up; it denies from 90.
+        effective: [
+          {
+            from_score: 0,
+            to_score: 69,
+            spec: { outcome: "step_up", assurance: "low" },
+          },
+          {
+            from_score: 70,
+            to_score: 89,
+            spec: { outcome: "manual_review", assurance: "none" },
+          },
+          {
+            from_score: 90,
+            to_score: 100,
+            spec: { outcome: "deny", assurance: "none" },
+          },
+        ],
+        high_value_from_brl: "1000.00",
+        high_value_min_assurance: "substantial",
+        high_value_on_degraded: { outcome: "deny", assurance: "none" },
+        floor: {
+          min_assurance: "low",
+          deny_from_score: 90,
+          block_on_reasons: ["KYC_REJECTED"],
+          block_outcome: "deny",
+        },
+      }),
+    ],
+    rules: [
+      {
+        name: "new_account_pix_limit",
+        settings: {
+          max_account_age_days: 30,
+          limit_brl: "3000.00",
+          window_hours: 24,
+        },
+      },
+      { name: "sim_check", settings: { max_days: 7 } },
+    ],
+  };
+}
+
+export function policyOverview(
+  overrides: Partial<PolicyOverview> = {},
+): PolicyOverview {
+  const shadow = policyView("policy-v5");
+  return {
+    active: policyView(),
+    shadow: {
+      ...shadow,
+      use_cases: shadow.use_cases.map((uc) =>
+        uc.use_case === "pix" ? { ...uc, high_value_from_brl: "500.00" } : uc,
+      ),
+      rules: [
+        {
+          name: "new_account_pix_limit",
+          settings: {
+            max_account_age_days: 30,
+            limit_brl: "2000.00",
+            window_hours: 24,
+          },
+        },
+        { name: "bureau_selfie", settings: { use_cases: ["profile_change"] } },
+      ],
+    },
+    changes: [
+      {
+        use_case: "login",
+        from_score: 30,
+        to_score: 49,
+        active: { outcome: "step_up", assurance: "low" },
+        shadow: { outcome: "step_up", assurance: "substantial" },
       },
     ],
     ...overrides,

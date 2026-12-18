@@ -53,6 +53,12 @@ each cost center's straight-line forecast with its overrun said in words (passed
 will pass on a day, within, no budget); and the cost per billed item with its average per use.
 If the explorer does not answer, the showback below still shows and says so.
 
+**Policies** (ADR-0048): `/policies` (both roles, `g p`) shows the policies in force, read-only.
+Per use case, the score bands as one 0–100 ribbon with the security floor applied (the table
+view marks each range the floor made stricter), the floor, the fail-safe and the high-value
+rules; then the policy-wide rules in words. With a shadow version, what activating it would
+change: score ranges, settings and rules. Registering, shadowing and activating stay in the CLI.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

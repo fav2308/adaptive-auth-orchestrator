@@ -16,6 +16,7 @@ import type {
   CaseHistory,
   CaseSummary,
   CostExplorerReport,
+  PolicyOverview,
   DecisionPage,
   DecisionTrace,
   FinopsOverview,
@@ -233,4 +234,9 @@ export function getCostExplorer(
 ): Promise<CostExplorerReport> {
   const query = period ? `?period=${encodeURIComponent(period)}` : "";
   return client.get<CostExplorerReport>(`/ops/costs${query}`);
+}
+
+/** The active and shadow policies with the security floors, read-only (ADR-0048). Both roles. */
+export function getPolicies(client: OpsClient = opsClient()): Promise<PolicyOverview> {
+  return client.get<PolicyOverview>("/ops/policies");
 }

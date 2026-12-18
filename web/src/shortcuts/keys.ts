@@ -18,6 +18,7 @@ const GO: Record<string, { href: string; roles: OperatorRole[] | null }> = {
   h: { href: "/", roles: null },
   g: { href: "/glossary", roles: null },
   d: { href: "/decisions", roles: ["analyst", "finops"] },
+  p: { href: "/policies", roles: ["analyst", "finops"] },
   q: { href: "/reviews", roles: ["analyst"] },
   s: { href: "/showback", roles: ["finops"] },
 };
