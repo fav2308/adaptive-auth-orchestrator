@@ -190,14 +190,73 @@ async function aim(page: Page, target: Locator): Promise<Point> {
   return { x: Math.round(box.x + Math.min(box.width / 2, 36)), y: Math.round(box.y + box.height / 2) };
 }
 
-async function hover(page: Page, target: Locator, dwell = 700): Promise<void> {
-  await glide(page, await aim(page, target));
-  await pause(page, dwell);
+/**
+ * Show what the operator is thinking, in a bubble beside the pointer, long enough to read.
+ * It flips to the left or above when the pointer is near an edge.
+ */
+async function think(page: Page, thought: string): Promise<void> {
+  const at = pointers.get(page) ?? { x: 640, y: 400 };
+  await page.evaluate(
+    ({ text, x, y }) => {
+      document.getElementById("demo-thought")?.remove();
+      const bubble = document.createElement("div");
+      bubble.id = "demo-thought";
+      bubble.popover = "manual";
+      bubble.textContent = text;
+      Object.assign(bubble.style, {
+        position: "fixed",
+        inset: "0 auto auto 0",
+        margin: "0",
+        maxWidth: "300px",
+        padding: "9px 13px",
+        borderRadius: "12px",
+        background: "#f8fafc",
+        color: "#0b1220",
+        border: "2px solid #ffc400",
+        font: "500 15px/1.4 Inter, system-ui, sans-serif",
+        boxShadow: "0 8px 28px rgba(0,0,0,.5)",
+        pointerEvents: "none",
+        visibility: "hidden",
+      });
+      document.body.append(bubble);
+      bubble.showPopover();
+      const { width, height } = bubble.getBoundingClientRect();
+      const left = x + 26 + width > innerWidth - 12 ? x - 14 - width : x + 26;
+      const top = y + 30 + height > innerHeight - 70 ? y - 12 - height : y + 30;
+      bubble.style.transform = `translate(${Math.max(12, left)}px, ${Math.max(12, top)}px)`;
+      bubble.style.visibility = "visible";
+      bubble.animate([{ opacity: 0, scale: "0.92" }, { opacity: 1, scale: "1" }], { duration: 220, easing: "ease-out" });
+      const pointer = document.getElementById("demo-pointer");
+      pointer?.hidePopover();
+      pointer?.showPopover();
+    },
+    { text: thought, ...at },
+  );
+  // About the time it takes to read it, and never less than a beat.
+  await pause(page, Math.max(1300, 700 + thought.length * 38));
 }
 
-async function click(page: Page, target: Locator): Promise<void> {
+async function unthink(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const bubble = document.getElementById("demo-thought");
+    if (!bubble) return;
+    bubble.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).finished.then(() => bubble.remove());
+  });
+}
+
+async function hover(page: Page, target: Locator, thought?: string, dwell = 700): Promise<void> {
+  await unthink(page);
   await glide(page, await aim(page, target));
+  if (thought) await think(page, thought);
+  else await pause(page, dwell);
+}
+
+async function click(page: Page, target: Locator, thought?: string): Promise<void> {
+  await unthink(page);
+  await glide(page, await aim(page, target));
+  if (thought) await think(page, thought);
   await pause(page, 260);
+  await unthink(page);
   await page.mouse.down();
   await pause(page, 90);
   await page.mouse.up();
@@ -206,6 +265,7 @@ async function click(page: Page, target: Locator): Promise<void> {
 
 /** Scroll with the wheel in small notches, as a trackpad does. */
 async function scroll(page: Page, pixels: number): Promise<void> {
+  await unthink(page);
   const notch = pixels > 0 ? 40 : -40;
   for (let done = 0; Math.abs(done) < Math.abs(pixels); done += notch) {
     await page.mouse.wheel(0, notch);
@@ -267,54 +327,54 @@ test("walkthrough", async ({ browser }) => {
     const stop = await record(context, page);
     await caption(page, "Fraud analyst: the queue at a glance");
     await pause(page, 900);
-    await hover(page, page.getByText("Cases in the queue"), 600);
-    await hover(page, page.getByRole("link", { name: "3f1c2a9e" }).first(), 900);
+    await hover(page, page.getByText("Cases in the queue"), "Two cases waiting. Is any of them close to its deadline?");
+    await hover(page, page.getByRole("link", { name: "3f1c2a9e" }).first(), "This one has 24 minutes left: I start here.");
 
     await caption(page, "Search finds a case, a consumer or a command");
-    await click(page, page.getByRole("button", { name: /^Search/ }));
+    await click(page, page.getByRole("button", { name: /^Search/ }), "I jump straight to it by its id.");
     await page.getByRole("combobox", { name: "Search and commands" }).pressSequentially(EVENT_ID.slice(0, 6), {
       delay: 140,
     });
     const option = page.getByRole("option", { name: /Case 3f1c2a9e/ });
     await expect(option).toBeVisible();
     await pause(page, 500);
-    await click(page, option);
+    await click(page, option, "That is the held Pix. Open it.");
     await expect(page).toHaveURL(new RegExp(`/reviews/${EVENT_ID}$`));
     await page.waitForLoadState("networkidle");
 
     await caption(page, "A held Pix: the deadline, the facts and why the score");
-    await hover(page, page.getByText(/^left$/i).first(), 900);
-    await hover(page, page.getByText("NEW_DEVICE").first(), 700);
-    await hover(page, page.getByText("HIGH_VALUE_TRANSACTION").first(), 900);
+    await hover(page, page.getByText(/^left$/i).first(), "Without my verdict in 24 minutes, the Pix is denied.");
+    await hover(page, page.getByText("NEW_DEVICE").first(), "First time on this device: +20 points.");
+    await hover(page, page.getByText("HIGH_VALUE_TRANSACTION").first(), "R$1,500 from a new account, on a new device. Suspicious.");
 
     await caption(page, "The analyst decides; recording always asks to confirm");
-    await click(page, page.getByRole("radio", { name: /Fraud/ }));
-    await click(page, page.getByRole("button", { name: "Review and record" }));
+    await click(page, page.getByRole("radio", { name: /Fraud/ }), "New device plus a high-value Pix: I call it fraud.");
+    await click(page, page.getByRole("button", { name: "Review and record" }), "One last look before it is final.");
     const dialog = page.getByRole("dialog", { name: "Confirm verdict" });
     await expect(dialog).toBeVisible();
-    await hover(page, dialog.getByRole("button", { name: "Confirm and record" }), 1100);
+    await hover(page, dialog.getByRole("button", { name: "Confirm and record" }), "Final and audited. In real life I would confirm here...");
     await caption(page, "Back: nothing is recorded in this demo");
-    await click(page, dialog.getByRole("button", { name: "Back" }));
+    await click(page, dialog.getByRole("button", { name: "Back" }), "...but this is a demo, so I back out.");
     await expect(dialog).toBeHidden();
 
-    await caption(page, "Every decision, filterable, with its time and cost");
-    await click(page, page.getByRole("link", { name: "Decisions", exact: true }));
+    await click(page, page.getByRole("link", { name: "Decisions", exact: true }), "How did the orchestrator decide this one?");
     await expect(page).toHaveURL(/\/decisions$/);
     await page.waitForLoadState("networkidle");
-    await hover(page, page.getByRole("combobox", { name: /Outcome/i }).first(), 600);
-    await click(page, page.locator(`a[href="/decisions/${EVENT_ID}"]`).first());
+    await caption(page, "Every decision, filterable, with its time and cost");
+    await hover(page, page.getByRole("combobox", { name: /Outcome/i }).first(), "I can filter by outcome, consumer, reason code or score.");
+    await click(page, page.locator(`a[href="/decisions/${EVENT_ID}"]`).first(), "Manual review, flagged as degraded. Let me see why.");
     await expect(page).toHaveURL(new RegExp(`/decisions/${EVENT_ID}$`));
     await page.waitForLoadState("networkidle");
 
     await caption(page, "The trace: each step with its time and cost event");
-    await hover(page, page.getByText("timed out").first(), 900);
+    await hover(page, page.getByText("timed out").first(), "The bureau timed out at 250 ms: the decision went on degraded.");
     await scroll(page, 420);
     await pause(page, 900);
 
-    await caption(page, "Policies, read-only: bands after the security floor, and the shadow");
-    await click(page, page.getByRole("link", { name: "Policies", exact: true }));
+    await click(page, page.getByRole("link", { name: "Policies", exact: true }), "Which policy sent it to review?");
     await expect(page).toHaveURL(/\/policies$/);
     await page.waitForLoadState("networkidle");
+    await caption(page, "Policies, read-only: bands after the security floor, and the shadow");
     await pause(page, 900);
     await scroll(page, 360);
     await pause(page, 1200);
@@ -328,21 +388,21 @@ test("walkthrough", async ({ browser }) => {
     const stop = await record(context, page);
     await caption(page, "FinOps: secured authentications per real, and the month's pace");
     await pause(page, 900);
-    await hover(page, page.getByText("Secured authentications per BRL"), 900);
-    await hover(page, page.getByText("Month-end projection"), 700);
-    await hover(page, page.getByText("Over budget").first(), 700);
+    await hover(page, page.getByText("Secured authentications per BRL"), "How much security does each real buy us?");
+    await hover(page, page.getByText("Month-end projection"), "At this pace we end the month right on budget.");
+    await hover(page, page.getByText("Over budget").first(), "Payments is already over budget. Who spent it?");
 
-    await caption(page, "Showback: each cost is charged to whoever triggered it");
-    await click(page, page.getByRole("link", { name: "Open showback" }));
+    await click(page, page.getByRole("link", { name: "Open showback" }), "The showback will tell me.");
     await expect(page).toHaveURL(/\/showback/);
     await page.waitForLoadState("networkidle");
+    await caption(page, "Showback: each cost is charged to whoever triggered it");
     await pause(page, 700);
     await scroll(page, 520);
     await caption(page, "Cost explorer: by day and category, forecast per cost center");
-    await hover(page, page.locator('[data-tour="explorer"]').getByText("Over budget on").first(), 1100);
+    await hover(page, page.locator('[data-tour="explorer"]').getByText("Over budget on").first(), "At this pace, payments breaks its budget on 12/02.");
     await scroll(page, 480);
     await caption(page, "Cost center by category, and each budget with its alerts");
-    await hover(page, page.locator('[data-tour="matrix"]').getByText("CC-4120").first(), 1200);
+    await hover(page, page.locator('[data-tour="matrix"]').getByText("CC-4120").first(), "Cards: most of it is enrichment. Worth a talk with that team.");
     await pause(page, 1200);
     await stop();
     await context.close();
