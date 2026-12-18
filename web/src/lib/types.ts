@@ -356,3 +356,47 @@ export interface FinopsOverview {
   frictionless_rate: string | null;
   north_star: NorthStar;
 }
+
+// -- cost explorer (ADR-0047) -------------------------------------------------------------------
+export type Overrun = "reached" | "forecast" | "within" | "no_budget";
+
+export interface CategoryDay {
+  day: string;
+  total_brl: Money;
+  by_category: Record<CostCategory, Money>;
+}
+
+export interface CenterSeries {
+  cost_center: string;
+  business_unit: string;
+  budget_brl: Money | null;
+  spent_brl: Money;
+  burn: Burn;
+  overrun: Overrun;
+  /** `YYYY-MM-DD`: the day the budget was passed, or will be at this pace. */
+  overrun_on: string | null;
+  days: SpendDay[];
+}
+
+export interface ItemCost {
+  category: CostCategory;
+  item: string;
+  provider: string;
+  events: number;
+  total_brl: Money;
+  avg_brl: Money;
+  /** Decimal string 0–1. */
+  share: string;
+}
+
+export interface CostExplorerReport {
+  period: string;
+  generated_at: string;
+  days_elapsed: number;
+  days_in_month: number;
+  spent_brl: Money;
+  budget_brl: Money;
+  days: CategoryDay[];
+  cost_centers: CenterSeries[];
+  items: ItemCost[];
+}

@@ -96,6 +96,42 @@ export const ptBR = {
       system: "Do sistema",
     },
   },
+  costs: {
+    title: "Explorador de custos",
+    intro: "O mês dia a dia: por categoria, por centro de custo com a previsão de estouro e por item cobrado.",
+    unavailable: "O explorador de custos não respondeu agora; o showback abaixo continua valendo.",
+    daily: {
+      title: "Gasto por dia, por categoria",
+      total: "Total do dia",
+    },
+    forecast: {
+      title: "Previsão por centro de custo",
+      intro: "No ritmo do mês até hoje, em linha reta. É uma estimativa: nada é gravado e nenhuma decisão muda.",
+      status: {
+        reached: "Estourou em {day}",
+        forecast: "Estoura em {day}",
+        within: "Dentro do orçamento",
+        no_budget: "Sem orçamento",
+      },
+      projected: "Projeção: {amount}",
+      projectedPct: "Projeção: {amount} ({pct}% do orçamento)",
+      spent: "Gasto: {amount}",
+      perDay: "{amount} por dia",
+      trend: "Gasto por dia de {center}",
+    },
+    items: {
+      title: "Custo por item",
+      intro: "Quanto cada fator e cada consulta custou no mês, e quanto custa cada uso.",
+      item: "Item",
+      category: "Categoria",
+      provider: "Provedor",
+      events: "Usos",
+      avg: "Custo por uso",
+      total: "Total",
+      share: "Parte do mês",
+      empty: "Nenhum item cobrado no mês.",
+    },
+  },
   showback: {
     title: "Showback",
     intro:

@@ -4,6 +4,7 @@ import type {
   CaseDetail,
   CaseOpinion,
   CaseSummary,
+  CostExplorerReport,
   DecisionRow,
   DecisionTrace,
   FinopsOverview,
@@ -12,7 +13,9 @@ import type {
 } from "@/lib/types";
 
 /** SYNTHETIC API responses, shaped like `/ops/showback` and `/ops/llm-costs`. */
-export function center(overrides: Partial<ShowbackReport> = {}): ShowbackReport {
+export function center(
+  overrides: Partial<ShowbackReport> = {},
+): ShowbackReport {
   return {
     period: "2026-12",
     cost_center: "CC-4120",
@@ -163,7 +166,8 @@ export function caseSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
 export const OPINION: CaseOpinion = {
   recommendation: "fraud",
   confidence: "medium",
-  rationale: "Conta nova com Pix acima do limite para destinatário desconhecido.",
+  rationale:
+    "Conta nova com Pix acima do limite para destinatário desconhecido.",
   evidence: [
     { source: "decision", fact: "NEW_ACCOUNT_PIX_LIMIT" },
     { source: "history", fact: "Nenhum Pix anterior para este destinatário." },
@@ -224,7 +228,9 @@ export function decisionRow(overrides: Partial<DecisionRow> = {}): DecisionRow {
   };
 }
 
-export function decisionTrace(overrides: Partial<DecisionTrace> = {}): DecisionTrace {
+export function decisionTrace(
+  overrides: Partial<DecisionTrace> = {},
+): DecisionTrace {
   return {
     event_id: EVENT_ID,
     decided_at: "2026-12-17T13:00:00Z",
@@ -335,7 +341,9 @@ export function decisionTrace(overrides: Partial<DecisionTrace> = {}): DecisionT
   };
 }
 
-export function analystOverview(overrides: Partial<AnalystOverview> = {}): AnalystOverview {
+export function analystOverview(
+  overrides: Partial<AnalystOverview> = {},
+): AnalystOverview {
   return {
     generated_at: "2026-12-17T13:05:00Z",
     window_days: 3,
@@ -364,12 +372,17 @@ export function analystOverview(overrides: Partial<AnalystOverview> = {}): Analy
         { day: "2026-12-17", verdicts: 3, with_opinion: 2, agreed: 2 },
       ],
     },
-    decisions: { total: 10, by_outcome: { allow: 6, step_up: 2, deny: 0, manual_review: 2 } },
+    decisions: {
+      total: 10,
+      by_outcome: { allow: 6, step_up: 2, deny: 0, manual_review: 2 },
+    },
     ...overrides,
   };
 }
 
-export function finopsOverview(overrides: Partial<FinopsOverview> = {}): FinopsOverview {
+export function finopsOverview(
+  overrides: Partial<FinopsOverview> = {},
+): FinopsOverview {
   return {
     period: "2026-12",
     generated_at: "2026-12-17T13:05:00Z",
@@ -388,7 +401,10 @@ export function finopsOverview(overrides: Partial<FinopsOverview> = {}): FinopsO
       { day: "2026-12-16", spent_brl: "4.0000" },
       { day: "2026-12-17", spent_brl: "20.0000" },
     ],
-    decisions: { total: 8, by_outcome: { allow: 6, step_up: 1, deny: 1, manual_review: 0 } },
+    decisions: {
+      total: 8,
+      by_outcome: { allow: 6, step_up: 1, deny: 1, manual_review: 0 },
+    },
     frictionless_rate: "0.7500",
     north_star: {
       secured: 7,
@@ -398,6 +414,111 @@ export function finopsOverview(overrides: Partial<FinopsOverview> = {}): FinopsO
       secured_per_brl: "0.0412",
       cost_per_secured_brl: "24.2857",
     },
+    ...overrides,
+  };
+}
+
+export function costExplorer(
+  overrides: Partial<CostExplorerReport> = {},
+): CostExplorerReport {
+  const burn = {
+    days_elapsed: 2,
+    days_in_month: 31,
+    per_day_brl: "60.0000",
+    projected_brl: "1860.0000",
+    projected_pct: "1860.00",
+    projected_over_budget: true,
+  };
+  return {
+    period: "2026-12",
+    generated_at: "2026-12-02T13:05:00Z",
+    days_elapsed: 2,
+    days_in_month: 31,
+    spent_brl: "121.0000",
+    budget_brl: "1100.0000",
+    days: [
+      {
+        day: "2026-12-01",
+        total_brl: "61.0000",
+        by_category: {
+          factor: "40.0000",
+          enrichment: "21.0000",
+          llm: "0.0000",
+        },
+      },
+      {
+        day: "2026-12-02",
+        total_brl: "60.0000",
+        by_category: {
+          factor: "30.0000",
+          enrichment: "29.0000",
+          llm: "1.0000",
+        },
+      },
+    ],
+    cost_centers: [
+      {
+        cost_center: "CC-3300",
+        business_unit: "payments",
+        budget_brl: "100.0000",
+        spent_brl: "120.0000",
+        burn,
+        overrun: "reached",
+        overrun_on: "2026-12-02",
+        days: [
+          { day: "2026-12-01", spent_brl: "60.0000" },
+          { day: "2026-12-02", spent_brl: "60.0000" },
+        ],
+      },
+      {
+        cost_center: "CC-4120",
+        business_unit: "cards",
+        budget_brl: "1000.0000",
+        spent_brl: "1.0000",
+        burn: {
+          ...burn,
+          per_day_brl: "0.5000",
+          projected_brl: "15.5000",
+          projected_pct: "1.55",
+          projected_over_budget: false,
+        },
+        overrun: "within",
+        overrun_on: null,
+        days: [
+          { day: "2026-12-01", spent_brl: "1.0000" },
+          { day: "2026-12-02", spent_brl: "0.0000" },
+        ],
+      },
+    ],
+    items: [
+      {
+        category: "factor",
+        item: "face_match",
+        provider: "face-sim",
+        events: 10,
+        total_brl: "70.0000",
+        avg_brl: "7.0000",
+        share: "0.5785",
+      },
+      {
+        category: "enrichment",
+        item: "bureau_check",
+        provider: "bureau-sim",
+        events: 100,
+        total_brl: "50.0000",
+        avg_brl: "0.5000",
+        share: "0.4132",
+      },
+      {
+        category: "llm",
+        item: "case_review",
+        provider: "llm-fake",
+        events: 1,
+        total_brl: "1.0000",
+        avg_brl: "1.0000",
+        share: "0.0083",
+      },
+    ],
     ...overrides,
   };
 }

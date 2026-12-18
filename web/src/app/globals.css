@@ -709,3 +709,37 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
 .daybars__empty { font-size: 0.82rem; margin: 0.5rem 0; }
 .daybars__plot[hidden] { display: none; }
 .daybars__legend--off::before { border-top-style: dotted; opacity: 0.5; }
+
+/* -- cost explorer (ADR-0047) ------------------------------------------------------------------ */
+.series-1 { background: var(--series-1); }
+.series-2 { background: var(--series-2); }
+.series-3 { background: var(--series-3); }
+.cost-explorer { margin-bottom: 1.5rem; }
+.cost-explorer > .muted { margin: -0.4rem 0 1rem; }
+.cost-explorer .panel h3 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.cost-explorer .panel > .muted { font-size: 0.8rem; margin: 0 0 0.75rem; }
+.cost-items { margin-top: 1rem; }
+.mix__legend--inline { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0 0 0.6rem; }
+.mix__swatch { display: inline-block; vertical-align: middle; }
+.daybars__stack { display: flex; flex-direction: column-reverse; gap: 2px; width: min(100%, 14px); min-height: 0; }
+.daybars__part { display: block; min-height: 2px; }
+.daybars__stack .daybars__part:last-child { border-radius: 4px 4px 0 0; }
+
+.forecast { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; max-height: 26rem; overflow-y: auto; }
+.forecast__item { border: 1px solid var(--border); border-left: 3px solid var(--tone, var(--border-strong)); border-radius: var(--radius-sm); padding: 0.55rem 0.75rem; }
+.forecast__item--danger { --tone: var(--danger); }
+.forecast__item--warning { --tone: var(--warning); }
+.forecast__item--ok { --tone: var(--ok); }
+.forecast__head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; font-size: 0.85rem; }
+.forecast__status { margin-left: auto; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.forecast__status--danger { color: var(--danger); }
+.forecast__status--warning { color: var(--warning); }
+.forecast__status--ok { color: var(--ok); }
+.forecast__body { display: flex; gap: 0.9rem; align-items: center; margin-top: 0.4rem; }
+.forecast__numbers { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin: 0; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.sparkline { display: inline-flex; align-items: flex-end; gap: 1px; height: 1.6rem; width: 6rem; flex: none; border-bottom: 1px solid var(--border-strong); }
+.sparkline__bar { flex: 1; background: var(--series-1); border-radius: 2px 2px 0 0; }
+
+.share { position: relative; display: block; min-width: 6rem; height: 1.1rem; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.share__bar { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--series-1) 35%, transparent); }
+.share__text { position: relative; padding: 0 0.35rem; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

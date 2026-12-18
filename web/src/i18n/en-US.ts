@@ -98,6 +98,42 @@ export const enUS: Messages = {
       system: "System",
     },
   },
+  costs: {
+    title: "Cost explorer",
+    intro: "The month day by day: by category, by cost center with its overrun forecast, and by billed item.",
+    unavailable: "The cost explorer did not answer just now; the showback below still holds.",
+    daily: {
+      title: "Spend per day, by category",
+      total: "Day total",
+    },
+    forecast: {
+      title: "Forecast per cost center",
+      intro: "At the month's pace so far, in a straight line. An estimate: nothing is recorded and no decision changes.",
+      status: {
+        reached: "Over budget on {day}",
+        forecast: "Goes over on {day}",
+        within: "Within budget",
+        no_budget: "No budget",
+      },
+      projected: "Projection: {amount}",
+      projectedPct: "Projection: {amount} ({pct}% of budget)",
+      spent: "Spent: {amount}",
+      perDay: "{amount} per day",
+      trend: "Spend per day of {center}",
+    },
+    items: {
+      title: "Cost per item",
+      intro: "What each factor and each lookup cost this month, and what each use costs.",
+      item: "Item",
+      category: "Category",
+      provider: "Provider",
+      events: "Uses",
+      avg: "Cost per use",
+      total: "Total",
+      share: "Share of month",
+      empty: "No item billed this month.",
+    },
+  },
   showback: {
     title: "Showback",
     intro:

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BudgetBar } from "@/components/BudgetBar";
+import { CostExplorer } from "@/components/costs/CostExplorer";
 import { Icon } from "@/components/Icon";
 import { format, type Locale, type Messages } from "@/i18n/messages";
 import { formatBRL, formatDateTime, formatNumber } from "@/lib/format";
@@ -9,6 +10,7 @@ import { formatPeriod, shiftPeriod } from "@/lib/period";
 import type {
   AgentCostReport,
   CostCategory,
+  CostExplorerReport,
   Money,
   OpsShowback,
   ShowbackLine,
@@ -22,13 +24,16 @@ const UNREGISTERED = "unregistered";
 interface Props {
   data: OpsShowback;
   llm: AgentCostReport;
+  /** The cost explorer of the same month (ADR-0047); `null` if it did not answer. */
+  costs?: CostExplorerReport | null;
   currentPeriod: string;
   t: Messages;
   locale: Locale;
 }
 
-/** The FinOps screen: month picker, totals, matrix, budgets with detail, LLM cost by agent. */
-export function ShowbackView({ data, llm, currentPeriod, t, locale }: Props) {
+/** The FinOps screen: month picker, totals, cost explorer, matrix, budgets with detail, LLM cost
+ * by agent. */
+export function ShowbackView({ data, llm, costs, currentPeriod, t, locale }: Props) {
   return (
     <>
       <header className="page-head">
@@ -39,6 +44,11 @@ export function ShowbackView({ data, llm, currentPeriod, t, locale }: Props) {
         <PeriodNav period={data.period} currentPeriod={currentPeriod} t={t} locale={locale} />
       </header>
       <Totals data={data} t={t} locale={locale} />
+      {costs === null ? (
+        <p className="notice notice--info">{t.costs.unavailable}</p>
+      ) : costs ? (
+        <CostExplorer report={costs} t={t} locale={locale} />
+      ) : null}
       {data.cost_centers.length === 0 ? (
         <p className="panel">{t.showback.empty}</p>
       ) : (

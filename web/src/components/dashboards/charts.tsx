@@ -209,3 +209,146 @@ export function OutcomeBar({
     </figure>
   );
 }
+
+export interface StackSeries<K extends string> {
+  key: K;
+  label: string;
+  /** CSS class that paints the series: one of the palette's fixed slots. */
+  className: string;
+}
+
+export interface StackDay<K extends string> {
+  day: string;
+  total: number;
+  totalLabel: string;
+  values: Record<K, number>;
+  labels: Record<K, string>;
+}
+
+/**
+ * One stacked bar per day: each series keeps its slot whatever its size, with a legend and
+ * a table carrying the numbers (identity never by color alone).
+ */
+export function StackedDayBars<K extends string>({
+  title,
+  series,
+  days,
+  totalHeading,
+  locale,
+  t,
+}: {
+  title: string;
+  series: StackSeries<K>[];
+  days: StackDay<K>[];
+  totalHeading: string;
+  locale: Locale;
+  t: Messages;
+}) {
+  const heights = barHeights(days.map((d) => d.total));
+  const empty = days.every((d) => d.total === 0);
+  return (
+    <figure className="daybars">
+      <figcaption className="sr-only">{title}</figcaption>
+      <ul className="mix__legend mix__legend--inline">
+        {series.map((s) => (
+          <li key={s.key}>
+            <span className={`mix__swatch ${s.className}`} aria-hidden="true" />
+            <span>{s.label}</span>
+          </li>
+        ))}
+      </ul>
+      {empty && (
+        <p className="daybars__empty muted">{t.dashboard.emptyPeriod}</p>
+      )}
+      <div className="daybars__plot" aria-hidden="true" hidden={empty}>
+        <ol className="daybars__bars">
+          {days.map((d, i) => (
+            <li
+              key={d.day}
+              className="daybars__col"
+              title={[
+                `${formatDay(d.day, locale)} · ${d.totalLabel}`,
+                ...series.map((s) => `${s.label}: ${d.labels[s.key]}`),
+              ].join("\n")}
+            >
+              <span
+                className="daybars__stack"
+                style={{ height: `${heights[i]}%` }}
+              >
+                {series
+                  .filter((s) => d.values[s.key] > 0)
+                  .map((s) => (
+                    <span
+                      key={s.key}
+                      className={`daybars__part ${s.className}`}
+                      style={{ flexGrow: d.values[s.key] }}
+                    />
+                  ))}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="daybars__axis" aria-hidden="true">
+        <span>{days.length ? formatDay(days[0]!.day, locale) : ""}</span>
+        <span>
+          {days.length > 1 ? formatDay(days[days.length - 1]!.day, locale) : ""}
+        </span>
+      </div>
+      <details className="daybars__table">
+        <summary>{t.dashboard.table}</summary>
+        <table className="table table--compact">
+          <caption className="sr-only">{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t.dashboard.day}</th>
+              {series.map((s) => (
+                <th scope="col" key={s.key} className="num">
+                  {s.label}
+                </th>
+              ))}
+              <th scope="col" className="num">
+                {totalHeading}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((d) => (
+              <tr key={d.day}>
+                <td>{formatDay(d.day, locale)}</td>
+                {series.map((s) => (
+                  <td key={s.key} className="num">
+                    {d.labels[s.key]}
+                  </td>
+                ))}
+                <td className="num">{d.totalLabel}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  );
+}
+
+/** A tiny bar trend, decorative: its numbers are said next to it in text. */
+export function Sparkline({
+  values,
+  label,
+}: {
+  values: number[];
+  label: string;
+}) {
+  const heights = barHeights(values);
+  return (
+    <span className="sparkline" role="img" aria-label={label}>
+      {heights.map((h, i) => (
+        <span
+          key={i}
+          className="sparkline__bar"
+          style={{ height: `${Math.max(h, values[i]! > 0 ? 6 : 0)}%` }}
+        />
+      ))}
+    </span>
+  );
+}

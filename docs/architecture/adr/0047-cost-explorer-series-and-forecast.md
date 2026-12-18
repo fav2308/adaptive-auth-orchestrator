@@ -26,6 +26,12 @@ factor costs per use, to compare them.
    written to the ledger and changes nothing: budgets only alert (product decision C).
 4. Above the budget means strictly above, like the `over_budget` flag of a cost event.
 
+5. **Screens (D6b).** The explorer opens the showback page, above the matrix and the budgets
+   (which the guided tour points at). It draws the days as bars stacked by category in the
+   palette's slot order (factor, enrichment, LLM), each cost center's forecast as a card with
+   a small trend and its status in words with an icon (never by color alone), and the items
+   as a table with each one's share of the month. If it fails, the rest of the page stays.
+
 ## Consequences
 - The cost explorer (D6b) needs no arithmetic on money in the browser beyond drawing.
 - A pace that changes within the month (a launch, a campaign) is not modeled; the forecast is
