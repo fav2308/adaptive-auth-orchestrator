@@ -250,7 +250,7 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
   background: var(--accent-bg); color: var(--accent); margin-bottom: 0.35rem;
 }
-.tile h2 { margin: 0; }
+.tile h3 { margin: 0; font-size: 1rem; }
 .tile p { color: var(--muted); flex: 1; }
 
 .notice {
@@ -653,3 +653,59 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
 .step__facts dt { color: var(--muted); font-family: var(--mono); font-size: 0.72rem; }
 .step__facts dd { margin: 0; overflow-wrap: anywhere; }
 .kpi__note { font-size: 0.72rem !important; font-weight: 400 !important; letter-spacing: 0 !important; }
+
+/* -- overview dashboards (ADR-0046) ------------------------------------------------------------ */
+/* Chart slots: the validated categorical palette, stepped for each scheme (dataviz reference). */
+:root {
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --series-4: light-dark(#f2a600, #d28e05);
+}
+.dashboard { margin-bottom: 2rem; }
+.dashboard__section { margin-bottom: 0.5rem; }
+.dashboard__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.dashboard__head h2 { margin: 0; font-size: 1rem; }
+.dashboard__help { font-size: 0.8rem; margin: -0.75rem 0 1.25rem; }
+.dashboard__grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); align-items: start; }
+.dashboard__grid .panel h2 { font-size: 1rem; margin-top: 0; }
+.kpis--compact { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); margin-bottom: 1rem; }
+.kpis--compact .kpi { box-shadow: none; padding: 0.6rem 0.8rem; }
+.kpis--compact .kpi dd { font-size: 1.2rem; }
+
+.daybars { margin: 0 0 1.25rem; }
+.daybars__title { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.5rem; }
+.daybars__plot { position: relative; height: 8rem; border-bottom: 1px solid var(--border-strong); }
+.daybars__bars { list-style: none; margin: 0; padding: 0; height: 100%; display: flex; align-items: flex-end; gap: 2px; }
+.daybars__col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.daybars__col:hover { background: color-mix(in srgb, var(--series-1) 10%, transparent); }
+.daybars__bar { display: block; width: min(100%, 14px); background: var(--series-1); border-radius: 4px 4px 0 0; min-height: 0; }
+.daybars__ref { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--text-2); opacity: 0.7; pointer-events: none; z-index: 1; }
+.daybars__axis { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.72rem; color: var(--muted); margin-top: 0.3rem; font-variant-numeric: tabular-nums; }
+.daybars__legend::before { content: ""; display: inline-block; width: 1rem; margin-right: 0.35rem; vertical-align: middle; border-top: 2px dashed var(--text-2); }
+.daybars__table { margin-top: 0.5rem; font-size: 0.8rem; }
+.daybars__table summary { cursor: pointer; color: var(--muted); }
+.daybars__table table { margin-top: 0.5rem; }
+
+.mix { margin: 1rem 0 0; }
+.mix__bar { display: flex; gap: 2px; height: 0.8rem; border-radius: 4px; overflow: hidden; }
+.mix__seg { display: block; min-width: 4px; }
+.mix__seg--allow { background: var(--series-1); }
+.mix__seg--deny { background: var(--series-2); }
+.mix__seg--step_up { background: var(--series-3); }
+.mix__seg--manual_review { background: var(--series-4); }
+.mix__legend { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; gap: 0.3rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); font-size: 0.82rem; }
+.mix__legend li { display: flex; align-items: center; gap: 0.45rem; }
+.mix__swatch { width: 0.7rem; height: 0.7rem; border-radius: 2px; flex: none; }
+.mix__value { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-2); }
+
+.next-cases { list-style: none; padding: 0; margin: 0 0 0.5rem; display: grid; gap: 0.15rem; }
+.next-cases li { display: grid; grid-template-columns: 6rem 1fr auto; gap: 0.75rem; align-items: baseline; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.next-cases--late .muted { color: var(--danger); }
+
+.center-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.9rem; }
+.center-list__name { display: flex; gap: 0.6rem; align-items: baseline; margin: 0 0 0.3rem; font-size: 0.85rem; }
+.center-list__spent { margin-left: auto; font-variant-numeric: tabular-nums; }
+.daybars__empty { font-size: 0.82rem; margin: 0.5rem 0; }
+.daybars__plot[hidden] { display: none; }
+.daybars__legend--off::before { border-top-style: dotted; opacity: 0.5; }

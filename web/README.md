@@ -41,6 +41,13 @@ confirmation dialog (⌘/Ctrl+Enter or the button opens it); "next case" is on b
 filters live in the URL and are checked against the API's patterns before any call.
 `/decisions/{id}` is the trace: stage times as a timeline, then each step with its cost events.
 
+**Overview** (ADR-0046): the home page of each role opens on its dashboard, above the role's
+shortcuts. Analysts see the queue (urgent and passed deadlines), the week's verdicts and the
+agreement with the agent, and the next cases. FinOps sees the North Star (secured
+authentications per BRL), the month against the budget with its pace and projection, spend
+per day and the cost centers closest to their budget. Charts use the validated categorical
+palette (`--series-1..4`), keep each outcome's color fixed, and put every number in a table too.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

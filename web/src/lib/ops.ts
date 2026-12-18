@@ -11,11 +11,13 @@ import "server-only";
 import { apiQuery, type DecisionFilters } from "./decision-filters";
 import type {
   AgentCostReport,
+  AnalystOverview,
   CaseDetail,
   CaseHistory,
   CaseSummary,
   DecisionPage,
   DecisionTrace,
+  FinopsOverview,
   OpsShowback,
 } from "./types";
 
@@ -204,4 +206,21 @@ export function getDecisionTrace(
   client: OpsClient = opsClient(),
 ): Promise<DecisionTrace> {
   return client.get<DecisionTrace>(`/ops/decisions/${encodeURIComponent(eventId)}/trace`);
+}
+
+/** Queue health, verdicts and agreement with the agent over the last `days`. Role ``analyst``. */
+export function getAnalystOverview(
+  days = 7,
+  client: OpsClient = opsClient(),
+): Promise<AnalystOverview> {
+  return client.get<AnalystOverview>(`/ops/overview/analyst?days=${days}`);
+}
+
+/** Spend, burn rate and the North Star of a month (`undefined`: now). Role ``finops``. */
+export function getFinopsOverview(
+  period: string | undefined,
+  client: OpsClient = opsClient(),
+): Promise<FinopsOverview> {
+  const query = period ? `?period=${encodeURIComponent(period)}` : "";
+  return client.get<FinopsOverview>(`/ops/overview/finops${query}`);
 }

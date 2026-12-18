@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { format, type Messages } from "@/i18n/messages";
 import type { OperatorView } from "@/lib/ops";
@@ -28,24 +29,35 @@ function cardsFor(operator: OperatorView, t: Messages): Card[] {
   ];
 }
 
-/** The landing page of a role: who is signed in and what this role can do. */
-export function RoleHome({ operator, t }: { operator: OperatorView; t: Messages }) {
+/** The landing page of a role: who is signed in, its overview, and what this role can do. */
+export function RoleHome({
+  operator,
+  t,
+  children,
+}: {
+  operator: OperatorView;
+  t: Messages;
+  /** The role's overview (ADR-0046), between the heading and the shortcuts. */
+  children?: ReactNode;
+}) {
   return (
     <>
       <header className="page-head">
         <div>
           <p className="eyebrow">{t.operator.role[operator.role]}</p>
-          <h1>{t.home.heading}</h1>
+          <h1>{t.dashboard.heading}</h1>
           <p className="muted">{format(t.operator.signedAs, { operator: operator.operator_id })}</p>
         </div>
       </header>
+      {children}
+      <h2 className="section-title">{t.home.heading}</h2>
       <ul className="tiles">
         {cardsFor(operator, t).map((card) => (
           <li key={card.id} className="tile" data-tour={`card-${card.id}`}>
             <span className="tile__icon" aria-hidden="true">
               <Icon name={card.icon} size={18} />
             </span>
-            <h2>{card.title}</h2>
+            <h3>{card.title}</h3>
             <p>{card.body}</p>
             <Link className="button button--ghost" href={card.href}>
               {t.home.open}

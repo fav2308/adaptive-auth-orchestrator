@@ -1,10 +1,12 @@
 import type {
   AgentCostReport,
+  AnalystOverview,
   CaseDetail,
   CaseOpinion,
   CaseSummary,
   DecisionRow,
   DecisionTrace,
+  FinopsOverview,
   OpsShowback,
   ShowbackReport,
 } from "@/lib/types";
@@ -329,6 +331,73 @@ export function decisionTrace(overrides: Partial<DecisionTrace> = {}): DecisionT
         price_version: "prices-v1",
       },
     ],
+    ...overrides,
+  };
+}
+
+export function analystOverview(overrides: Partial<AnalystOverview> = {}): AnalystOverview {
+  return {
+    generated_at: "2026-12-17T13:05:00Z",
+    window_days: 3,
+    since: "2026-12-15T03:00:00Z",
+    until: "2026-12-17T13:05:00Z",
+    queue: {
+      pending: 4,
+      truncated: false,
+      live_deadline: 2,
+      urgent: 1,
+      passed_deadline: 1,
+      no_deadline: 1,
+      oldest_decided_at: "2026-12-17T11:05:00Z",
+    },
+    verdicts: {
+      verdicts: 5,
+      truncated: false,
+      by_verdict: { legitimate: 3, fraud: 2, inconclusive: 0 },
+      late: 1,
+      with_opinion: 4,
+      agreed: 3,
+      agreement_rate: "0.7500",
+      days: [
+        { day: "2026-12-15", verdicts: 2, with_opinion: 2, agreed: 1 },
+        { day: "2026-12-16", verdicts: 0, with_opinion: 0, agreed: 0 },
+        { day: "2026-12-17", verdicts: 3, with_opinion: 2, agreed: 2 },
+      ],
+    },
+    decisions: { total: 10, by_outcome: { allow: 6, step_up: 2, deny: 0, manual_review: 2 } },
+    ...overrides,
+  };
+}
+
+export function finopsOverview(overrides: Partial<FinopsOverview> = {}): FinopsOverview {
+  return {
+    period: "2026-12",
+    generated_at: "2026-12-17T13:05:00Z",
+    spent_brl: "170.0000",
+    budget_brl: "310.0000",
+    consumed_pct: "54.84",
+    burn: {
+      days_elapsed: 17,
+      days_in_month: 31,
+      per_day_brl: "10.0000",
+      projected_brl: "310.0000",
+      projected_pct: "100.00",
+      projected_over_budget: false,
+    },
+    days: [
+      { day: "2026-12-16", spent_brl: "4.0000" },
+      { day: "2026-12-17", spent_brl: "20.0000" },
+    ],
+    decisions: { total: 8, by_outcome: { allow: 6, step_up: 1, deny: 1, manual_review: 0 } },
+    frictionless_rate: "0.7500",
+    north_star: {
+      secured: 7,
+      frictionless: 6,
+      challenges_passed: 1,
+      spent_brl: "170.0000",
+      secured_per_brl: "0.0412",
+      cost_per_secured_brl: "24.2857",
+    },
     ...overrides,
   };
 }
