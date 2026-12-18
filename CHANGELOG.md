@@ -42,6 +42,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     self-hosted; queue summary (in the queue, deadline running, deadline passed, with an
     opinion); verdict options as cards that mark the agent's suggestion without choosing it;
     skip link; Playwright checks of navigation, the theme cookie and the skip link
+  - Dashboard redesign, step D2: command palette and keyboard shortcuts (ADR-0043). ⌘K /
+    Ctrl+K opens a palette with the role's screens, actions (tour, shortcuts, theme,
+    language) and a server-side search with the operator key: the analyst finds cases by
+    event id prefix, consumer, use case or reason code (a full event id opens the case),
+    FinOps finds cost centers of the current month. Shortcuts: `?` help, `g` + key to go to a
+    screen, `t` tour, `j`/`k` in the queue, `1`/`2`/`3` choose a verdict option without
+    recording it, `[`/`]` change month in the showback
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

@@ -2,6 +2,7 @@ import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { format, type Locale, type Messages } from "@/i18n/messages";
 import type { OperatorView } from "@/lib/ops";
 import type { Theme } from "@/theme/theme";
+import { PaletteButton } from "@/shortcuts/buttons";
 import { ThemeSwitch } from "@/theme/ThemeSwitch";
 
 import { Icon } from "../Icon";
@@ -44,10 +45,12 @@ export function Sidebar({ operator, locale, theme, t }: Props) {
           </div>
         </section>
       )}
+      <PaletteButton label={t.palette.open} title={t.palette.openLabel} />
       <RoleNav role={operator?.role ?? null} t={t} />
       <div className="sidebar__foot">
         <div className="sidebar__controls">
           <ThemeSwitch
+            key={theme}
             theme={theme}
             labels={{
               label: t.shell.theme.label,

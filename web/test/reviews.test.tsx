@@ -67,6 +67,7 @@ describe("ReviewQueue", () => {
     const rows = within(screen.getByRole("table", { name: "Fila de revisão" })).getAllByRole("row");
     expect(rows).toHaveLength(3);
     expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", `/reviews/${EVENT_ID}`);
+    expect(within(rows[1]!).getByRole("link")).toHaveAttribute("data-row-link");
     expect(within(rows[1]!).getByText("vence em 25 minutos")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Sem parecer")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("Sem prazo")).toBeInTheDocument();
@@ -153,6 +154,7 @@ describe("CaseView", () => {
     const radios = screen.getAllByRole("radio");
     expect(radios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
     expect(radios[0]).toBeRequired();
+    expect(radios.map((radio) => radio.getAttribute("data-hotkey"))).toEqual(["1", "2", "3"]);
     // The agent's pick is marked, not chosen: only on its own option.
     expect(screen.getAllByText("Agent's suggestion")).toHaveLength(1);
     expect(screen.getByRole("radio", { name: /Fraud.*Agent's suggestion/ })).not.toBeChecked();

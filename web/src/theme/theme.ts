@@ -14,3 +14,8 @@ export function isTheme(value: unknown): value is Theme {
 export function resolveTheme(saved: string | undefined): Theme {
   return isTheme(saved) ? saved : DEFAULT_THEME;
 }
+
+/** Show a theme on the page at once (the cookie makes the next server render agree). */
+export function applyTheme(theme: Theme): void {
+  document.documentElement.dataset.theme = theme;
+}

@@ -121,6 +121,8 @@ describe("ShowbackView", () => {
   it("navigates months and exports the shown month", () => {
     view("en-US", "2026-12");
     expect(screen.getByText("December 2026")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Previous month/ })).toHaveAttribute("data-hotkey", "[");
+    expect(document.getElementById("cc-CC-4120")).not.toBeNull();
     expect(screen.getByRole("link", { name: /Previous month/ })).toHaveAttribute(
       "href",
       "/showback?period=2026-11",
