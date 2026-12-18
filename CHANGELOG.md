@@ -56,6 +56,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     from the audit log (outcome, score, codes, value, same device or not, verdict), with a
     summary, for pending cases only and without subject or device ids; migration 0017 adds the
     partial expression index `ix_audit_event_subject`
+  - Dashboard redesign, step D3b: case desk v2 (ADR-0044). The case sits beside the queue;
+    a held Pix shows a live countdown (red under 5 minutes, announced once); "Why the score
+    is N" shows each rule's points and the policy's rules apart, or only the recorded reasons
+    when the score cannot be replayed; the customer's history lists earlier decisions with
+    verdicts; the verdict is recorded only from a confirmation dialog (⌘/Ctrl+Enter opens it)
+    and the next case opens afterwards, with the confirmation of the one just recorded
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

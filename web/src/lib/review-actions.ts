@@ -63,5 +63,10 @@ export async function decide(form: FormData, client: OpsClient): Promise<Outcome
     return { ok: false, error: "failed" };
   }
   const query = new URLSearchParams({ recorded: result.event_id, late: result.late ? "1" : "0" });
+  // "Next case" is on: open it with the confirmation; otherwise back to the queue.
+  const next = field(form, "next");
+  if (UUID.test(next) && next.toLowerCase() !== eventId.toLowerCase()) {
+    return { ok: true, redirectTo: `/reviews/${next}?${query}` };
+  }
   return { ok: true, redirectTo: `/reviews?${query}` };
 }

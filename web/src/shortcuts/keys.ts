@@ -51,6 +51,10 @@ export function keyAction(
 ): KeyAction {
   const key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
   if ((input.metaKey || input.ctrlKey) && !input.altKey && key === "k") return { type: "palette" };
+  // Opens the verdict's confirmation, even from the notes field; it never records by itself.
+  if ((input.metaKey || input.ctrlKey) && !input.altKey && input.key === "Enter") {
+    return { type: "hotkey", key: "mod+Enter" };
+  }
   if (context.typing || input.metaKey || input.ctrlKey || input.altKey) return { type: "none" };
   if (context.pendingG) {
     const target = GO[key];

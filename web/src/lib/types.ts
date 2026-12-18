@@ -119,10 +119,56 @@ export interface Explanation {
   next_step: string;
 }
 
+/** One rule's points in the score, replayed from the decision's snapshot (ADR-0044). */
+export interface ScoreContribution {
+  reason_code: string;
+  points: number;
+}
+
+export interface ScoreBreakdown {
+  scorer_version: string;
+  contributions: ScoreContribution[];
+  raw_total: number;
+  score: number;
+  cap: number;
+  capped: boolean;
+}
+
 export interface CaseDetail {
   case: CaseSummary;
   facts: DecisionFacts;
   explanation: Explanation | null;
+  /** Null when the scorer cannot be replayed exactly: the recorded facts stand alone. */
+  score_breakdown?: ScoreBreakdown | null;
+}
+
+/** An earlier decision of the same customer. No subject or device id (ADR-0044). */
+export interface HistoryItem {
+  event_id: string;
+  decided_at: string;
+  consumer_id: string;
+  use_case: string;
+  channel: string;
+  value_brl: Money | null;
+  outcome: string;
+  score: number;
+  reason_codes: string[];
+  same_device: boolean;
+  verdict: Verdict | null;
+}
+
+export interface HistorySummary {
+  decisions: number;
+  by_outcome: Record<string, number>;
+  verdicts: Record<string, number>;
+  devices: number;
+}
+
+export interface CaseHistory {
+  items: HistoryItem[];
+  summary: HistorySummary;
+  limit: number;
+  truncated: boolean;
 }
 
 export interface OpinionResult {

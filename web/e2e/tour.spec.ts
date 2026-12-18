@@ -66,7 +66,7 @@ test("analyst: home, queue and case tours open once, replay and can be skipped",
     [
       "Prazo deste caso",
       "Os fatos da decisão",
-      "Os motivos",
+      "Por que o score",
       "O parecer do agente é uma sugestão",
       "O veredito é seu e é final",
     ],

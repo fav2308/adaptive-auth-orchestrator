@@ -1,7 +1,7 @@
 import { OpsError, type OpsClient } from "@/lib/ops";
 import { askOpinion, decide } from "@/lib/review-actions";
 
-import { EVENT_ID } from "./fixtures";
+import { EVENT_ID, OTHER_EVENT_ID } from "./fixtures";
 
 /** A client whose `post` answers with `reply` (or throws from it). */
 function client(reply: () => Promise<unknown>) {
@@ -28,6 +28,21 @@ const VERDICT = {
 };
 
 describe("decide", () => {
+  it("opens the next case with the confirmation when the analyst asked for it", async () => {
+    const api = client(async () => ({ ...VERDICT, late: true }));
+    const fields = { eventId: EVENT_ID, idempotencyKey: ATTEMPT, verdict: "fraud" };
+    expect(await decide(form({ ...fields, next: OTHER_EVENT_ID }), api)).toEqual({
+      ok: true,
+      redirectTo: `/reviews/${OTHER_EVENT_ID}?recorded=${EVENT_ID}&late=1`,
+    });
+    // Not a case id, or the same case: back to the queue.
+    for (const next of ["../../showback", EVENT_ID]) {
+      const outcome = await decide(form({ ...fields, next }), api);
+      expect(outcome).toEqual({ ok: true, redirectTo: `/reviews?recorded=${EVENT_ID}&late=1` });
+    }
+  });
+
+
   it("posts the verdict with the form's key and goes back to the queue", async () => {
     const api = client(async () => VERDICT);
     const outcome = await decide(

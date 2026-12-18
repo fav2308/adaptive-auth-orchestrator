@@ -6,7 +6,14 @@
  */
 import { createServer, type ServerResponse } from "node:http";
 
-import { caseDetail, caseSummary, EVENT_ID, LLM, SHOWBACK } from "../test/fixtures.ts";
+import {
+  caseDetail,
+  caseSummary,
+  EVENT_ID,
+  LLM,
+  OTHER_EVENT_ID,
+  SHOWBACK,
+} from "../test/fixtures.ts";
 
 export const E2E_KEYS = { analyst: "e2e-analyst-key", finops: "e2e-finops-key" } as const;
 
@@ -26,12 +33,79 @@ function heldPix() {
   };
 }
 
+/** The second case: an older one without a deadline, next in the queue. */
+const OTHER = { event_id: OTHER_EVENT_ID, review_deadline: null, score: 40 };
+
+/** Points replayed by the API for the held Pix (ADR-0044); the policy code carries none. */
+function detailWithBreakdown(overrides: Record<string, unknown>) {
+  const detail = caseDetail(overrides);
+  detail.facts.reason_codes = ["NEW_DEVICE", "HIGH_VALUE_TRANSACTION", "NEW_ACCOUNT_PIX_LIMIT"];
+  detail.facts.score = 35;
+  detail.score_breakdown = {
+    scorer_version: "rules-v1",
+    contributions: [
+      { reason_code: "NEW_DEVICE", points: 20 },
+      { reason_code: "HIGH_VALUE_TRANSACTION", points: 15 },
+    ],
+    raw_total: 35,
+    score: 35,
+    cap: 100,
+    capped: false,
+  };
+  return detail;
+}
+
+/** One earlier decision of the same customer, already judged fraud. */
+function history() {
+  return {
+    items: [
+      {
+        event_id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+        decided_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        consumer_id: "pix-app",
+        use_case: "pix",
+        channel: "app",
+        value_brl: "900.00",
+        outcome: "manual_review",
+        score: 60,
+        reason_codes: ["NEW_DEVICE"],
+        same_device: true,
+        verdict: "fraud",
+      },
+    ],
+    summary: { decisions: 1, by_outcome: { manual_review: 1 }, verdicts: { fraud: 1 }, devices: 1 },
+    limit: 20,
+    truncated: false,
+  };
+}
+
 const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => unknown }[] = [
   { pattern: /^\/ops\/showback(\?.*)?$/, role: "finops", body: () => SHOWBACK },
   { pattern: /^\/ops\/llm-costs$/, role: "finops", body: () => LLM },
-  { pattern: /^\/ops\/reviews(\?.*)?$/, role: "analyst", body: () => [caseSummary(heldPix())] },
-  { pattern: new RegExp(`^/ops/reviews/${EVENT_ID}$`), role: "analyst", body: () => caseDetail(heldPix()) },
+  {
+    pattern: /^\/ops\/reviews(\?.*)?$/,
+    role: "analyst",
+    body: () => [caseSummary(heldPix()), caseSummary(OTHER)],
+  },
+  {
+    pattern: new RegExp(`^/ops/reviews/${EVENT_ID}$`),
+    role: "analyst",
+    body: () => detailWithBreakdown(heldPix()),
+  },
+  {
+    pattern: new RegExp(`^/ops/reviews/${OTHER_EVENT_ID}$`),
+    role: "analyst",
+    body: () => caseDetail(OTHER),
+  },
+  {
+    pattern: /^\/ops\/reviews\/[0-9a-f-]{36}\/history(\?.*)?$/,
+    role: "analyst",
+    body: () => history(),
+  },
 ];
+
+/** A verdict is accepted and not kept: every test sees the same queue. */
+const VERDICT = /^\/ops\/reviews\/([0-9a-f-]{36})\/verdict$/;
 
 createServer((request, response) => {
   const key = (request.headers.authorization ?? "").replace(/^Bearer /, "");
@@ -40,6 +114,27 @@ createServer((request, response) => {
   if (url === "/health") return send(response, 200, { status: "ok" });
   if (!role) return send(response, 401, { error: "UNAUTHENTICATED" });
   if (url === "/ops/me") return send(response, 200, { operator_id: `${role}-e2e`, role });
+  const verdict = VERDICT.exec(url);
+  if (request.method === "POST" && verdict) {
+    if (role !== "analyst") return send(response, 403, { error: "FORBIDDEN" });
+    const eventId = verdict[1]!;
+    let raw = "";
+    request.on("data", (chunk: Buffer) => (raw += chunk));
+    request.on("end", () => {
+      const body = JSON.parse(raw || "{}") as { verdict?: string };
+      send(response, 201, {
+        verdict_id: "00000000-0000-4000-8000-000000000001",
+        event_id: eventId,
+        verdict: body.verdict,
+        reviewer: "analyst-e2e",
+        decided_at: new Date().toISOString(),
+        agent_recommendation: null,
+        agreed_with_agent: null,
+        late: false,
+      });
+    });
+    return;
+  }
   const route = ROUTES.find((candidate) => candidate.pattern.test(url));
   if (!route) return send(response, 404, { error: "NOT_FOUND" });
   if (route.role && route.role !== role) return send(response, 403, { error: "FORBIDDEN" });

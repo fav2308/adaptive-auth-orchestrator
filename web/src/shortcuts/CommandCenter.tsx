@@ -123,7 +123,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
         return;
       }
       // With a dialog or the guided tour open, that has the keyboard.
-      if (paletteRef.current?.hasAttribute("open") || helpRef.current?.hasAttribute("open")) return;
+      if (document.querySelector("dialog[open]")) return;
       if (document.querySelector(".driver-popover")) return;
       switch (action.type) {
         case "pending":
