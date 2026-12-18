@@ -92,7 +92,28 @@ class InMemoryAuditLog:
         )
         return tuple(islice(matching, limit))
 
+    async def outcome_counts(self, since: datetime, until: datetime) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for e in self._entries:
+            decision = e.payload.get("decision")
+            if e.type == "decision" and since <= e.timestamp < until and isinstance(decision, dict):
+                outcome = str(decision.get("outcome"))
+                counts[outcome] = counts.get(outcome, 0) + 1
+        return counts
+
+    async def passed_challenges(self, since: datetime, until: datetime) -> int:
+        return sum(1 for e in self._entries if since <= e.timestamp < until and _passed(e))
+
 
 def _subject(entry: AuditEntry) -> object:
     event = entry.payload.get("event")
     return event.get("subject_id") if isinstance(event, dict) else None
+
+
+def _passed(entry: AuditEntry) -> bool:
+    """A ``challenge_*`` entry that moved its challenge from pending to passed."""
+    return (
+        entry.type.startswith("challenge_")
+        and entry.payload.get("status_before") == "pending"
+        and entry.payload.get("status_after") == "passed"
+    )

@@ -49,6 +49,18 @@ class PostgresReviewStore:
                 AuditEntry.model_validate(dict(r._mapping)) for r in await conn.execute(query)
             )
 
+    async def verdicts(
+        self, since: datetime, until: datetime, limit: int = 5000
+    ) -> tuple[ReviewVerdict, ...]:
+        query = (
+            select(review_verdict)
+            .where(review_verdict.c.decided_at >= since, review_verdict.c.decided_at < until)
+            .order_by(review_verdict.c.decided_at, review_verdict.c.verdict_id)
+            .limit(limit)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(_from_row(r) for r in await conn.execute(query))
+
     async def verdict_for(self, decision_audit_id: UUID) -> ReviewVerdict | None:
         query = select(review_verdict).where(
             review_verdict.c.decision_audit_id == decision_audit_id

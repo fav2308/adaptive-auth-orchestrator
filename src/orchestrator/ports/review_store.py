@@ -26,3 +26,9 @@ class ReviewStore(Protocol):
         Raises ``DuplicateEntryError`` if the decision already has a verdict.
         """
         ...
+
+    async def verdicts(
+        self, since: datetime, until: datetime, limit: int = 5000
+    ) -> tuple[ReviewVerdict, ...]:
+        """Verdicts decided in ``[since, until)``, oldest first, at most ``limit`` (ADR-0046)."""
+        ...

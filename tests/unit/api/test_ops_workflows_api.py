@@ -321,3 +321,33 @@ def test_decision_explorer_rejects_bad_queries() -> None:
     missing = client.get(f"/ops/decisions/{uuid4()}/trace", headers=_as(ANALYST))
     assert missing.status_code == 404
     assert missing.json()["error"] == "DECISION_NOT_FOUND"
+
+
+# -- overview (ADR-0046) ----------------------------------------------------------------------
+def test_overview_per_role() -> None:
+    runtime = _runtime()
+    _held_pix(runtime)
+    client = TestClient(create_app(runtime))
+
+    analyst = client.get("/ops/overview/analyst?days=7", headers=_as(ANALYST))
+    assert analyst.status_code == 200
+    body = analyst.json()
+    assert body["window_days"] == 7
+    assert body["queue"]["pending"] == 1 and body["queue"]["live_deadline"] == 1
+    assert body["decisions"]["total"] == 2
+    assert set(body["verdicts"]["by_verdict"]) == {"legitimate", "fraud", "inconclusive"}
+    assert client.get("/ops/overview/finops", headers=_as(ANALYST)).status_code == 403
+
+    finops = client.get("/ops/overview/finops", headers=_as(FINOPS))
+    assert finops.status_code == 200
+    month = finops.json()
+    assert Decimal(month["spent_brl"]) > 0
+    assert month["north_star"]["secured"] == month["decisions"]["by_outcome"]["allow"]
+    assert len(month["days"]) == month["burn"]["days_elapsed"]
+    assert client.get("/ops/overview/analyst", headers=_as(FINOPS)).status_code == 403
+    assert client.get("/ops/overview/finops?period=2026-11", headers=_as(FINOPS)).status_code == 200
+
+    for bad in ("/ops/overview/analyst?days=0", "/ops/overview/analyst?days=32"):
+        assert client.get(bad, headers=_as(ANALYST)).status_code == 422
+    assert client.get("/ops/overview/finops?period=2026-13", headers=_as(FINOPS)).status_code == 422
+    assert client.get("/ops/overview/finops").status_code == 401
