@@ -85,6 +85,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     FinOps: North Star, month spend vs budget, pace per day, month-end projection, frictionless
     rate, spend per day against the budget's pace, cost centers closest to their budget. Every
     chart has a table view
+  - Dashboard redesign, step D6a: cost explorer API (ADR-0047). `GET /ops/costs` (`period`):
+    spend per day by category, every cost center's daily spend with its burn rate, forecast and
+    overrun status (`reached`, `forecast` with the day, `within`, `no_budget`), and cost per
+    item (events, total, average per event, share). New port method `CostLedger.daily_costs`
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

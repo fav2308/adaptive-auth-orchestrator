@@ -351,3 +351,27 @@ def test_overview_per_role() -> None:
         assert client.get(bad, headers=_as(ANALYST)).status_code == 422
     assert client.get("/ops/overview/finops?period=2026-13", headers=_as(FINOPS)).status_code == 422
     assert client.get("/ops/overview/finops").status_code == 401
+
+
+# -- cost explorer (ADR-0047) -----------------------------------------------------------------
+def test_cost_explorer_for_finops() -> None:
+    runtime = _runtime()
+    _held_pix(runtime)
+    client = TestClient(create_app(runtime))
+
+    response = client.get("/ops/costs", headers=_as(FINOPS))
+    assert response.status_code == 200
+    body = response.json()
+    spent = Decimal(body["spent_brl"])
+    assert spent > 0
+    assert sum(Decimal(d["total_brl"]) for d in body["days"]) == spent
+    assert sum(Decimal(c["spent_brl"]) for c in body["cost_centers"]) == spent
+    assert sum(Decimal(i["total_brl"]) for i in body["items"]) == spent
+    pix = next(c for c in body["cost_centers"] if Decimal(c["spent_brl"]) > 0)
+    assert pix["overrun"] in {"within", "forecast", "reached", "no_budget"}
+    assert len(pix["days"]) == body["days_elapsed"]
+    assert {i["category"] for i in body["items"]} <= {"factor", "enrichment", "llm"}
+
+    assert client.get("/ops/costs?period=2026-11", headers=_as(FINOPS)).status_code == 200
+    assert client.get("/ops/costs?period=2026-13", headers=_as(FINOPS)).status_code == 422
+    assert client.get("/ops/costs", headers=_as(ANALYST)).status_code == 403

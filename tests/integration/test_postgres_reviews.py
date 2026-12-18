@@ -258,6 +258,11 @@ async def test_overview_queries_on_postgres(engine: AsyncEngine) -> None:
     by_day = await costs.daily_spend(period)
     by_center = await costs.spend_by_cost_center(period)
     assert sum(by_day.values()) == sum(by_center.values()) > 0
+    # The cost explorer's grouping (ADR-0047) adds up to the same month.
+    rows = await costs.daily_costs(period)
+    assert sum(r.total_brl for r in rows) == sum(by_center.values())
+    assert {r.day for r in rows} == set(by_day)
+    assert all(r.events >= 1 for r in rows)
     assert all(budget_period(day_start(d)) == period for d in by_day)
 
     service = _service(engine)

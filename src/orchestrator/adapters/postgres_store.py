@@ -30,8 +30,9 @@ from orchestrator.domain.budget import (
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.cost_series import DailyCost
 from orchestrator.domain.decision_search import DecisionQuery
-from orchestrator.domain.enums import AssuranceLevel
+from orchestrator.domain.enums import AssuranceLevel, CostCategory
 from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 from orchestrator.domain.showback import ShowbackLine
 from orchestrator.infra.db import (
@@ -420,6 +421,38 @@ class PostgresCostLedger:
         )
         async with self._engine.connect() as conn:
             return {d: Decimal(total) for d, total in await conn.execute(statement)}
+
+    async def daily_costs(self, period: str) -> tuple[DailyCost, ...]:
+        start, end = period_bounds(period)
+        day = func.date(func.timezone(BUDGET_TIMEZONE.key, cost_event.c.timestamp))
+        keys = (
+            day,
+            cost_event.c.cost_center,
+            cost_event.c.category,
+            cost_event.c.item,
+            cost_event.c.provider,
+        )
+        statement = (
+            select(*keys, func.count(), func.sum(cost_event.c.cost_brl))
+            .where(cost_event.c.timestamp >= start, cost_event.c.timestamp < end)
+            .group_by(*keys)
+            .order_by(*keys)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(
+                DailyCost(
+                    day=d,
+                    cost_center=cost_center,
+                    category=CostCategory(category),
+                    item=item,
+                    provider=provider,
+                    events=int(events),
+                    total_brl=Decimal(total),
+                )
+                for d, cost_center, category, item, provider, events, total in await conn.execute(
+                    statement
+                )
+            )
 
     async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
         start, end = period_bounds(period)
