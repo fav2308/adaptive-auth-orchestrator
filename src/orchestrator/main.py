@@ -21,6 +21,7 @@ def _bind(app: FastAPI, runtime: Runtime) -> None:
     app.state.review_desk = runtime.review_desk
     app.state.explorer = runtime.explorer
     app.state.overview = runtime.overview
+    app.state.policies = runtime.decisions.policies
     app.state.inspection = runtime.inspection
     app.state.showback = runtime.showback
     app.state.explanation_service = runtime.explanations

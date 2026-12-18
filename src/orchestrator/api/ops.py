@@ -42,9 +42,11 @@ from orchestrator.domain.overview import (
     AnalystOverview,
     FinopsOverview,
 )
+from orchestrator.domain.policy_view import PolicyOverview, policy_overview
 from orchestrator.domain.primitives import Identifier
 from orchestrator.domain.review import Verdict
 from orchestrator.domain.showback import CSV_COLUMNS, csv_rows
+from orchestrator.ports.policy_registry import PolicyRegistry
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 
@@ -331,3 +333,20 @@ async def finops_overview(
     ] = None,
 ) -> FinopsOverview:
     return await service.finops_month(period)
+
+
+def _policies(request: Request) -> PolicyRegistry:
+    registry: PolicyRegistry = request.app.state.policies
+    return registry
+
+
+@router.get(
+    "/policies",
+    response_model=PolicyOverview,
+    summary="The active and shadow policies with the security floors, read-only (both roles)",
+)
+async def policies(
+    _: AnyRole, registry: Annotated[PolicyRegistry, Depends(_policies)]
+) -> PolicyOverview:
+    """What the critical path reads now. Changing it stays in the CLI (ADR-0048)."""
+    return policy_overview(registry.current())

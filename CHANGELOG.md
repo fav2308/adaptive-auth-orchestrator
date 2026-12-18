@@ -92,6 +92,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Dashboard redesign, step D6b: cost explorer on the showback page (ADR-0047): spend per day
     stacked by category, forecast per cost center with its overrun day in words, cost per item
     with the average per use and share of the month; every chart has a table view
+  - Dashboard redesign, step D7a: read-only policy API (ADR-0048). `GET /ops/policies` (both
+    roles): per use case the policy's bands, fail-safe and high-value rules, the security
+    floor and the effective bands after it; the policy-wide rules; with a shadow version, the
+    score ranges whose outcome would change. No route writes a policy
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
