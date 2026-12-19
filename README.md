@@ -165,6 +165,14 @@ python -m orchestrator.cli policies activate policy-v1 --approved-by po   # roll
 python -m orchestrator.cli policies list      # or: policies history
 ```
 
+### Customer CPF (optional)
+A decision may carry the customer's CPF in `customer_document` (`"123.456.789-09"` or digits),
+so analysts can find the customer's cases by CPF. It is checked by its check digits, never
+enters the decision or the audit trail, and is stored only sealed (AES-256-GCM) with a blind
+index (HMAC-SHA256); people only ever see it masked, `***.456.789-**` (ADR-0051). Locally,
+fixed SYNTHETIC keys are used; any other environment needs `AAO_PII_ENCRYPTION_KEYS` and
+`AAO_PII_INDEX_KEY` (`python -m orchestrator.cli pii-key` prints a new key).
+
 ### Scorer v2/v3 in shadow
 `rules-v2` adds behavioral features (velocity, devices per subject, Pix bursts, device farms) to
 the v1 rules. `rules-v3`, the shadow scorer since ADR-0023, also lowers the score of a login in

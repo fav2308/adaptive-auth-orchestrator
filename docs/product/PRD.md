@@ -53,7 +53,9 @@ Factors: transactional password, OTP (SMS / WhatsApp), facial biometrics, passiv
 
 ## 7. Non-functional requirements
 - Decision latency **p95 ≤ 300 ms**, availability target 99.9%.
-- LGPD: mask personal data before LLM calls; no raw biometrics stored.
+- LGPD: mask personal data before LLM calls; no raw biometrics stored. The CPF a consumer may
+  send with a decision is stored only sealed, with a blind index for search, and shown masked
+  (ADR-0051).
 - Reproducibility: any decision can be re-evaluated with its stored inputs + policy version.
 - Test suite fully deterministic (mocks); AI quality in separate evals.
 

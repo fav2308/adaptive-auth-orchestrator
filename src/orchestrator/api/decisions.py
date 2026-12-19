@@ -9,16 +9,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from orchestrator.agents.explainer import ExplainerDisabledError, ExplanationService
 from orchestrator.api.auth import AuthenticatedConsumer, resolve_consumer
 from orchestrator.application.decision_service import DecisionService
+from orchestrator.application.identity import IdentityService
 from orchestrator.application.review_status import (
     ReviewStatusService,
     ReviewStatusUnavailableError,
 )
 from orchestrator.domain.context import ConsumptionContext
+from orchestrator.domain.cpf import parse_cpf
 from orchestrator.domain.enums import Channel, UseCase
 from orchestrator.domain.events import AuthEvent, CoarseLocation
 from orchestrator.domain.primitives import BRL, Identifier
@@ -50,6 +52,12 @@ class DecisionRequest(BaseModel):
     )
     location: CoarseLocation | None = Field(
         default=None, description="Approximate location; rounded to 0.1 degree on receipt."
+    )
+    customer_document: SecretStr | None = Field(
+        default=None,
+        description="The customer's CPF (digits or 000.000.000-00), optional (ADR-0051). "
+        "Stored sealed (AES-256-GCM) with a blind index, so analysts can find the customer's "
+        "cases by CPF; it never enters the decision, the audit trail or the logs.",
     )
 
     def to_event(self, idempotency_key: str, consumer_id: str) -> AuthEvent:
@@ -105,12 +113,18 @@ def get_decision_service(request: Request) -> DecisionService:
     return service
 
 
+def get_identity_service(request: Request) -> IdentityService:
+    service: IdentityService = request.app.state.identity
+    return service
+
+
 @router.post("/decisions", response_model=DecisionResponse)
 async def create_decision(
     body: DecisionRequest,
     response: Response,
     idempotency_key: Annotated[Identifier, Header(alias="Idempotency-Key")],
     service: Annotated[DecisionService, Depends(get_decision_service)],
+    identity: Annotated[IdentityService, Depends(get_identity_service)],
     consumer: AuthenticatedConsumer,
 ) -> DecisionResponse:
     consumer_id = resolve_consumer(consumer, body.consumer_id)
@@ -118,7 +132,14 @@ async def create_decision(
         event = body.to_event(idempotency_key, consumer_id)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False)) from exc
+    cpf = body.customer_document.get_secret_value() if body.customer_document else None
+    if cpf is not None:
+        parse_cpf(cpf)  # a bad CPF is rejected before anything is decided or written
     result = await service.decide(event)
+    if cpf is not None:
+        # After the decision: a failure here answers an error and the client retries with the
+        # same Idempotency-Key, which replays the decision and stores the link (ADR-0051).
+        await identity.link(event.event_id, consumer_id, event.subject_id, cpf)
     response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
     return DecisionResponse.model_validate(result.response)
 

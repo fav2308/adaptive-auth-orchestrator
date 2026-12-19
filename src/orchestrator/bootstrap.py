@@ -43,6 +43,8 @@ from orchestrator.adapters.feature_store_memory import InMemoryFeatureStore
 from orchestrator.adapters.feature_store_redis import RedisFeatureStore
 from orchestrator.adapters.idempotency_memory import InMemoryIdempotencyStore
 from orchestrator.adapters.idempotency_redis import RedisIdempotencyStore
+from orchestrator.adapters.identity_vault_memory import InMemoryIdentityVault
+from orchestrator.adapters.identity_vault_postgres import PostgresIdentityVault
 from orchestrator.adapters.llm_anthropic import AnthropicLlm
 from orchestrator.adapters.llm_fake import FakeLlm
 from orchestrator.adapters.llm_tracer_langfuse import LangfuseTracer
@@ -94,6 +96,7 @@ from orchestrator.application.clock import utc_now
 from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
+from orchestrator.application.identity import CpfProtector, IdentityService, PiiKeys
 from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.operations import FinopsService, ReviewDesk
@@ -121,6 +124,7 @@ from orchestrator.ports.cost_ledger import CostLedger
 from orchestrator.ports.decision_journal import DecisionJournal
 from orchestrator.ports.features import FeatureStore
 from orchestrator.ports.idempotency import IdempotencyStore
+from orchestrator.ports.identity_vault import IdentityVault
 from orchestrator.ports.llm import LlmClient, LlmUnavailableError
 from orchestrator.ports.operator_keys import OperatorKeyStore
 from orchestrator.ports.pix_volume import PixVolumeStore
@@ -134,6 +138,8 @@ class Runtime:
     """Everything the API needs, built once per process."""
 
     decisions: DecisionService
+    #: CPF sent with decisions, sealed and blind-indexed (ADR-0051).
+    identity: IdentityService
     challenges: ChallengeService
     inspection: InspectionService
     authenticator: Authenticator
@@ -297,6 +303,7 @@ def build_runtime(
     agent_store: AgentStore | None = None,
     pix_volume: PixVolumeStore | None = None,
     reviews: ReviewStore | None = None,
+    identities: IdentityVault | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services.
 
@@ -350,6 +357,10 @@ def build_runtime(
     finops = FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store)
     return Runtime(
         decisions=decisions,
+        identity=IdentityService(
+            vault=identities or InMemoryIdentityVault(),
+            protector=CpfProtector(pii_keys(settings)),
+        ),
         challenges=_challenge_service(
             sims,
             biometrics,
@@ -399,6 +410,15 @@ def build_runtime(
             if review_store is not None and agent_store is not None
             else None
         ),
+    )
+
+
+def pii_keys(settings: Settings) -> PiiKeys:
+    """The CPF keys; outside ``environment=local`` they must be set, or nothing starts."""
+    return PiiKeys.from_settings(
+        settings.environment,
+        settings.pii_encryption_keys.get_secret_value() if settings.pii_encryption_keys else None,
+        settings.pii_index_key.get_secret_value() if settings.pii_index_key else None,
     )
 
 
@@ -517,6 +537,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         agent_store: AgentStore | None = None
         pix_volume: PixVolumeStore | None = None
         reviews: ReviewStore | None = None
+        identities: IdentityVault | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -540,6 +561,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             await _serve_refreshed(policies, "policies (no active version)", settings, stack)
             agent_store = PostgresAgentStore(engine)
             reviews = PostgresReviewStore(engine)
+            identities = PostgresIdentityVault(engine)
         if settings.idempotency_backend == "redis":
             client = Redis.from_url(settings.redis_url)
             stack.push_async_callback(client.aclose)
@@ -572,6 +594,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             agent_store=agent_store,
             pix_volume=pix_volume,
             reviews=reviews,
+            identities=identities,
         )
 
 

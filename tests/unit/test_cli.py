@@ -501,3 +501,10 @@ def test_backtest_needs_labeled_events(
     monkeypatch.setattr(cli.LakeBacktestSource, "span", lambda self: None)  # no labels
     assert cli.main(["backtest", "--lake", str(tmp_path)]) == 1
     assert "no labeled events" in capsys.readouterr().err
+
+
+def test_pii_key_prints_a_fresh_key(capsys: pytest.CaptureFixture[str]) -> None:
+    import base64
+
+    assert cli.main(["pii-key"]) == 0
+    assert len(base64.b64decode(capsys.readouterr().out.strip())) == 32

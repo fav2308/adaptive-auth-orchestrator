@@ -116,6 +116,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     turns it into `docs/assets/demo.gif` and `demo.pt-BR.gif` (about 80 s each; texts per
     language in `web/demo/script.ts`, screen labels from the dashboard's dictionaries; light
     theme on request), shown in the README
+  - CPF search, step C1 (ADR-0051): optional `customer_document` (CPF) on
+    `POST /v1/decisions`, validated by its check digits (`422 INVALID_CUSTOMER_DOCUMENT`
+    before deciding, never echoed). It is kept out of the decision and the audit trail, in an
+    append-only `customer_identity` table (migration 0019): AES-256-GCM sealed, with the
+    consumer and subject as associated data, plus an HMAC-SHA256 blind index. Keys come from
+    `AAO_PII_ENCRYPTION_KEYS` (rotation by key id) and `AAO_PII_INDEX_KEY`, required outside
+    `environment=local` (`python -m orchestrator.cli pii-key`). The self-hosted compose, its
+    smoke test and the runbook now require them
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

@@ -23,9 +23,14 @@ There is no hosted instance: you run it on a machine of yours, with Docker Compo
 1. Write the settings:
    ```bash
    cp deploy/.env.example deploy/.env
-   openssl rand -hex 24          # paste it as POSTGRES_PASSWORD in deploy/.env
+   openssl rand -hex 24              # paste it as POSTGRES_PASSWORD in deploy/.env
+   echo "k1:$(openssl rand -base64 32)"  # paste it as AAO_PII_ENCRYPTION_KEYS
+   openssl rand -base64 32           # paste it as AAO_PII_INDEX_KEY
    ```
    Set `AAO_VERSION` to the release you want, without the `v` (for example `0.1.0`).
+   The two CPF keys (ADR-0051) seal the CPFs that consumers send and index them for search.
+   The API does not start without them. Keep a copy apart from the database backups: a
+   backup without its keys holds CPFs nobody can read or find.
 2. Start the stack:
    ```bash
    docker compose -f deploy/compose.yml --env-file deploy/.env up -d --wait
@@ -96,6 +101,15 @@ docker compose -f deploy/compose.yml --env-file deploy/.env exec -T postgres \
   pg_restore -U orchestrator -d orchestrator --clean --if-exists < aao-<date>.dump
 ```
 
+## CPF keys
+- **Back up** `AAO_PII_ENCRYPTION_KEYS` and `AAO_PII_INDEX_KEY` with the other secrets, never
+  in the same place as the database dump.
+- **Rotate the encryption key**: put a new key first and keep the old one after it, e.g.
+  `AAO_PII_ENCRYPTION_KEYS=k2:<new>,k1:<old>`, then `up -d --wait`. New CPFs are sealed with
+  `k2`; old ones still open with `k1`. Never remove a key while rows sealed with it exist.
+- **The index key cannot be rotated in place**: every stored index would stop matching. Leave
+  it as it is; changing it needs a re-index, not available yet (ADR-0051).
+
 ## What is different from `make up`
 | | `make up` (development) | `deploy/compose.yml` |
 |---|---|---|
@@ -103,6 +117,7 @@ docker compose -f deploy/compose.yml --env-file deploy/.env exec -T postgres \
 | Demo keys | loaded (public, SYNTHETIC) | never (`AAO_ENVIRONMENT=production`) |
 | Postgres and Redis ports | published | Compose network only |
 | Secrets | public local defaults | required in `deploy/.env` |
+| CPF keys | fixed SYNTHETIC local keys | required, yours (ADR-0051) |
 | `/inspect` page | on | off |
 | LLM agents | `fake` | `off` by default |
 | Containers | read-write | API and dashboards read-only, `/tmp` in memory |

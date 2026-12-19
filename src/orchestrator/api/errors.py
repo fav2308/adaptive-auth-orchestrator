@@ -1,6 +1,8 @@
 """Map domain errors to HTTP responses with stable error codes."""
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
@@ -14,8 +16,10 @@ from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.api_key import AuthenticationError
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
+from orchestrator.domain.cpf import InvalidCpfError
 from orchestrator.domain.errors import ConsumerRejectedError
 from orchestrator.domain.idempotency import IdempotencyConflictError, IdempotencyErrorCode
+from orchestrator.domain.identity import IdentityConflictError
 from orchestrator.domain.operator import ForbiddenError
 
 
@@ -119,7 +123,39 @@ async def _opinion_unavailable(_: Request, exc: Exception) -> JSONResponse:
     return _error(503, "OPINION_UNAVAILABLE", str(exc))
 
 
+#: Request fields whose value is personal data: a validation error never echoes it back.
+_PERSONAL_FIELDS = frozenset({"customer_document"})
+
+
+async def _invalid_request(_: Request, exc: Exception) -> JSONResponse:
+    """FastAPI's 422 body, without the ``input`` of personal-data fields (ADR-0051)."""
+    if not isinstance(exc, RequestValidationError):  # pragma: no cover - registered by type
+        raise exc
+    errors = [
+        {k: v for k, v in error.items() if k != "input"}
+        if _PERSONAL_FIELDS.intersection(map(str, error.get("loc", ())))
+        else error
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+async def _invalid_cpf(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, InvalidCpfError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(422, exc.code, exc.message)
+
+
+async def _identity_conflict(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, IdentityConflictError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(409, exc.code, exc.message)
+
+
 def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(InvalidCpfError, _invalid_cpf)
+    app.add_exception_handler(IdentityConflictError, _identity_conflict)
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
     app.add_exception_handler(ForbiddenError, _forbidden)
