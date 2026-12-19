@@ -17,6 +17,7 @@ export const EVENTS = {
 const GO: Record<string, { href: string; roles: OperatorRole[] | null }> = {
   h: { href: "/", roles: null },
   g: { href: "/glossary", roles: null },
+  d: { href: "/decisions", roles: ["analyst", "finops"] },
   q: { href: "/reviews", roles: ["analyst"] },
   s: { href: "/showback", roles: ["finops"] },
 };
@@ -77,6 +78,15 @@ export function keyAction(
   }
   if ((HOTKEYS as readonly string[]).includes(input.key)) return { type: "hotkey", key: input.key };
   return { type: "none" };
+}
+
+/**
+ * Says on `<html data-shortcuts="ready">` that the keys are listened to: before hydration a
+ * key press does nothing, and browser tests wait for this instead of guessing a delay.
+ */
+export function markShortcutsReady(ready: boolean): void {
+  if (ready) document.documentElement.dataset.shortcuts = "ready";
+  else delete document.documentElement.dataset.shortcuts;
 }
 
 /** Whether the focus is somewhere a key types text (then single-key shortcuts stay off). */

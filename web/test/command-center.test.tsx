@@ -42,6 +42,13 @@ beforeEach(() => {
 });
 
 describe("palette", () => {
+  it("says on <html> when the keys are listened to, and stops saying it when gone", () => {
+    const { unmount } = mount();
+    expect(document.documentElement.dataset.shortcuts).toBe("ready");
+    unmount();
+    expect(document.documentElement.dataset.shortcuts).toBeUndefined();
+  });
+
   it("opens with Ctrl+K, lists the role's screens and actions, and runs the chosen one", async () => {
     mount();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();

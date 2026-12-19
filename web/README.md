@@ -37,6 +37,10 @@ score breakdown, the customer's history, the agent's opinion and the verdict. Th
 even if the queue or the history cannot be read. A verdict is recorded only from the
 confirmation dialog (⌘/Ctrl+Enter or the button opens it); "next case" is on by default.
 
+**Decisions** (ADR-0045): `/decisions` (both roles, `g d`) searches every decision; the
+filters live in the URL and are checked against the API's patterns before any call.
+`/decisions/{id}` is the trace: stage times as a timeline, then each step with its cost events.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

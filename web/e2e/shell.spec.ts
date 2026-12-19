@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 import { ANALYST, FINOPS } from "../playwright.config";
 import { EVENT_ID } from "../test/fixtures.ts";
 
+import { shortcutsReady } from "./ready";
+
 test.beforeEach(async ({ page }) => {
   // These checks are about the frame, not the tour: mark every tour as seen.
   await page.addInitScript(() => {
@@ -47,6 +49,7 @@ test("keyboard users can skip the sidebar", async ({ page }) => {
 
 test("analyst: find a case from the palette, choose a verdict by key, never record it", async ({ page }) => {
   await page.goto(ANALYST);
+  await shortcutsReady(page);
   await page.keyboard.press("Control+K");
   const search = page.getByRole("combobox", { name: "Busca e comandos" });
   await expect(search).toBeFocused();
@@ -75,6 +78,7 @@ test("analyst: find a case from the palette, choose a verdict by key, never reco
 
 test("finops: the palette finds a cost center and [ goes to the previous month", async ({ page }) => {
   await page.goto(FINOPS);
+  await shortcutsReady(page);
   await page.getByRole("button", { name: /Buscar/ }).click();
   await page.getByRole("combobox").fill("CC-41");
   await expect(page.getByRole("option", { name: /CC-4120/ })).toBeVisible();

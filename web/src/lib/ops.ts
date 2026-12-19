@@ -8,11 +8,14 @@ import "server-only";
  * sees the key. The dashboard is a BFF: pages and server actions call the API from here.
  */
 
+import { apiQuery, type DecisionFilters } from "./decision-filters";
 import type {
   AgentCostReport,
   CaseDetail,
   CaseHistory,
   CaseSummary,
+  DecisionPage,
+  DecisionTrace,
   OpsShowback,
 } from "./types";
 
@@ -182,4 +185,23 @@ export function getCaseHistory(
   return client.get<CaseHistory>(
     `/ops/reviews/${encodeURIComponent(eventId)}/history?limit=${limit}`,
   );
+}
+
+export const DECISIONS_PAGE = 50;
+
+/** Decisions matching the filters, most recent first. Roles ``analyst`` and ``finops``. */
+export function getDecisions(
+  filters: DecisionFilters,
+  client: OpsClient = opsClient(),
+  now: Date = new Date(),
+): Promise<DecisionPage> {
+  return client.get<DecisionPage>(`/ops/decisions${apiQuery(filters, now, DECISIONS_PAGE)}`);
+}
+
+/** One decision stage by stage, with time and cost. Roles ``analyst`` and ``finops``. */
+export function getDecisionTrace(
+  eventId: string,
+  client: OpsClient = opsClient(),
+): Promise<DecisionTrace> {
+  return client.get<DecisionTrace>(`/ops/decisions/${encodeURIComponent(eventId)}/trace`);
 }

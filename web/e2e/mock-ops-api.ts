@@ -9,6 +9,8 @@ import { createServer, type ServerResponse } from "node:http";
 import {
   caseDetail,
   caseSummary,
+  decisionRow,
+  decisionTrace,
   EVENT_ID,
   LLM,
   OTHER_EVENT_ID,
@@ -101,6 +103,31 @@ const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => 
     pattern: /^\/ops\/reviews\/[0-9a-f-]{36}\/history(\?.*)?$/,
     role: "analyst",
     body: () => history(),
+  },
+  {
+    pattern: /^\/ops\/decisions(\?.*)?$/,
+    role: null,
+    body: () => ({
+      items: [
+        decisionRow({ decided_at: new Date(Date.now() - 5 * 60_000).toISOString() }),
+        decisionRow({
+          event_id: OTHER_EVENT_ID,
+          sequence: 41,
+          outcome: "allow",
+          score: 5,
+          degraded: false,
+          shadow_diverges: false,
+          decided_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+        }),
+      ],
+      limit: 50,
+      next_before: 41,
+    }),
+  },
+  {
+    pattern: new RegExp(`^/ops/decisions/${EVENT_ID}/trace$`),
+    role: null,
+    body: () => decisionTrace(),
   },
 ];
 

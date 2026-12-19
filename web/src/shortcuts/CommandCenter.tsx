@@ -13,7 +13,7 @@ import type { SearchHit } from "@/lib/search";
 import { setTheme } from "@/theme/actions";
 import { applyTheme, type Theme } from "@/theme/theme";
 
-import { EVENTS, isTyping, keyAction, matches, nextRow } from "./keys";
+import { EVENTS, isTyping, keyAction, markShortcutsReady, matches, nextRow } from "./keys";
 import { useIsMac } from "./platform";
 import { keyLabel, shortcutsFor } from "./shortcuts";
 
@@ -166,11 +166,13 @@ export function CommandCenter({ role, locale, labels }: Props) {
       setHelpOpen(true);
     };
     window.addEventListener("keydown", onKey);
+    markShortcutsReady(true);
     window.addEventListener(EVENTS.palette, onPalette);
     window.addEventListener(EVENTS.help, onHelp);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
+      markShortcutsReady(false);
       window.removeEventListener(EVENTS.palette, onPalette);
       window.removeEventListener(EVENTS.help, onHelp);
     };

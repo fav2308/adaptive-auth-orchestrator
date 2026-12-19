@@ -50,3 +50,10 @@ export function formatRelative(iso: string, now: Date, locale: Locale): string {
   }
   return formatter.format(0, "minute"); // unreachable: minute is the last unit
 }
+
+/** A duration in milliseconds: two decimals under 1 ms, one decimal under 100 ms, then whole. */
+export function formatMs(value: number, locale: Locale): string {
+  const digits = value < 1 ? 2 : value < 100 ? 1 : 0;
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  return `${number} ms`;
+}

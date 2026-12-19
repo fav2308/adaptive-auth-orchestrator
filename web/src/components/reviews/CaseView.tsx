@@ -227,7 +227,10 @@ function Facts({
   ];
   return (
     <section className="panel" aria-labelledby="facts-title" data-tour="facts">
-      <h2 id="facts-title">{f.title}</h2>
+      <div className="stage__head">
+        <h2 id="facts-title">{f.title}</h2>
+        <Link href={`/decisions/${item.event_id}`}>{t.trace.caseLink}</Link>
+      </div>
       <dl className="facts">
         {rows.map(([label, value]) => (
           <div key={label}>
