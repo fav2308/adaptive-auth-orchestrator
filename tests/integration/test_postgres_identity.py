@@ -54,3 +54,46 @@ async def test_links_are_append_only(engine: AsyncEngine) -> None:
         with pytest.raises(DBAPIError):
             async with engine.begin() as conn:
                 await conn.execute(text(statement))
+
+
+async def test_search_by_cpf_and_case_over_postgres(engine: AsyncEngine) -> None:
+    from orchestrator.adapters.policy_registry_memory import InMemoryPolicyRegistry
+    from orchestrator.adapters.postgres_store import (
+        PostgresAuditLog,
+        PostgresChallengeStore,
+        PostgresCostLedger,
+        PostgresDecisionJournal,
+    )
+    from orchestrator.adapters.review_store_postgres import PostgresReviewStore
+    from orchestrator.application.customer_search import CUSTOMER_SEARCH
+    from orchestrator.bootstrap import build_runtime
+    from orchestrator.config import Settings
+    from orchestrator.domain.policy_lifecycle import PolicySet
+    from tests.unit.application.test_pix_limit import NEW, POLICY_V4, _decide, _pix
+
+    runtime = build_runtime(
+        Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0),
+        stores=(
+            PostgresAuditLog(engine),
+            PostgresCostLedger(engine),
+            PostgresDecisionJournal(engine),
+            PostgresChallengeStore(engine),
+        ),
+        policies=InMemoryPolicyRegistry(PolicySet(active=POLICY_V4)),
+        reviews=PostgresReviewStore(engine),
+        identities=PostgresIdentityVault(engine),
+    )
+    await _decide(runtime, _pix("2000.00"))
+    held = _pix("1500.00")
+    assert (await _decide(runtime, held))["outcome"] == "manual_review"
+    await runtime.identity.link(held.event_id, "pix-app", NEW, CPF)
+
+    by_cpf = await runtime.search.search("ana", CPF)
+    assert by_cpf.customers == 1
+    assert [h.pending_review for h in by_cpf.hits] == [True, False]
+    by_case = await runtime.search.search("ana", held.event_id.hex[:8])
+    assert [h.event_id for h in by_case.hits] == [str(held.event_id)]
+    audit = await PostgresAuditLog(engine).read()
+    searches = [e for e in audit if e.type == CUSTOMER_SEARCH]
+    assert len(searches) == 1
+    assert CPF not in str(searches[0].payload)

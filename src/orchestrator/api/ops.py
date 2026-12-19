@@ -13,9 +13,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from orchestrator.application.auth import OperatorAuthenticator
+from orchestrator.application.customer_search import CustomerSearch, SearchResult
 from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.inspection import AgentCostReport
 from orchestrator.application.operations import (
@@ -350,3 +351,37 @@ async def policies(
 ) -> PolicyOverview:
     """What the critical path reads now. Changing it stays in the CLI (ADR-0048)."""
     return policy_overview(registry.current())
+
+
+def _search(request: Request) -> CustomerSearch:
+    search: CustomerSearch = request.app.state.search
+    return search
+
+
+class SearchRequest(BaseModel):
+    """In the body, never in the URL: a CPF must not reach an access log."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: SecretStr = Field(
+        description="A CPF (digits or 000.000.000-00), or a case id or its start"
+    )
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+@router.post(
+    "/search",
+    response_model=SearchResult,
+    summary="Find a customer's decisions by CPF, or a case by its id (analyst)",
+)
+async def search(
+    body: SearchRequest,
+    operator: Analyst,
+    service: Annotated[CustomerSearch, Depends(_search)],
+) -> SearchResult:
+    """A CPF search is recorded in the audit trail (who, when, the blind index), never the CPF.
+
+    The CPF comes back masked only. ``kind`` says what the query was taken for:
+    ``cpf``, ``case``, ``invalid_cpf`` (bad check digits) or ``unrecognized``.
+    """
+    return await service.search(operator.operator_id, body.query.get_secret_value(), body.limit)

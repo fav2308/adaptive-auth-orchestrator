@@ -93,6 +93,7 @@ from orchestrator.agents.runtime import AgentRunner
 from orchestrator.application.auth import Authenticator, OperatorAuthenticator
 from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
 from orchestrator.application.clock import utc_now
+from orchestrator.application.customer_search import CustomerSearch
 from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
@@ -140,6 +141,8 @@ class Runtime:
     decisions: DecisionService
     #: CPF sent with decisions, sealed and blind-indexed (ADR-0051).
     identity: IdentityService
+    #: The analyst's search, by CPF or case id (ADR-0051).
+    search: CustomerSearch
     challenges: ChallengeService
     inspection: InspectionService
     authenticator: Authenticator
@@ -355,12 +358,14 @@ def build_runtime(
     review_store = reviews
     runner = _agent_runner(settings, llm, agent_store, journal, prices, consumers)
     finops = FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store)
+    identity = IdentityService(
+        vault=identities or InMemoryIdentityVault(),
+        protector=CpfProtector(pii_keys(settings)),
+    )
     return Runtime(
         decisions=decisions,
-        identity=IdentityService(
-            vault=identities or InMemoryIdentityVault(),
-            protector=CpfProtector(pii_keys(settings)),
-        ),
+        identity=identity,
+        search=CustomerSearch(audit=audit_log, identity=identity, reviews=review_store),
         challenges=_challenge_service(
             sims,
             biometrics,
