@@ -34,6 +34,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     tour version; a "Guided tour" button replays it; arrows and Esc; texts from the PRD and
     ADRs in both languages; "How it works" panel on every screen and a `/glossary` page;
     Playwright tests of both tours against a mock operator API (`make web-e2e`, CI)
+  - Dashboard redesign, step D1: design system (ADR-0042). Colour tokens with a dark and a
+    light value and one meaning per hue (blue action, amber deadline, red fraud/over budget,
+    green ok, lilac for what an agent wrote); dark, light and system themes saved in a cookie;
+    an app shell with a sidebar (environment badge, operator card, the role's screens, theme
+    and language switches) and a breadcrumb bar with the tour button; Inter and JetBrains Mono
+    self-hosted; queue summary (in the queue, deadline running, deadline passed, with an
+    opinion); verdict options as cards that mark the agent's suggestion without choosing it;
+    skip link; Playwright checks of navigation, the theme cookie and the skip link
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

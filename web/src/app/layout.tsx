@@ -1,8 +1,13 @@
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import { LanguageSwitch } from "@/components/LanguageSwitch";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { getI18n } from "@/i18n/server";
+import { attempt } from "@/lib/ops";
+import { currentOperator } from "@/lib/session";
+import { getTheme } from "@/theme/server";
 
 import "./globals.css";
 
@@ -12,19 +17,28 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const { locale, t } = await getI18n();
+  const [{ locale, t }, theme, operator] = await Promise.all([
+    getI18n(),
+    getTheme(),
+    attempt(currentOperator()),
+  ]);
   return (
-    <html lang={locale}>
+    <html lang={locale} data-theme={theme}>
       <body>
-        <header className="topbar">
-          <div>
-            <p className="topbar__title">{t.app.title}</p>
-            <p className="topbar__subtitle">{t.app.subtitle}</p>
-          </div>
-          <LanguageSwitch locale={locale} label={t.language.label} switchTo={t.language.switchTo} />
-        </header>
-        <main className="content">{children}</main>
-        <footer className="footer">{t.app.syntheticNotice}</footer>
+        <a className="skip-link" href="#content">
+          {t.shell.skip}
+        </a>
+        <div className="shell">
+          <Sidebar
+            operator={operator.ok ? operator.value : null}
+            locale={locale}
+            theme={theme}
+            t={t}
+          />
+          <main id="content" className="content" tabIndex={-1}>
+            {children}
+          </main>
+        </div>
       </body>
     </html>
   );

@@ -5,8 +5,12 @@ export function Glossary({ t }: { t: Messages }) {
   const terms = Object.entries(t.glossary.terms);
   return (
     <>
-      <h1>{t.glossary.title}</h1>
-      <p className="muted">{t.glossary.intro}</p>
+      <header className="page-head">
+        <div>
+          <h1>{t.glossary.title}</h1>
+          <p className="muted">{t.glossary.intro}</p>
+        </div>
+      </header>
       <dl className="glossary">
         {terms.map(([id, entry]) => (
           <div key={id} id={id}>

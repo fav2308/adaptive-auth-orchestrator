@@ -1,7 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { RoleNav } from "@/components/RoleNav";
 import { CaseView } from "@/components/reviews/CaseView";
 import { ReviewQueue } from "@/components/reviews/ReviewQueue";
 import { enUS } from "@/i18n/en-US";
@@ -50,13 +49,6 @@ describe("reason codes", () => {
   });
 });
 
-describe("RoleNav", () => {
-  it("gives the analyst the review queue and not the showback", () => {
-    render(<RoleNav role="analyst" current="reviews" t={enUS} />);
-    expect(screen.getByRole("link", { name: "Review queue" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("link", { name: "Showback" })).not.toBeInTheDocument();
-  });
-});
 
 describe("ReviewQueue", () => {
   const cases = [
@@ -81,6 +73,25 @@ describe("ReviewQueue", () => {
     expect(within(rows[2]!).getByText("GEO_IMPOSSIBLE")).toBeInTheDocument();
     expect(within(rows[2]!).getByText(/Fraude · Média/)).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("sums up the queue: how many, how many against the clock, how many with an opinion", () => {
+    const late = caseSummary({
+      event_id: "9a8b7c6d-0000-4000-8000-000000000003",
+      review_deadline: "2026-12-17T12:05:00Z",
+      deadline_passed: true,
+    });
+    render(<ReviewQueue cases={[...cases, late]} now={NOW} recorded={null} t={enUS} locale="en-US" />);
+    const stats = screen.getByText("In the queue").closest("dl")!;
+    const value = (label: string) => within(stats).getByText(label).nextElementSibling?.textContent;
+    expect(stats).toHaveAccessibleName("Queue summary");
+    expect(value("In the queue")).toBe("3");
+    expect(value("Deadline running")).toBe("1");
+    expect(value("Deadline passed")).toBe("1");
+    expect(value("With agent opinion")).toBe("1");
+    const rows = within(screen.getByRole("table", { name: "Review queue" })).getAllByRole("row");
+    expect(rows[1]).toHaveClass("row--due");
+    expect(rows[3]).toHaveClass("row--passed");
   });
 
   it("shows a passed deadline in English", () => {
@@ -142,6 +153,9 @@ describe("CaseView", () => {
     const radios = screen.getAllByRole("radio");
     expect(radios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
     expect(radios[0]).toBeRequired();
+    // The agent's pick is marked, not chosen: only on its own option.
+    expect(screen.getAllByText("Agent's suggestion")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /Fraud.*Agent's suggestion/ })).not.toBeChecked();
     await userEvent.click(screen.getByRole("radio", { name: /Legitimate/ }));
     expect(screen.getByRole("status")).toHaveTextContent("Different from the agent's recommendation");
     await userEvent.click(screen.getByRole("radio", { name: /Fraud/ }));

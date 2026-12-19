@@ -13,7 +13,7 @@ const MAX_NOTES = 1000;
 function Submit({ t }: { t: Messages }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className="button" disabled={pending} aria-busy={pending}>
+    <button type="submit" className="button button--block" disabled={pending} aria-busy={pending}>
       {pending ? t.verdict.submitting : t.verdict.submit}
     </button>
   );
@@ -38,7 +38,7 @@ export function VerdictForm({ eventId, idempotencyKey, operatorId, recommendatio
       <fieldset>
         <legend>{t.verdict.legend}</legend>
         {VERDICTS.map((verdict) => (
-          <label key={verdict} className="choice">
+          <label key={verdict} className={`choice choice--${verdict}`}>
             <input
               type="radio"
               name="verdict"
@@ -46,10 +46,13 @@ export function VerdictForm({ eventId, idempotencyKey, operatorId, recommendatio
               required
               onChange={() => setChosen(verdict)}
             />
-            <span>
+            <span className="choice__text">
               <strong>{t.verdict.options[verdict]}</strong>
               <span className="muted"> — {t.verdict.hints[verdict]}</span>
             </span>
+            {recommendation === verdict && (
+              <span className="choice__ai">{t.verdict.suggested}</span>
+            )}
           </label>
         ))}
       </fieldset>
@@ -65,7 +68,7 @@ export function VerdictForm({ eventId, idempotencyKey, operatorId, recommendatio
           {t.verdict.notesHint}
         </span>
       </label>
-      <p className="notice">{format(t.verdict.final, { operator: operatorId })}</p>
+      <p className="notice notice--info">{format(t.verdict.final, { operator: operatorId })}</p>
       <Submit t={t} />
       {state.error && (
         <p className="form-error" role="alert">

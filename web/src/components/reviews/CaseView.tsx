@@ -7,6 +7,8 @@ import { deadlineOf } from "@/lib/deadline";
 import { formatBRL, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
 import type { CaseDetail, CaseOpinion } from "@/lib/types";
 
+import { Icon } from "../Icon";
+
 import { OpinionButton } from "./OpinionButton";
 import { shortId } from "./ReviewQueue";
 import { VerdictForm } from "./VerdictForm";
@@ -27,17 +29,36 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
   const deadline = deadlineOf(item.review_deadline, item.deadline_passed, now, locale, t);
   return (
     <>
-      <p>
-        <Link href="/reviews">← {t.reviews.back}</Link>
-      </p>
-      <h1>{format(t.case.title, { event: shortId(item.event_id) })}</h1>
+      <header className="page-head">
+        <div>
+          <Link className="back-link" href="/reviews">
+            <Icon name="arrowLeft" size={14} />
+            {t.reviews.back}
+          </Link>
+          <h1>{format(t.case.title, { event: shortId(item.event_id) })}</h1>
+          <ul className="chips">
+            <li>
+              <span className="chip__label">{t.case.facts.score}</span>{" "}
+              <strong>{formatNumber(facts.score, locale)}</strong>
+            </li>
+            <li>
+              <span className="chip__label">{t.case.facts.useCase}</span> {facts.use_case}
+            </li>
+            <li>
+              <span className="chip__label">{t.case.facts.consumer}</span> {item.consumer_id}
+            </li>
+          </ul>
+        </div>
+      </header>
       {deadline.state === "passed" && (
         <p className="notice notice--danger" role="alert" data-tour="case-deadline">
+          <Icon name="clock" />
           {t.case.passedWarning}
         </p>
       )}
       {deadline.state === "due" && item.review_deadline && (
         <p className="notice notice--warning" data-tour="case-deadline">
+          <Icon name="clock" />
           {format(t.case.dueWarning, {
             at: formatDateTime(item.review_deadline, locale),
             relative: formatRelative(item.review_deadline, now, locale),
@@ -45,9 +66,9 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
         </p>
       )}
       <div className="case-grid">
-        <div>
+        <div className="case-grid__main">
           <Facts detail={detail} t={t} locale={locale} />
-          <section aria-labelledby="reasons-title" data-tour="reasons">
+          <section className="panel" aria-labelledby="reasons-title" data-tour="reasons">
             <h2 id="reasons-title">{t.case.reasons.title}</h2>
             <dl className="reasons">
               {facts.reason_codes.map((code) => (
@@ -60,12 +81,12 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
               ))}
             </dl>
           </section>
-          <section aria-labelledby="signals-title">
+          <section className="panel" aria-labelledby="signals-title">
             <h2 id="signals-title">{t.case.signals.title}</h2>
             <Signals label={t.case.signals.device} value={facts.device} t={t} />
             <Signals label={t.case.signals.bureau} value={facts.bureau} t={t} />
           </section>
-          <section aria-labelledby="explanation-title">
+          <section className="panel" aria-labelledby="explanation-title">
             <h2 id="explanation-title">{t.case.explanation.title}</h2>
             {explanation ? (
               <>
@@ -82,9 +103,12 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
             )}
           </section>
         </div>
-        <div>
-          <section className="panel" aria-labelledby="opinion-title" data-tour="opinion">
-            <h2 id="opinion-title">{t.opinion.title}</h2>
+        <div className="case-grid__side">
+          <section className="panel panel--ai" aria-labelledby="opinion-title" data-tour="opinion">
+            <h2 id="opinion-title">
+              <Icon name="spark" />
+              {t.opinion.title}
+            </h2>
             <p className="muted">{t.opinion.disclaimer}</p>
             {item.opinion ? (
               <Opinion opinion={item.opinion} t={t} />
@@ -95,7 +119,7 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
               </>
             )}
           </section>
-          <section className="panel" aria-labelledby="verdict-title" data-tour="verdict">
+          <section className="panel panel--verdict" aria-labelledby="verdict-title" data-tour="verdict">
             <h2 id="verdict-title">{t.verdict.title}</h2>
             <VerdictForm
               eventId={item.event_id}
@@ -134,7 +158,7 @@ function Facts({ detail, t, locale }: { detail: CaseDetail; t: Messages; locale:
     [f.scorer, <code key="s">{facts.scorer_version}</code>],
   ];
   return (
-    <section aria-labelledby="facts-title" data-tour="facts">
+    <section className="panel" aria-labelledby="facts-title" data-tour="facts">
       <h2 id="facts-title">{f.title}</h2>
       <dl className="facts">
         {rows.map(([label, value]) => (
@@ -192,7 +216,7 @@ function Opinion({ opinion, t }: { opinion: CaseOpinion; t: Messages }) {
       <ul>
         {opinion.evidence.map((item, index) => (
           <li key={index}>
-            <span className="badge">{t.opinion.source[item.source]}</span> {item.fact}
+            <span className="tag">{t.opinion.source[item.source]}</span> {item.fact}
           </li>
         ))}
       </ul>

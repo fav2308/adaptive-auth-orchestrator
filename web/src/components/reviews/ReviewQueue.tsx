@@ -5,6 +5,8 @@ import { deadlineOf } from "@/lib/deadline";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import type { CaseSummary } from "@/lib/types";
 
+import { Icon } from "../Icon";
+
 interface Props {
   cases: CaseSummary[];
   now: Date;
@@ -21,8 +23,13 @@ export function shortId(eventId: string): string {
 export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
   return (
     <>
-      <h1>{t.reviews.title}</h1>
-      <p className="muted">{t.reviews.intro}</p>
+      <header className="page-head">
+        <div>
+          <h1>{t.reviews.title}</h1>
+          <p className="muted">{t.reviews.intro}</p>
+        </div>
+      </header>
+      <QueueStats cases={cases} now={now} t={t} locale={locale} />
       {recorded && (
         <p className={recorded.late ? "notice notice--warning" : "notice notice--ok"} role="status">
           {format(recorded.late ? t.reviews.recordedLate : t.reviews.recorded, {
@@ -64,7 +71,7 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
                   t,
                 );
                 return (
-                  <tr key={item.event_id}>
+                  <tr key={item.event_id} className={`row row--${deadline.state}`}>
                     <td>
                       <Link
                         href={`/reviews/${item.event_id}`}
@@ -74,12 +81,17 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
                       </Link>
                     </td>
                     <td>
-                      <span className={`deadline deadline--${deadline.state}`}>{deadline.text}</span>
+                      <span className={`deadline deadline--${deadline.state}`}>
+                        {deadline.state !== "none" && <Icon name="clock" size={13} />}
+                        {deadline.text}
+                      </span>
                     </td>
                     <td>{formatDateTime(item.decided_at, locale)}</td>
                     <td>{item.consumer_id}</td>
                     <td>{item.use_case}</td>
-                    <td className="num">{formatNumber(item.score, locale)}</td>
+                    <td className="num">
+                      <span className="score">{formatNumber(item.score, locale)}</span>
+                    </td>
                     <td>
                       <ul className="codes">
                         {item.reason_codes.map((code) => (
@@ -107,5 +119,42 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
         </div>
       )}
     </>
+  );
+}
+
+/** Counts of the queue as the analyst sees it: how many, how many against the clock. */
+function QueueStats({
+  cases,
+  now,
+  t,
+  locale,
+}: {
+  cases: CaseSummary[];
+  now: Date;
+  t: Messages;
+  locale: Locale;
+}) {
+  const states = cases.map(
+    (item) => deadlineOf(item.review_deadline, item.deadline_passed, now, locale, t).state,
+  );
+  const stats = [
+    { id: "total", value: cases.length, tone: "neutral" },
+    { id: "due", value: states.filter((state) => state === "due").length, tone: "warning" },
+    { id: "passed", value: states.filter((state) => state === "passed").length, tone: "danger" },
+    {
+      id: "withOpinion",
+      value: cases.filter((item) => item.opinion !== null).length,
+      tone: "ai",
+    },
+  ] as const;
+  return (
+    <dl className="kpis" aria-label={t.reviews.stats.label}>
+      {stats.map((stat) => (
+        <div key={stat.id} className={`kpi kpi--${stat.tone}`}>
+          <dt>{t.reviews.stats[stat.id]}</dt>
+          <dd>{formatNumber(stat.value, locale)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

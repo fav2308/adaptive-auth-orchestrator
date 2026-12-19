@@ -45,3 +45,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0039 | Operator API (`/ops`): FinOps view of every cost center and the review desk | Accepted |
 | 0040 | Operator dashboard: Next.js as a BFF, pt-BR/en-US toggle, one role per instance | Accepted |
 | 0041 | Guided tour per role, "How it works" panels and a glossary in the dashboard | Accepted |
+| 0042 | Dashboard design system: tokens for dark and light, an app shell, self-hosted fonts | Accepted |

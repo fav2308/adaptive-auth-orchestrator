@@ -1,6 +1,8 @@
 import type { Messages } from "@/i18n/messages";
 import type { OperatorRole } from "@/lib/ops";
 
+import type { TourLabels } from "./GuidedTour";
+
 /**
  * The guided tour of each screen, per role (ADR-0041). A step points at an element by its
  * `data-tour` marker; a step without one is a centered popover. The texts live in the
@@ -90,4 +92,10 @@ export function tourStorageKey(role: OperatorRole, screen: TourScreen): string {
 /** The CSS selector of a `data-tour` anchor. */
 export function anchorSelector(anchor: string): string {
   return `[data-tour="${anchor}"]`;
+}
+
+/** The tour's button and popover labels in the reader's language. */
+export function tourLabels(t: Messages): TourLabels {
+  const { start, startLabel, next, prev, done, close, progress } = t.tour;
+  return { start, startLabel, next, prev, done, close, progress };
 }

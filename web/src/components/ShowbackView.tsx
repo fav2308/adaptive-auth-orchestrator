@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BudgetBar } from "@/components/BudgetBar";
+import { Icon } from "@/components/Icon";
 import { format, type Locale, type Messages } from "@/i18n/messages";
 import { formatBRL, formatDateTime, formatNumber } from "@/lib/format";
 import { isPositive, sumMoney } from "@/lib/money";
@@ -79,18 +80,21 @@ function PeriodNav({
   return (
     <div className="period" data-tour="period">
       <Link className="button button--ghost" href={`/showback?period=${shiftPeriod(period, -1)}`}>
-        ← <span className="sr-only">{t.showback.period.previous}</span>
+        <Icon name="arrowLeft" size={14} />
+        <span className="sr-only">{t.showback.period.previous}</span>
       </Link>
       <span className="period__label" aria-label={t.showback.period.label}>
         {formatPeriod(period, locale)}
       </span>
       {next <= currentPeriod ? (
         <Link className="button button--ghost" href={`/showback?period=${next}`}>
-          → <span className="sr-only">{t.showback.period.next}</span>
+          <Icon name="arrowRight" size={14} />
+          <span className="sr-only">{t.showback.period.next}</span>
         </Link>
       ) : (
         <span className="button button--ghost button--disabled" aria-disabled="true">
-          → <span className="sr-only">{t.showback.period.next}</span>
+          <Icon name="arrowRight" size={14} />
+          <span className="sr-only">{t.showback.period.next}</span>
         </span>
       )}
       {period !== currentPeriod && (
@@ -104,6 +108,7 @@ function PeriodNav({
         download
         data-tour="export"
       >
+        <Icon name="download" size={14} />
         {t.showback.exportCsv}
       </a>
     </div>
@@ -112,16 +117,16 @@ function PeriodNav({
 
 function Totals({ data, t, locale }: { data: OpsShowback; t: Messages; locale: Locale }) {
   return (
-    <dl className="totals" data-tour="totals">
-      <div>
+    <dl className="kpis" data-tour="totals">
+      <div className="kpi kpi--accent">
         <dt>{t.showback.totals.spent}</dt>
         <dd>{formatBRL(data.spent_brl, locale)}</dd>
       </div>
-      <div>
+      <div className="kpi">
         <dt>{t.showback.totals.budget}</dt>
         <dd>{formatBRL(data.budget_brl, locale)}</dd>
       </div>
-      <div>
+      <div className="kpi">
         <dt>{t.showback.totals.centers}</dt>
         <dd>{formatNumber(data.cost_centers.length, locale)}</dd>
       </div>
