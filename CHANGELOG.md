@@ -74,6 +74,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     timeline of stage times with providers in parallel, then each step with status, reason
     codes, facts and cost events. The case desk links to its decision's trace. The browser
     tests wait for `<html data-shortcuts="ready">` before pressing keys
+  - Dashboard redesign, step D5a: overview API per role (ADR-0046). `GET /ops/overview/analyst`
+    (`days` 1–31): queue health (pending, live, urgent and passed deadlines, oldest case),
+    verdicts per day, late verdicts and agreement with the case-review agent, decision outcome
+    mix. `GET /ops/overview/finops` (`period`): month spend vs budget, daily spend, burn rate
+    and a linear month-end projection, frictionless rate and the North Star, secured
+    authentications per BRL spent. Migration 0018 adds the time indexes it reads through
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

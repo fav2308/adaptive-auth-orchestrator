@@ -27,6 +27,7 @@ from orchestrator.application.operations import (
     ReviewDesk,
     VerdictResult,
 )
+from orchestrator.application.overview import OverviewService
 from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.case_history import DEFAULT_LIMIT, MAX_LIMIT, CaseHistory
 from orchestrator.domain.decision_search import DEFAULT_LIMIT as PAGE_DEFAULT
@@ -34,6 +35,12 @@ from orchestrator.domain.decision_search import MAX_LIMIT as PAGE_MAX
 from orchestrator.domain.decision_search import DecisionPage, DecisionQuery
 from orchestrator.domain.decision_trace import DecisionTrace
 from orchestrator.domain.operator import Operator, OperatorRole, authorize
+from orchestrator.domain.overview import (
+    DEFAULT_WINDOW_DAYS,
+    MAX_WINDOW_DAYS,
+    AnalystOverview,
+    FinopsOverview,
+)
 from orchestrator.domain.primitives import Identifier
 from orchestrator.domain.review import Verdict
 from orchestrator.domain.showback import CSV_COLUMNS, csv_rows
@@ -270,3 +277,40 @@ async def search_decisions(
 )
 async def decision_trace(event_id: UUID, _: AnyRole, explorer: Explorer) -> DecisionTrace:
     return await explorer.trace(event_id)
+
+
+def _overview(request: Request) -> OverviewService:
+    service: OverviewService = request.app.state.overview
+    return service
+
+
+Overview = Annotated[OverviewService, Depends(_overview)]
+
+
+@router.get(
+    "/overview/analyst",
+    response_model=AnalystOverview,
+    summary="Queue health, verdicts and agreement with the agent (analyst)",
+)
+async def analyst_overview(
+    _: Analyst,
+    service: Overview,
+    days: Annotated[int, Query(ge=1, le=MAX_WINDOW_DAYS)] = DEFAULT_WINDOW_DAYS,
+) -> AnalystOverview:
+    return await service.analyst(days)
+
+
+@router.get(
+    "/overview/finops",
+    response_model=FinopsOverview,
+    summary="Spend, burn rate and secured authentications per BRL of a month (FinOps)",
+)
+async def finops_overview(
+    _: Finops,
+    service: Overview,
+    period: Annotated[
+        str | None,
+        Query(pattern=_PERIOD, description="Budget month YYYY-MM (Brasília); default: now"),
+    ] = None,
+) -> FinopsOverview:
+    return await service.finops_month(period)

@@ -2,11 +2,12 @@
 
 import asyncio
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from orchestrator.domain.audit import DuplicateEntryError
-from orchestrator.domain.budget import BudgetAlert, budget_period
+from orchestrator.domain.budget import BUDGET_TIMEZONE, BudgetAlert, budget_period
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.showback import ShowbackLine
 
@@ -57,6 +58,14 @@ class InMemoryCostLedger:
             if budget_period(e.timestamp) == period:
                 cc = e.context.cost_center
                 totals[cc] = totals.get(cc, Decimal(0)) + e.cost_brl
+        return dict(sorted(totals.items()))
+
+    async def daily_spend(self, period: str) -> dict[date, Decimal]:
+        totals: dict[date, Decimal] = {}
+        for e in self._events:
+            if budget_period(e.timestamp) == period:
+                day = e.timestamp.astimezone(BUDGET_TIMEZONE).date()
+                totals[day] = totals.get(day, Decimal(0)) + e.cost_brl
         return dict(sorted(totals.items()))
 
     async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:

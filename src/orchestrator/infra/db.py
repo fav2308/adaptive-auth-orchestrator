@@ -46,6 +46,8 @@ cost_event = Table(
     Column("over_budget", Boolean, nullable=False, server_default="false"),
     Index("ix_cost_event_triggered_by", "triggered_by_event_id"),
     Index("ix_cost_event_cost_center_ts", "cost_center", "timestamp"),
+    # Daily spend of the overview (migration 0018, ADR-0046).
+    Index("ix_cost_event_ts", "timestamp"),
 )
 
 audit_event = Table(
@@ -60,6 +62,8 @@ audit_event = Table(
     Column("hash_prev", String(64), nullable=False),
     Column("hash", String(64), nullable=False, unique=True),
     Index("ix_audit_event_event_id", "event_id"),
+    # Overview windows by type and time (migration 0018, ADR-0046).
+    Index("ix_audit_event_type_ts", "type", "timestamp"),
     # Manual-review queue (migration 0012).
     Index(
         "ix_audit_event_manual_review",
@@ -311,6 +315,7 @@ review_verdict = Table(
     Column("decided_at", DateTime(timezone=True), nullable=False),
     Column("late", Boolean, nullable=False, server_default=false()),
     Index("ix_review_verdict_event", "event_id"),
+    Index("ix_review_verdict_decided_at", "decided_at"),
 )
 
 APPEND_ONLY_TABLES: tuple[str, ...] = (

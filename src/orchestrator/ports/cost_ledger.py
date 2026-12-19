@@ -1,6 +1,7 @@
 """Port: append-only ledger of cost events (FR-8). No update or delete by design."""
 
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
@@ -37,4 +38,9 @@ class CostLedger(Protocol):
 
     async def budget_alerts(self, period: str | None = None) -> tuple[BudgetAlert, ...]:
         """Budget alerts raised (all months, or one), oldest first."""
+        ...
+
+    async def daily_spend(self, period: str) -> dict[date, Decimal]:
+        """Spend of every cost center per calendar day (Brasília) of a budget month; days
+        without spend are absent (ADR-0046)."""
         ...

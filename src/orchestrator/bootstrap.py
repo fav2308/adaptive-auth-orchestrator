@@ -97,6 +97,7 @@ from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.application.operations import FinopsService, ReviewDesk
+from orchestrator.application.overview import OverviewService
 from orchestrator.application.review_status import ReviewStatusService
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
@@ -143,6 +144,8 @@ class Runtime:
     finops: FinopsService
     #: Decision explorer and trace for operators (ADR-0045).
     explorer: DecisionExplorer
+    #: Overview of the dashboard, per role (ADR-0046).
+    overview: OverviewService
     #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
     explanations: ExplanationService | None = None
     #: Review status for consumers (ADR-0034); ``None`` without a review store: 503.
@@ -344,6 +347,7 @@ def build_runtime(
         reviews = InMemoryReviewStore(audit_log)
     review_store = reviews
     runner = _agent_runner(settings, llm, agent_store, journal, prices, consumers)
+    finops = FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store)
     return Runtime(
         decisions=decisions,
         challenges=_challenge_service(
@@ -370,8 +374,11 @@ def build_runtime(
         showback=ShowbackService(costs=cost_ledger, consumers=consumers),
         # Likewise the SYNTHETIC demo operator keys (ADR-0038).
         operators=OperatorAuthenticator(keys=operator_keys or demo_operator_key_store()),
-        finops=FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store),
+        finops=finops,
         explorer=DecisionExplorer(audit=audit_log, costs=cost_ledger),
+        overview=OverviewService(
+            audit=audit_log, costs=cost_ledger, finops=finops, reviews=review_store
+        ),
         explanations=(
             ExplanationService(audit=audit_log, runner=runner, store=agent_store)
             if runner is not None and agent_store is not None

@@ -43,3 +43,12 @@ class AuditLog(Protocol):
         """Decision entries matching ``query`` with a sequence below ``before``, most recent
         first (ADR-0045)."""
         ...
+
+    async def outcome_counts(self, since: datetime, until: datetime) -> dict[str, int]:
+        """Decisions per outcome with a timestamp in ``[since, until)`` (ADR-0046)."""
+        ...
+
+    async def passed_challenges(self, since: datetime, until: datetime) -> int:
+        """Challenges that passed in ``[since, until)``: the entries that moved a challenge
+        from ``pending`` to ``passed`` (ADR-0046)."""
+        ...

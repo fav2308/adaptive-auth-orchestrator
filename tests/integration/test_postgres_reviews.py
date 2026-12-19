@@ -1,6 +1,6 @@
 """Manual-review queue and verdicts on Postgres, and the `review` CLI end to end."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -27,8 +27,10 @@ from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.llm_gateway import LlmGateway
 from orchestrator.bootstrap import build_runtime
 from orchestrator.domain.audit import DuplicateEntryError, verify_chain
+from orchestrator.domain.budget import budget_period
 from orchestrator.domain.decision_search import DecisionQuery
 from orchestrator.domain.enums import UseCase
+from orchestrator.domain.overview import day_start
 from orchestrator.domain.review import Verdict
 from tests.factories import make_event
 from tests.review_helpers import CREDIT, SETTINGS
@@ -227,3 +229,44 @@ async def test_decision_search_and_trace_on_postgres(engine: AsyncEngine) -> Non
     trace = await explorer.trace(flagged)
     assert trace.cost_brl > 0 and trace.measured_ms is not None
     assert trace.other_costs == ()
+
+
+async def test_overview_queries_on_postgres(engine: AsyncEngine) -> None:
+    """ADR-0046: outcome counts, passed challenges, daily spend and verdicts by window."""
+    audit, costs = PostgresAuditLog(engine), PostgresCostLedger(engine)
+    reviews = PostgresReviewStore(engine)
+    start = datetime.now(UTC) - timedelta(seconds=1)
+    flagged = await _decide(engine)
+    await _decide(engine, subject_id="subj-synthetic-0001", device_id="dev-x")
+    end = datetime.now(UTC) + timedelta(seconds=1)
+
+    counts = await audit.outcome_counts(start, end)
+    assert sum(counts.values()) == 2 and counts.get("manual_review", 0) >= 1
+    assert await audit.outcome_counts(end, end + timedelta(hours=1)) == {}
+
+    for before in ("pending", "passed"):
+        await audit.append(
+            audit_id=uuid4(),
+            type="challenge_verify",
+            event_id=uuid4(),
+            payload={"status_before": before, "status_after": "passed"},
+            timestamp=datetime.now(UTC),
+        )
+    assert await audit.passed_challenges(start, datetime.now(UTC) + timedelta(seconds=1)) == 1
+
+    period = budget_period(end)
+    by_day = await costs.daily_spend(period)
+    by_center = await costs.spend_by_cost_center(period)
+    assert sum(by_day.values()) == sum(by_center.values()) > 0
+    assert all(budget_period(day_start(d)) == period for d in by_day)
+
+    service = _service(engine)
+    case = next(c for c in await service.queue(200) if c.event_id == flagged)
+    await service.decide(case.event_id, Verdict.FRAUD, reviewer="analyst-demo")
+    found = await reviews.verdicts(start, datetime.now(UTC) + timedelta(seconds=1))
+    assert [v.event_id for v in found] == [flagged]
+    assert await reviews.verdicts(start, start) == ()
+
+    async with engine.connect() as conn:
+        names = set((await conn.execute(text("SELECT indexname FROM pg_indexes"))).scalars().all())
+    assert {"ix_audit_event_type_ts", "ix_cost_event_ts", "ix_review_verdict_decided_at"} <= names

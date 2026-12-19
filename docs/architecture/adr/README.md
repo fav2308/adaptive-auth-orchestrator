@@ -49,3 +49,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0043 | Command palette and keyboard shortcuts in the dashboard | Accepted |
 | 0044 | Case context on the review desk: score breakdown and the subject's history | Accepted |
 | 0045 | Decision explorer and trace, with time and cost per step | Accepted |
+| 0046 | Overview metrics per role and the North Star | Accepted |

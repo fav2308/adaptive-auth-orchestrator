@@ -5,7 +5,7 @@ writers (even across processes) append one at a time and the chain stays valid.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -19,6 +19,7 @@ from orchestrator.adapters.budget_log import log_alerts
 from orchestrator.application.clock import new_id, utc_now
 from orchestrator.domain.audit import GENESIS_HASH, AuditEntry, DuplicateEntryError, entry_hash
 from orchestrator.domain.budget import (
+    BUDGET_TIMEZONE,
     BudgetAlert,
     SpendKey,
     apply_budgets,
@@ -332,6 +333,32 @@ class PostgresAuditLog:
         async with self._engine.connect() as conn:
             return tuple(_audit_from_row(r) for r in await conn.execute(statement))
 
+    async def outcome_counts(self, since: datetime, until: datetime) -> dict[str, int]:
+        outcome = audit_event.c.payload["decision"]["outcome"].astext
+        statement = (
+            select(outcome, func.count())
+            .where(
+                audit_event.c.type == "decision",
+                audit_event.c.timestamp >= since,
+                audit_event.c.timestamp < until,
+            )
+            .group_by(outcome)
+        )
+        async with self._engine.connect() as conn:
+            return {str(o): int(n) for o, n in await conn.execute(statement)}
+
+    async def passed_challenges(self, since: datetime, until: datetime) -> int:
+        payload = audit_event.c.payload
+        statement = select(func.count()).where(
+            audit_event.c.type.startswith("challenge_"),
+            audit_event.c.timestamp >= since,
+            audit_event.c.timestamp < until,
+            payload["status_before"].astext == "pending",
+            payload["status_after"].astext == "passed",
+        )
+        async with self._engine.connect() as conn:
+            return int((await conn.execute(statement)).scalar_one())
+
 
 class PostgresCostLedger:
     def __init__(self, engine: AsyncEngine) -> None:
@@ -381,6 +408,18 @@ class PostgresCostLedger:
         )
         async with self._engine.connect() as conn:
             return {r.cost_center: Decimal(r.total) for r in await conn.execute(query)}
+
+    async def daily_spend(self, period: str) -> dict[date, Decimal]:
+        start, end = period_bounds(period)
+        day = func.date(func.timezone(BUDGET_TIMEZONE.key, cost_event.c.timestamp))
+        statement = (
+            select(day, func.sum(cost_event.c.cost_brl))
+            .where(cost_event.c.timestamp >= start, cost_event.c.timestamp < end)
+            .group_by(day)
+            .order_by(day)
+        )
+        async with self._engine.connect() as conn:
+            return {d: Decimal(total) for d, total in await conn.execute(statement)}
 
     async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
         start, end = period_bounds(period)

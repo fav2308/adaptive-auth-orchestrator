@@ -65,6 +65,15 @@ class InMemoryReviewStore:
             waiting.sort(key=lambda e: _queue_key(e, now))
         return tuple(waiting[:limit])
 
+    async def verdicts(
+        self, since: datetime, until: datetime, limit: int = 5000
+    ) -> tuple[ReviewVerdict, ...]:
+        found = sorted(
+            (v for v in (await self._verdicts()).values() if since <= v.decided_at < until),
+            key=lambda v: v.decided_at,
+        )
+        return tuple(found[:limit])
+
     async def verdict_for(self, decision_audit_id: UUID) -> ReviewVerdict | None:
         return (await self._verdicts()).get(decision_audit_id)
 
