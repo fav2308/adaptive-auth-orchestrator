@@ -104,6 +104,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     steps, the case gains the history, showback gains the cost explorer; decisions, trace and
     policies get their own tours and help panels. axe-core audit of every screen per role and
     theme (WCAG 2.2 AA) in CI; fixed keyboard access to scrolling tables and a contrast issue
+  - Publishing, step 7 (ADR-0050): a `vX.Y.Z` tag publishes the API and dashboard images to
+    GHCR (amd64 and arm64, SBOM, provenance, attestation; the tag must match the code's
+    version). `deploy/compose.yml` runs a published release without demo keys or database
+    ports, with secrets in `deploy/.env`; `deploy/smoke.sh` tests it in CI on every pull
+    request. Runbook: `docs/runbooks/self-hosting.md`. Removed a stray empty `dump.rdb`
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

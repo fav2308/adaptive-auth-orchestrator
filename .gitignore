@@ -24,3 +24,6 @@ data/
 
 # Eval runs with the template LLM (ADR-0036); real runs are kept.
 evals/runs/*-fake.json
+
+# Redis snapshot written by a local redis-server
+dump.rdb

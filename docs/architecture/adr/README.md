@@ -53,3 +53,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0047 | Cost explorer: daily series, forecast per cost center, cost per item | Accepted |
 | 0048 | Read-only policy viewer | Accepted |
 | 0049 | Tour v2 for the redesigned screens, and an accessibility gate in CI | Accepted |
+| 0050 | Publish images to GHCR on a tag, and a self-hosted compose | Accepted |
