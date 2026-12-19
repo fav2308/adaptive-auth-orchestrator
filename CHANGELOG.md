@@ -18,6 +18,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     errors, `/api/health`; ESLint, typecheck, Vitest and a CI `web` job; compose services
     `web-finops` (localhost:3100) and `web-analyst` (localhost:3101); `make web-install`,
     `web-dev`, `web-check`
+  - Showback screen (`/showback`, role `finops`): month picker in Brasília time, totals, cost
+    center × category matrix (exact decimal sums, no float), budget bars with the 80% and 100%
+    marks and alerts, unregistered spend, line detail by consumer/use case/item/price version,
+    CSV export through the server (`/showback/export`), LLM cost by agent; role navigation;
+    a clear message when the role may not see a screen
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

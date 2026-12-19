@@ -25,3 +25,10 @@ export function formatDateTime(iso: string, locale: Locale): string {
     timeZone: TIME_ZONE,
   }).format(new Date(iso));
 }
+
+/** A count or a decimal string (percent, tokens) in the reader's language. */
+export function formatNumber(value: string | number, locale: Locale, maxFractionDigits = 0): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: maxFractionDigits }).format(
+    value as number,
+  );
+}
