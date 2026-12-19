@@ -7,11 +7,13 @@
 import { createServer, type ServerResponse } from "node:http";
 
 import {
+  analystOverview,
   caseDetail,
   caseSummary,
   decisionRow,
   decisionTrace,
   EVENT_ID,
+  finopsOverview,
   LLM,
   OTHER_EVENT_ID,
   SHOWBACK,
@@ -129,6 +131,15 @@ const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => 
     role: null,
     body: () => decisionTrace(),
   },
+  {
+    pattern: /^\/ops\/overview\/analyst(\?.*)?$/,
+    role: "analyst",
+    body: () => ({
+      ...analystOverview(),
+      queue: { ...analystOverview().queue, pending: 2, urgent: 0, passed_deadline: 0 },
+    }),
+  },
+  { pattern: /^\/ops\/overview\/finops(\?.*)?$/, role: "finops", body: () => finopsOverview() },
 ];
 
 /** A verdict is accepted and not kept: every test sees the same queue. */

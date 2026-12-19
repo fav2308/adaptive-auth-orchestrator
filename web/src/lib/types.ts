@@ -271,3 +271,88 @@ export interface DecisionTrace {
   stages: TraceStage[];
   other_costs: CostItem[];
 }
+
+// -- overview per role (ADR-0046) ---------------------------------------------------------------
+export type Outcome = "allow" | "step_up" | "deny" | "manual_review";
+export type VerdictName = "legitimate" | "fraud" | "inconclusive";
+
+export interface OutcomeMix {
+  total: number;
+  by_outcome: Record<Outcome, number>;
+}
+
+export interface QueueHealth {
+  pending: number;
+  truncated: boolean;
+  live_deadline: number;
+  urgent: number;
+  passed_deadline: number;
+  no_deadline: number;
+  oldest_decided_at: string | null;
+}
+
+export interface VerdictDay {
+  /** `YYYY-MM-DD`, a Brasília calendar day. */
+  day: string;
+  verdicts: number;
+  with_opinion: number;
+  agreed: number;
+}
+
+export interface VerdictStats {
+  verdicts: number;
+  truncated: boolean;
+  by_verdict: Record<VerdictName, number>;
+  late: number;
+  with_opinion: number;
+  agreed: number;
+  /** Decimal string 0–1; null when no verdict had an agent opinion. */
+  agreement_rate: string | null;
+  days: VerdictDay[];
+}
+
+export interface AnalystOverview {
+  generated_at: string;
+  window_days: number;
+  since: string;
+  until: string;
+  queue: QueueHealth;
+  verdicts: VerdictStats;
+  decisions: OutcomeMix;
+}
+
+export interface SpendDay {
+  day: string;
+  spent_brl: Money;
+}
+
+export interface Burn {
+  days_elapsed: number;
+  days_in_month: number;
+  per_day_brl: Money;
+  projected_brl: Money;
+  projected_pct: string | null;
+  projected_over_budget: boolean;
+}
+
+export interface NorthStar {
+  secured: number;
+  frictionless: number;
+  challenges_passed: number;
+  spent_brl: Money;
+  secured_per_brl: string | null;
+  cost_per_secured_brl: Money | null;
+}
+
+export interface FinopsOverview {
+  period: string;
+  generated_at: string;
+  spent_brl: Money;
+  budget_brl: Money;
+  consumed_pct: string | null;
+  burn: Burn;
+  days: SpendDay[];
+  decisions: OutcomeMix;
+  frictionless_rate: string | null;
+  north_star: NorthStar;
+}

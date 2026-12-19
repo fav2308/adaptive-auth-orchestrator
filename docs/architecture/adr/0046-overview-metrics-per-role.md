@@ -38,6 +38,13 @@ constant fraud loss**. Nothing in the code defined a "secured authentication" ye
    says `truncated` instead of showing a wrong number as exact.
 6. "Urgent" is a live deadline at most 5 minutes away, the same value as the case desk clock.
 
+7. **Screens (D5b).** The home page keeps the role's shortcuts (the guided tour points at
+   them) and opens on the overview above them. If the overview fails, its error is shown in
+   its place and the shortcuts stay. Charts: bars per day anchored to the baseline, the
+   budget's daily pace as a dashed line only when it is at most twice the tallest bar (a line
+   far above would flatten the bars; then it is named in the legend only), outcomes as one
+   stacked bar in the palette's validated order, and every chart's numbers in a table.
+
 ## Consequences
 - The home page of each role becomes a dashboard (D5b) without new business logic in the UI.
 - The definition of a secured authentication is the product owner's to change; it lives in

@@ -80,6 +80,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     mix. `GET /ops/overview/finops` (`period`): month spend vs budget, daily spend, burn rate
     and a linear month-end projection, frictionless rate and the North Star, secured
     authentications per BRL spent. Migration 0018 adds the time indexes it reads through
+  - Dashboard redesign, step D5b: the home page of each role opens on its overview (ADR-0046).
+    Analyst: queue now, verdicts per day, agreement with the agent, next cases, outcome mix.
+    FinOps: North Star, month spend vs budget, pace per day, month-end projection, frictionless
+    rate, spend per day against the budget's pace, cost centers closest to their budget. Every
+    chart has a table view
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
