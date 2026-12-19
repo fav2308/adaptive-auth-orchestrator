@@ -2,8 +2,23 @@
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and SemVer.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-19
+First release. Release notes: [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).
+
+In short:
+- Every login, Pix and credit event gets a deterministic decision: a risk score, a versioned
+  policy and the cheapest factor that meets the required assurance level. There is no LLM in
+  the decision path; p95 stays under 300 ms.
+- Every cost is attributed to the consumer that triggered it.
+- Out-of-band agents explain decisions and give an opinion on review cases.
+- The operator dashboard serves analysts and FinOps, in pt-BR and en-US.
+- The customer's CPF is optional. It is stored sealed, searchable by exact match, and shown
+  masked only.
+- Images are published to GHCR, with a self-hosting runbook.
+
 ### Added
-- Phase 4 (in progress):
+- Phase 4 (done):
   - Operator access (ADR-0038): operator keys `aaop_...` with role `analyst` or `finops`, hash
     only, append-only (migration 0016); `operators create|revoke|list|seed-demo`; SYNTHETIC demo
     keys per role; `GET /ops/me`; `require_role` dependency (401 without a valid key, 403 with
@@ -391,3 +406,6 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - Phase 0 foundation: repo structure, FastAPI skeleton with `/health`, Docker Compose
   (API, Postgres, Redis), CI (lint, types, tests, gitleaks), pre-commit, PRD, metrics, roadmap,
   data model and ADRs 0001–0004.
+
+[Unreleased]: https://github.com/fav2308/adaptive-auth-orchestrator/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/fav2308/adaptive-auth-orchestrator/releases/tag/v0.1.0

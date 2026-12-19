@@ -45,7 +45,10 @@ uses public default secrets.
    dashboards, `pg_dump`, and upgrades.
 
 ## Consequences
-- A release is a tag. Changing the version and writing the release notes is step 9.
+- A release is a tag.
+  - The notes live in `docs/releases/vX.Y.Z.md`.
+  - The workflow refuses a tag without the notes or without its CHANGELOG section.
+  - After both images are out, the workflow creates the GitHub Release from the notes.
 - The actions are pinned by major version, as in the rest of CI. Pinning them by commit is
   safer for a job that can push packages; that is left as a follow-up.
 - The catalogs in the image are SYNTHETIC. A real deployment would load its own with the

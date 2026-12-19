@@ -121,3 +121,27 @@ docker compose -f deploy/compose.yml --env-file deploy/.env exec -T postgres \
 | `/inspect` page | on | off |
 | LLM agents | `fake` | `off` by default |
 | Containers | read-write | API and dashboards read-only, `/tmp` in memory |
+
+## Cut a release (maintainers)
+1. Merge everything the release contains into `main`, with CI green.
+2. In one pull request:
+   - set the version in `pyproject.toml` and in `web/package.json` (with its lockfile);
+   - move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - date`;
+   - write `docs/releases/vX.Y.Z.md`, which becomes the GitHub Release text.
+3. After it merges, tag `main`:
+   ```bash
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   ```
+   ```bash
+   git push origin vX.Y.Z
+   ```
+4. The release workflow:
+   - checks that the tag matches both versions, and that the notes and the CHANGELOG
+     section exist;
+   - publishes both images;
+   - creates the GitHub Release.
+
+   If a check fails, nothing is published.
+5. The first time only: in GitHub, under Packages, make both packages public. GHCR packages
+   start private, even for a public repository.
+
