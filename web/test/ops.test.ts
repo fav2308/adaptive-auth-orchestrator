@@ -51,6 +51,14 @@ describe("client", () => {
     expect((init.headers as Record<string, string>)["Idempotency-Key"]).toBe("idem-1");
   });
 
+  it("posts a read in the body without an idempotency key", async () => {
+    const fetchImpl = fakeFetch(200, { kind: "unrecognized", hits: [] });
+    await createOpsClient(CONFIG, fetchImpl).post("/ops/search", { query: "abc" });
+    const headers = fetchImpl.mock.calls[0]![1]!.headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toBeUndefined();
+    expect(headers["Content-Type"]).toBe("application/json");
+  });
+
   it("only calls operator routes", async () => {
     await expect(createOpsClient(CONFIG, fakeFetch(200, {})).get("/v1/showback")).rejects.toThrow(
       "not an operator route",

@@ -18,6 +18,7 @@ from orchestrator.agents.case_review import CaseReviewService, PendingCase
 from orchestrator.agents.explainer import cached_explanation
 from orchestrator.application.clock import Clock, utc_now
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
+from orchestrator.application.identity import IdentityService
 from orchestrator.application.inspection import AgentCostReport, agent_cost_report
 from orchestrator.application.showback import UNREGISTERED, showback_all
 from orchestrator.domain.budget import budget_period
@@ -105,6 +106,8 @@ class CaseDetail(BaseModel):
     explanation: Explanation | None
     #: Points per scorer rule, recomputed from the snapshot; ``None`` if not reproducible.
     score_breakdown: ScoreBreakdown | None = None
+    #: The customer's CPF as people see it (``***.456.789-**``); ``None``: none was sent.
+    masked_cpf: str | None = None
 
 
 class OpinionResult(BaseModel):
@@ -132,6 +135,8 @@ class ReviewDesk:
     reviews: CaseReviewService
     idempotency: IdempotencyStore
     clock: Clock = utc_now
+    #: Shows the customer's masked CPF on the case (ADR-0051); ``None``: never shown.
+    identity: IdentityService | None = None
 
     async def queue(self, limit: int = 50) -> list[CaseSummary]:
         """Live deadlines first, earliest first; then the rest, oldest first (ADR-0034)."""
@@ -145,7 +150,14 @@ class ReviewDesk:
             facts=facts,
             explanation=await cached_explanation(self.reviews.store, case.decision_audit_id),
             score_breakdown=await self.reviews.score_breakdown(event_id),
+            masked_cpf=await self._masked_cpf(case.consumer_id, event_id),
         )
+
+    async def _masked_cpf(self, consumer_id: str, event_id: UUID) -> str | None:
+        if self.identity is None:
+            return None
+        subject = await self.reviews.subject_of(event_id)
+        return await self.identity.masked_cpf(consumer_id, subject)
 
     async def history(self, event_id: UUID, limit: int = DEFAULT_LIMIT) -> CaseHistory:
         return await self.reviews.history(event_id, limit)

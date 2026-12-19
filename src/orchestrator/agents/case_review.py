@@ -244,6 +244,11 @@ class CaseReviewService:
         facts = DecisionFacts.from_audit(entry.audit_id, entry.timestamp, entry.payload)
         return await self._case(entry), facts
 
+    async def subject_of(self, event_id: UUID) -> str:
+        """The subject of the pending case of ``event_id`` (ADR-0051: its masked CPF)."""
+        entry = await self._pending(event_id)
+        return AuthEvent.model_validate(entry.payload.get("event")).subject_id
+
     async def score_breakdown(self, event_id: UUID) -> ScoreBreakdown | None:
         """The points behind the pending case's score, recomputed (ADR-0044)."""
         entry = await self._pending(event_id)

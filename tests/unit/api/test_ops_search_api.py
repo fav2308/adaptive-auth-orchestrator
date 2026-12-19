@@ -122,3 +122,19 @@ async def _held_async(runtime: Runtime) -> str:
     event = _pix("1500.00")
     await _decide(runtime, event)
     return str(event.event_id)
+
+
+# -- the case screen shows the CPF masked (step C3) -------------------------------------------
+def test_case_detail_shows_the_masked_cpf_only() -> None:
+    client, _, held = _setup()
+    response = client.get(f"/ops/reviews/{held}", headers=_as(ANALYST))
+    assert response.status_code == 200
+    assert response.json()["masked_cpf"] == f"***.{CPF[3:6]}.{CPF[6:9]}-**"
+    assert CPF not in response.text and format_cpf(CPF) not in response.text
+
+
+def test_case_detail_without_a_cpf_has_none() -> None:
+    runtime = _runtime()
+    held = _held_pix(runtime)
+    client = TestClient(create_app(runtime))
+    assert client.get(f"/ops/reviews/{held}", headers=_as(ANALYST)).json()["masked_cpf"] is None

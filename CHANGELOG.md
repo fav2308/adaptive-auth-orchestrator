@@ -130,6 +130,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     CPF masked. A case id returns that decision. A CPF with wrong check digits is
     `invalid_cpf`, anything else `unrecognized`. Every CPF search appends a
     `customer_search` audit entry (operator, blind index, counts; never the CPF)
+  - CPF search in the dashboard, step C3 (ADR-0051): for the analyst, Ctrl+K takes a CPF
+    (masked as `000.000.000-00` while typing) or a case id and asks `POST /ops/search` from
+    the server. The CPF's decisions show under "This customer's cases" with the CPF masked;
+    a held case opens on the desk, a decided one on its trace. Wrong check digits and a CPF
+    with no decisions are said in the palette. `GET /ops/reviews/{event_id}` adds
+    `masked_cpf`, shown as a chip on the case. pt-BR and en-US; the mock API links a
+    SYNTHETIC CPF for the browser tests
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

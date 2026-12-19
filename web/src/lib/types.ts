@@ -140,6 +140,8 @@ export interface CaseDetail {
   explanation: Explanation | null;
   /** Null when the scorer cannot be replayed exactly: the recorded facts stand alone. */
   score_breakdown?: ScoreBreakdown | null;
+  /** The customer's CPF as people see it (***.456.789-**); null when none was sent (ADR-0051). */
+  masked_cpf?: string | null;
 }
 
 /** An earlier decision of the same customer. No subject or device id (ADR-0044). */
@@ -210,6 +212,20 @@ export interface DecisionRow {
   cost_brl: Money | null;
   degraded: boolean;
   shadow_diverges: boolean | null;
+}
+
+/** One decision found by ``POST /ops/search``; ``pending_review``: waiting for a verdict now. */
+export interface CustomerSearchHit extends DecisionRow {
+  pending_review: boolean;
+}
+
+/** What ``POST /ops/search`` took the query for, and what it found (ADR-0051). */
+export interface CustomerSearchResult {
+  kind: "cpf" | "case" | "invalid_cpf" | "unrecognized";
+  /** Only for a CPF search: the CPF masked. Never the CPF itself. */
+  masked_cpf: string | null;
+  customers: number;
+  hits: CustomerSearchHit[];
 }
 
 export interface DecisionPage {

@@ -273,6 +273,7 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
   background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
 }
 .chip__label { color: var(--muted); }
+.chip__mono { font-family: var(--mono); font-size: 0.9em; letter-spacing: 0.02em; }
 .tag {
   display: inline-block; font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.05rem 0.45rem;
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);

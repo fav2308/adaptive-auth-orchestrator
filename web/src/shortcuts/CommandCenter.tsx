@@ -8,8 +8,9 @@ import { Icon, type IconName } from "@/components/Icon";
 import { navFor } from "@/components/shell/nav";
 import { setLocale } from "@/i18n/actions";
 import { format, otherLocale, type Locale, type Messages } from "@/i18n/messages";
+import { maskCpfInput } from "@/lib/cpf";
 import type { OperatorRole } from "@/lib/ops";
-import type { SearchHit } from "@/lib/search";
+import { NO_ANSWER, type SearchAnswer } from "@/lib/search-types";
 import { setTheme } from "@/theme/actions";
 import { applyTheme, type Theme } from "@/theme/theme";
 
@@ -20,6 +21,8 @@ import { keyLabel, shortcutsFor } from "./shortcuts";
 export interface CommandLabels {
   nav: Messages["nav"];
   palette: Messages["palette"];
+  /** The outcome names, for the decisions a CPF or a case id finds. */
+  outcome: Messages["case"]["outcome"];
   shortcuts: Messages["shortcuts"];
   switchTo: string;
 }
@@ -79,7 +82,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [answer, setAnswer] = useState<SearchAnswer>(NO_ANSWER);
   const [searching, setSearching] = useState(false);
   const pendingG = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,7 +102,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
   function openPalette() {
     setHelpOpen(false);
     setQuery("");
-    setHits([]);
+    setAnswer(NO_ANSWER);
     setActive(0);
     setPaletteOpen(true);
   }
@@ -186,10 +189,10 @@ export function CommandCenter({ role, locale, labels }: Props) {
     const timer = window.setTimeout(() => {
       setSearching(true);
       searchPalette(q)
-        .catch(() => [] as SearchHit[])
+        .catch(() => NO_ANSWER)
         .then((found) => {
           if (request.current !== id) return;
-          setHits(found);
+          setAnswer(found);
           setSearching(false);
         });
     }, SEARCH_DELAY_MS);
@@ -217,8 +220,18 @@ export function CommandCenter({ role, locale, labels }: Props) {
         run: go(`/reviews/${q.toLowerCase()}`),
       });
     }
-    for (const hit of hits) {
-      if (hit.kind === "case") {
+    for (const hit of answer.hits) {
+      if (hit.kind === "customer" || hit.kind === "decision") {
+        const outcome = labels.outcome[hit.outcome as keyof typeof labels.outcome] ?? hit.outcome;
+        all.push({
+          id: `${hit.kind}-${hit.eventId}`,
+          group: hit.kind === "customer" ? "customer" : "decisions",
+          icon: hit.pending ? "queue" : "trace",
+          label: format(hit.pending ? p.pendingHit : p.decisionHit, { event: hit.eventId.slice(0, 8) }),
+          detail: `${hit.consumerId} · ${hit.useCase} · ${outcome}`,
+          run: go(hit.pending ? `/reviews/${hit.eventId}` : `/decisions/${hit.eventId}`),
+        });
+      } else if (hit.kind === "case") {
         if (UUID.test(q) && hit.eventId.toLowerCase() === q.toLowerCase()) continue;
         all.push({
           id: `case-${hit.eventId}`,
@@ -228,7 +241,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
           detail: `${hit.consumerId} · ${hit.useCase} · ${format(p.score, { score: hit.score })}`,
           run: go(`/reviews/${hit.eventId}`),
         });
-      } else {
+      } else if (hit.kind === "costCenter") {
         all.push({
           id: `cc-${hit.costCenter}`,
           group: "costCenters",
@@ -287,7 +300,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
     return [...all, ...fixed.filter((command) => matches(command.label, q))];
     // chooseTheme only uses stable setters and the router.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, hits, role, locale, labels, router]);
+  }, [query, answer, role, locale, labels, router]);
 
   const current = commands.length === 0 ? -1 : Math.min(active, commands.length - 1);
 
@@ -310,6 +323,10 @@ export function CommandCenter({ role, locale, labels }: Props) {
   }
 
   const optionId = (index: number) => `palette-option-${index}`;
+  const groupHeading = (group: Group) =>
+    group === "customer" && answer.maskedCpf !== null
+      ? format(p.customerOf, { cpf: answer.maskedCpf })
+      : p.groups[group];
   let lastGroup: Group | null = null;
 
   return (
@@ -327,16 +344,21 @@ export function CommandCenter({ role, locale, labels }: Props) {
                 aria-activedescendant={current >= 0 ? optionId(current) : undefined}
                 aria-autocomplete="list"
                 aria-label={p.title}
-                placeholder={p.placeholder}
+                placeholder={role === "analyst" ? p.placeholderAnalyst : p.placeholder}
                 value={query}
                 maxLength={64}
+                inputMode="search"
+                autoComplete="off"
+                spellCheck={false}
                 onChange={(event) => {
-                  const value = event.target.value;
+                  // The analyst may type a CPF: its digits are shown as 000.000.000-00.
+                  const raw = event.target.value;
+                  const value = role === "analyst" ? maskCpfInput(raw) : raw;
                   setQuery(value);
                   setActive(0);
                   if (value.trim().length < 2) {
                     request.current++;
-                    setHits([]);
+                    setAnswer(NO_ANSWER);
                     setSearching(false);
                   }
                 }}
@@ -345,7 +367,7 @@ export function CommandCenter({ role, locale, labels }: Props) {
             </div>
             <ul id="palette-list" role="listbox" aria-label={p.title} className="palette__list">
               {commands.map((command, index) => {
-                const heading = command.group !== lastGroup ? p.groups[command.group] : null;
+                const heading = command.group !== lastGroup ? groupHeading(command.group) : null;
                 lastGroup = command.group;
                 return (
                   <li key={command.id} role="presentation">
@@ -371,7 +393,15 @@ export function CommandCenter({ role, locale, labels }: Props) {
               })}
             </ul>
             <p className="palette__status" role="status">
-              {searching ? p.searching : commands.length === 0 ? p.empty : ""}
+              {searching
+                ? p.searching
+                : answer.invalidCpf
+                  ? p.invalidCpf
+                  : answer.maskedCpf !== null && answer.hits.length === 0
+                    ? format(p.noCustomer, { cpf: answer.maskedCpf })
+                    : commands.length === 0
+                      ? p.empty
+                      : ""}
             </p>
             <p className="palette__hint">{p.hint}</p>
           </>

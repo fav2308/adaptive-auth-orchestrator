@@ -147,6 +147,10 @@ export const LLM: AgentCostReport = {
   total_brl: "0.1000",
 };
 
+/** A SYNTHETIC CPF (orchestrator.domain.cpf.synthetic_cpf(7)): never a real person's. */
+export const SYNTHETIC_CPF = "10005543339";
+export const SYNTHETIC_CPF_MASKED = "***.055.433-**";
+
 export const EVENT_ID = "3f1c2a9e-7b4d-4e21-9c55-0a1b2c3d4e5f";
 export const OTHER_EVENT_ID = "8a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d";
 

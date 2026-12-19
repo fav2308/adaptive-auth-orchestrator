@@ -5,15 +5,20 @@ import { enUS } from "@/i18n/en-US";
 import type { Locale } from "@/i18n/messages";
 import { ptBR } from "@/i18n/pt-BR";
 import type { OperatorRole } from "@/lib/ops";
-import type { SearchHit } from "@/lib/search";
+import { NO_ANSWER, type SearchAnswer, type SearchHit } from "@/lib/search-types";
 import { CommandCenter } from "@/shortcuts/CommandCenter";
 import { EVENTS } from "@/shortcuts/keys";
 
-import { EVENT_ID } from "./fixtures";
+import { EVENT_ID, OTHER_EVENT_ID } from "./fixtures";
 
 const push = vi.fn();
 const refresh = vi.fn();
-const searchPalette = vi.fn<(query: unknown) => Promise<SearchHit[]>>(async () => []);
+const searchPalette = vi.fn<(query: unknown) => Promise<SearchAnswer>>(async () => NO_ANSWER);
+const found = (hits: SearchHit[], extra: Partial<SearchAnswer> = {}): SearchAnswer => ({
+  ...NO_ANSWER,
+  hits,
+  ...extra,
+});
 const setTheme = vi.fn<(theme: string) => Promise<void>>(async () => {});
 const setLocale = vi.fn<(locale: string) => Promise<void>>(async () => {});
 
@@ -28,7 +33,13 @@ function mount(role: OperatorRole | null = "analyst", locale: Locale = "en-US") 
     <CommandCenter
       role={role}
       locale={locale}
-      labels={{ nav: t.nav, palette: t.palette, shortcuts: t.shortcuts, switchTo: t.language.switchTo }}
+      labels={{
+        nav: t.nav,
+        palette: t.palette,
+        outcome: t.case.outcome,
+        shortcuts: t.shortcuts,
+        switchTo: t.language.switchTo,
+      }}
     />,
   );
 }
@@ -88,9 +99,9 @@ describe("palette", () => {
   });
 
   it("opens a case by its full event id and shows the server's hits", async () => {
-    searchPalette.mockResolvedValue([
-      { kind: "case", eventId: EVENT_ID, consumerId: "pix-app", useCase: "pix", score: 72 },
-    ]);
+    searchPalette.mockResolvedValue(
+      found([{ kind: "case", eventId: EVENT_ID, consumerId: "pix-app", useCase: "pix", score: 72 }]),
+    );
     mount();
     await userEvent.keyboard("{Control>}k{/Control}");
     await userEvent.type(input(), EVENT_ID.slice(0, 4));
@@ -104,6 +115,58 @@ describe("palette", () => {
     expect(screen.getByRole("option", { selected: true })).toBe(open);
     await userEvent.keyboard("{Enter}");
     expect(push).toHaveBeenCalledWith(`/reviews/${EVENT_ID}`);
+  });
+
+  it("masks a CPF while the analyst types it and lists the customer's cases", async () => {
+    searchPalette.mockResolvedValue(
+      found(
+        [
+          { kind: "customer", eventId: EVENT_ID, consumerId: "pix-app", useCase: "pix", outcome: "manual_review", decidedAt: "2026-12-17T13:00:00Z", pending: true },
+          { kind: "customer", eventId: OTHER_EVENT_ID, consumerId: "pix-app", useCase: "pix", outcome: "allow", decidedAt: "2026-12-16T13:00:00Z", pending: false },
+        ],
+        { maskedCpf: "***.055.433-**" },
+      ),
+    );
+    mount("analyst", "pt-BR");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(input()).toHaveAttribute("placeholder", "CPF, caso, consumidor ou comando…");
+    await userEvent.type(input(), "10005543339");
+    expect(input()).toHaveValue("100.055.433-39");
+    const pending = await screen.findByRole("option", { name: /Caso 3f1c2a9e · aguardando revisão/ });
+    expect(pending).toHaveTextContent("pix-app · pix · Revisão manual");
+    expect(screen.getByText("Casos deste cliente · ***.055.433-**")).toBeInTheDocument();
+    expect(searchPalette).toHaveBeenLastCalledWith("100.055.433-39");
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(push).toHaveBeenCalledWith(`/decisions/${OTHER_EVENT_ID}`);
+  });
+
+  it("says when a CPF is invalid or has no decisions, and opens a pending case on the desk", async () => {
+    searchPalette.mockResolvedValue(found([], { invalidCpf: true }));
+    mount();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(input(), "10005543338");
+    expect(await screen.findByText("This CPF is not valid: check its digits.")).toBeInTheDocument();
+
+    searchPalette.mockResolvedValue(found([], { maskedCpf: "***.055.433-**" }));
+    await userEvent.type(input(), "{Backspace}9");
+    expect(await screen.findByText("No decision for CPF ***.055.433-**.")).toBeInTheDocument();
+
+    searchPalette.mockResolvedValue(
+      found([{ kind: "decision", eventId: EVENT_ID, consumerId: "pix-app", useCase: "pix", outcome: "manual_review", decidedAt: "2026-12-17T13:00:00Z", pending: true }]),
+    );
+    await userEvent.clear(input());
+    await userEvent.type(input(), "3f1c2a");
+    expect(input()).toHaveValue("3f1c2a"); // an id with letters is left as typed
+    await userEvent.click(await screen.findByRole("option", { name: /Case 3f1c2a9e · waiting for review/ }));
+    expect(push).toHaveBeenCalledWith(`/reviews/${EVENT_ID}`);
+  });
+
+  it("never masks what FinOps types", async () => {
+    mount("finops");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(input()).toHaveAttribute("placeholder", "Cost center or command…");
+    await userEvent.type(input(), "41200");
+    expect(input()).toHaveValue("41200");
   });
 
   it("says when nothing matches and searches nothing without a role", async () => {

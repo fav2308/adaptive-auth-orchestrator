@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { ANALYST, FINOPS } from "../playwright.config";
-import { EVENT_ID } from "../test/fixtures.ts";
+import { EVENT_ID, SYNTHETIC_CPF } from "../test/fixtures.ts";
 
 import { shortcutsReady } from "./ready";
 
@@ -74,6 +74,25 @@ test("analyst: find a case from the palette, choose a verdict by key, never reco
   await page.keyboard.press("g");
   await page.keyboard.press("h");
   await expect(page).toHaveURL(new RegExp(`${ANALYST}/?$`));
+});
+
+test("analyst: find a customer's cases by CPF, shown masked, and open the held one", async ({ page }) => {
+  await page.goto(ANALYST);
+  await shortcutsReady(page);
+  await page.keyboard.press("Control+K");
+  const search = page.getByRole("combobox", { name: "Busca e comandos" });
+  await search.pressSequentially(SYNTHETIC_CPF);
+  await expect(search).toHaveValue("100.055.433-39");
+  await expect(page.getByText("Casos deste cliente · ***.055.433-**")).toBeVisible();
+  await expect(page.getByRole("option", { name: /Decisão 5e6f7a8b/ })).toBeVisible();
+  await page.getByRole("option", { name: /Caso 3f1c2a9e · aguardando revisão/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/reviews/${EVENT_ID}$`));
+  await expect(page.getByTestId("case-cpf")).toHaveText("***.055.433-**");
+  await expect(page.getByText("100.055.433-39")).toHaveCount(0);
+
+  await page.keyboard.press("Control+K");
+  await search.pressSequentially("10005543338");
+  await expect(page.getByRole("status").filter({ hasText: "Este CPF não é válido" })).toBeVisible();
 });
 
 test("finops: the palette finds a cost center and [ goes to the previous month", async ({ page }) => {
