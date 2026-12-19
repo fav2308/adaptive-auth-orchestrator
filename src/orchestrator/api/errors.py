@@ -123,8 +123,8 @@ async def _opinion_unavailable(_: Request, exc: Exception) -> JSONResponse:
     return _error(503, "OPINION_UNAVAILABLE", str(exc))
 
 
-#: Request fields whose value is personal data: a validation error never echoes it back.
-_PERSONAL_FIELDS = frozenset({"customer_document"})
+#: Body fields whose value is personal data: a validation error never echoes it back.
+_PERSONAL_FIELDS = frozenset({("body", "customer_document"), ("body", "query")})
 
 
 async def _invalid_request(_: Request, exc: Exception) -> JSONResponse:
@@ -133,7 +133,7 @@ async def _invalid_request(_: Request, exc: Exception) -> JSONResponse:
         raise exc
     errors = [
         {k: v for k, v in error.items() if k != "input"}
-        if _PERSONAL_FIELDS.intersection(map(str, error.get("loc", ())))
+        if tuple(map(str, error.get("loc", ())))[:2] in _PERSONAL_FIELDS
         else error
         for error in exc.errors()
     ]

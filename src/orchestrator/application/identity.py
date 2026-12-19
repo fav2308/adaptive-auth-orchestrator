@@ -158,6 +158,10 @@ class IdentityService:
             )
         )
 
+    def index_of(self, cpf: str) -> str:
+        """The blind index of a CPF (what an audit entry may record instead of the CPF)."""
+        return self._protector.index(parse_cpf(cpf))
+
     async def customers(self, cpf: str, limit: int = 50) -> tuple[CustomerRef, ...]:
         """The consumers' subjects linked to a CPF, newest link first, without repeats."""
         links = await self._vault.by_index(self._protector.index(parse_cpf(cpf)), limit)

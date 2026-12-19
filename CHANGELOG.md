@@ -124,6 +124,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `AAO_PII_ENCRYPTION_KEYS` (rotation by key id) and `AAO_PII_INDEX_KEY`, required outside
     `environment=local` (`python -m orchestrator.cli pii-key`). The self-hosted compose, its
     smoke test and the runbook now require them
+  - CPF search, step C2 (ADR-0051): `POST /ops/search` (analysts) takes a CPF or a case id
+    (or its first 4+ hex digits) in the body. A CPF returns every decision of the customers
+    linked to it, newest first, each marked `pending_review` if it is in the queue, with the
+    CPF masked. A case id returns that decision. A CPF with wrong check digits is
+    `invalid_cpf`, anything else `unrecognized`. Every CPF search appends a
+    `customer_search` audit entry (operator, blind index, counts; never the CPF)
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

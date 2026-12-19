@@ -48,6 +48,23 @@ received and kept (step C1).
 4. **Shown to people only masked:** `***.456.789-**`. Nobody sees the full CPF in the
    dashboard. To check a CPF, the analyst types the one they already have.
 
+5. **Search: `POST /ops/search`, analysts only (step C2).**
+   - **The request:** the query goes in the body (`SecretStr`), never in the URL, so no
+     access log sees a CPF. A 422 never echoes it.
+   - **A CPF**, shaped `000.000.000-00` or 11 digits:
+     - With valid check digits, the search returns the decisions of every customer linked
+       to it, any consumer, newest first. The CPF comes back masked, with how many customers
+       it matched.
+     - With wrong check digits, the result is `invalid_cpf` and nothing is searched.
+   - **A case id**, full or at least its first 4 hex digits, returns that decision.
+     Anything else is `unrecognized`.
+   - **Each hit** is the explorer's decision row (ADR-0045), plus `pending_review`: whether
+     the case is in the queue now. It carries no subject or device id.
+   - **Every CPF search appends a `customer_search` audit entry**, found or not. It records
+     `operator_id`, the blind index, the customers matched and the hits, never the CPF.
+     This is the LGPD record of who looked a customer up. A case-id search is not personal
+     data and is not audited.
+
 ## Consequences
 - The orchestrator now holds personal data. The risk is bounded:
   - it holds the CPF only, sealed;
@@ -58,5 +75,6 @@ received and kept (step C1).
   keys loses the CPFs, but not the decisions.
 - **Open: erasure requests (LGPD).** They conflict with append-only rows. The proposal is
   crypto-shredding with a key per customer, in its own step, when the product owner asks.
-- Step C2 adds the search endpoint and audits every CPF search, recording who searched and
-  the index, never the CPF. Step C3 adds it to the dashboard.
+- A blind index lets the audit trail tell which searches looked up the same CPF, without
+  being able to say which CPF it was.
+- Step C3 adds the search to the dashboard (Ctrl+K) and shows the case's CPF masked.
