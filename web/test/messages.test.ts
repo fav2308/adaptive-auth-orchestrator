@@ -10,12 +10,14 @@ import {
 } from "@/i18n/messages";
 import { ptBR } from "@/i18n/pt-BR";
 
-type Tree = { [key: string]: string | Tree };
+// Lists (help bullets) are walked like objects: their items are keyed by index.
+type Tree = { [key: string]: string | string[] | Tree };
 
 function leaves(tree: Tree, prefix = ""): Record<string, string> {
   return Object.entries(tree).reduce<Record<string, string>>((acc, [key, value]) => {
     const path = prefix ? `${prefix}.${key}` : key;
-    return typeof value === "string" ? { ...acc, [path]: value } : { ...acc, ...leaves(value, path) };
+    if (typeof value === "string") return { ...acc, [path]: value };
+    return { ...acc, ...leaves(value as Tree, path) };
   }, {});
 }
 

@@ -21,6 +21,7 @@ export const ptBR = {
     home: "Início",
     showback: "Showback",
     reviews: "Fila de revisão",
+    glossary: "Glossário",
   },
   showback: {
     title: "Showback",
@@ -260,6 +261,227 @@ export const ptBR = {
     forbidden: "Esta tela não é do seu perfil de operador.",
     unavailable: "A API do orquestrador não respondeu. Tente de novo em instantes.",
     retry: "Tentar de novo",
+  },
+  tour: {
+    start: "Tour guiado",
+    startLabel: "Abrir o tour guiado desta tela",
+    next: "Próximo",
+    prev: "Anterior",
+    done: "Concluir",
+    close: "Pular o tour",
+    progress: "{{current}} de {{total}}",
+    steps: {
+      welcomeAnalyst: {
+        title: "Boas-vindas, analista de fraude",
+        body: "Aqui você entende as decisões do orquestrador e revisa os casos que foram para revisão manual. Use as setas do teclado para navegar e Esc para sair; o botão Tour guiado repete este passeio.",
+      },
+      welcomeFinops: {
+        title: "Boas-vindas, FinOps",
+        body: "Aqui você vê o custo de autenticação de cada centro de custo, os orçamentos e o custo de LLM. Use as setas do teclado para navegar e Esc para sair; o botão Tour guiado repete este passeio.",
+      },
+      identity: {
+        title: "Quem você é aqui",
+        body: "O painel age com uma chave de operador que fica só no servidor, nunca no navegador. Cada painel tem um perfil: o que você registra leva o seu id de operador.",
+      },
+      language: {
+        title: "Idioma",
+        body: "Troque entre português e inglês a qualquer momento. A escolha fica salva neste navegador.",
+      },
+      cardQueue: {
+        title: "Fila de revisão",
+        body: "Os casos que a política mandou para revisão manual esperam um veredito seu. Pix retidos têm prazo.",
+      },
+      cardShowback: {
+        title: "Showback",
+        body: "O custo de cada centro de custo no mês, por consumidor, caso de uso, fator e versão de preço.",
+      },
+      cardBudgets: {
+        title: "Orçamentos",
+        body: "Cada centro de custo tem um orçamento mensal, com alertas em 80% e 100%.",
+      },
+      cardLlm: {
+        title: "Custo de LLM",
+        body: "Os agentes rodam fora do caminho da decisão, e o que gastam com o modelo também é custo registrado.",
+      },
+      queue: {
+        title: "A ordem da fila",
+        body: "Primeiro os Pix retidos com prazo em aberto, o prazo mais próximo no topo; depois os demais casos, do mais antigo para o mais novo.",
+      },
+      deadline: {
+        title: "O prazo do Pix retido",
+        body: "Um Pix retido tem 30 minutos de dia (06:00 às 20:00, horário de Brasília) e 60 minutos à noite. Sem veredito até o prazo, o Pix é negado (PIX_REVIEW_EXPIRED): um Pix de valor nunca é liberado por omissão.",
+      },
+      help: {
+        title: "Como funciona",
+        body: "Cada tela tem este resumo das regras e um link para o glossário.",
+      },
+      caseDeadline: {
+        title: "Prazo deste caso",
+        body: "Enquanto o prazo está aberto, um veredito legítimo libera o Pix. Depois dele, o veredito ainda fica registrado, marcado como atrasado, mas o Pix continua negado.",
+      },
+      facts: {
+        title: "Os fatos da decisão",
+        body: "O que o orquestrador decidiu, com o score, a versão da política e a do score. A decisão é determinística e pode ser reavaliada com as mesmas entradas.",
+      },
+      reasons: {
+        title: "Os motivos",
+        body: "Cada reason code explica uma parte do score ou da política. São a fonte de verdade; a explicação em texto, quando existe, só os descreve.",
+      },
+      opinion: {
+        title: "O parecer do agente é uma sugestão",
+        body: "Se quiser, peça ao agente de revisão um parecer com evidências da decisão e do histórico. Ele só roda quando você pede, e o custo vai para o centro de custo interno risk-platform. Quem decide é você.",
+      },
+      verdict: {
+        title: "O veredito é seu e é final",
+        body: "Escolha legítimo, fraude ou inconclusivo. Nada vem marcado, nem a recomendação do agente. O veredito fica registrado com o seu id de operador e não pode ser alterado; as observações têm os dados pessoais mascarados antes de gravar.",
+      },
+      period: {
+        title: "O mês",
+        body: "O mês é o do calendário no horário de Brasília. Navegue entre os meses aqui.",
+      },
+      totals: {
+        title: "Totais",
+        body: "O gasto do mês somado de todos os centros de custo, inclusive o gasto de centros sem consumidor ativo.",
+      },
+      matrix: {
+        title: "Quem paga cada custo",
+        body: "Cada tentativa de fator e cada consulta de enriquecimento geram um evento de custo do consumidor que disparou a chamada. Um enriquecimento compartilhado é de quem disparou a consulta; o reuso por outros é gratuito.",
+      },
+      budgets: {
+        title: "Orçamentos e alertas",
+        body: "Alertas em 80% e 100% do orçamento mensal. Passar do orçamento fica registrado e sinalizado, mas nunca muda uma decisão.",
+      },
+      lines: {
+        title: "Preço congelado",
+        body: "Cada custo é congelado no momento do evento com a sua price_version. Os eventos de custo são só de inclusão: nada é alterado depois.",
+      },
+      export: {
+        title: "Exportar CSV",
+        body: "Baixe o relatório do mês em CSV para conciliar com as faturas dos provedores.",
+      },
+      llm: {
+        title: "Custo de LLM",
+        body: "O custo de LLM vai para o consumidor que pediu; execuções agendadas e pareceres de revisão vão para o risk-platform (CC-9100). Ele conta no orçamento e nos alertas, mas nunca bloqueia.",
+      },
+    },
+  },
+  help: {
+    title: "Como funciona",
+    glossaryLink: "Ver o glossário",
+    screens: {
+      home: [
+        "Cada painel atende a um perfil: analista de fraude ou FinOps.",
+        "A chave de operador fica só no servidor; o navegador nunca a recebe.",
+        "Nenhum LLM participa da decisão: score determinístico mais política versionada.",
+      ],
+      reviews: [
+        "A fila lista as decisões em revisão manual que ainda não têm veredito.",
+        "Pix retidos vêm primeiro, pelo prazo mais próximo; depois os demais, do mais antigo.",
+        "Prazo do Pix retido: 30 minutos de dia (06:00 às 20:00, Brasília) e 60 minutos à noite. Sem veredito, o Pix é negado.",
+      ],
+      case: [
+        "Ler um caso nunca chama o LLM. O parecer do agente só roda quando você pede.",
+        "O parecer é uma sugestão com evidências; quem decide é você.",
+        "O veredito é final, fica com o seu id de operador e não pode ser alterado.",
+        "Um veredito depois do prazo fica registrado como atrasado e não libera o Pix.",
+      ],
+      showback: [
+        "Todo custo é um evento só de inclusão, congelado no momento do evento com a price_version.",
+        "O custo vai para o consumidor que disparou a chamada; o enriquecimento compartilhado é de quem disparou a consulta.",
+        "O orçamento de um centro de custo é a soma dos orçamentos dos seus consumidores ativos.",
+        "Alertas em 80% e 100%. Passar do orçamento nunca muda uma decisão.",
+      ],
+    },
+  },
+  glossary: {
+    title: "Glossário",
+    intro: "Os termos do painel, como o produto os define.",
+    terms: {
+      score: {
+        term: "Score de risco",
+        definition: "Nota de risco determinística e reproduzível de um evento, com os reason codes que a explicam.",
+      },
+      reasonCode: {
+        term: "Reason code",
+        definition: "Código que explica uma parte do score ou da política aplicada. É a fonte de verdade de uma decisão.",
+      },
+      policy: {
+        term: "Política versionada",
+        definition: "Regras que transformam o score em resultado: permitir, pedir um fator (step-up), negar ou mandar para revisão manual. Toda decisão guarda a versão usada.",
+      },
+      assurance: {
+        term: "Nível de garantia",
+        definition: "Quanta certeza de identidade a política exige. O orquestrador escolhe o fator mais barato e de menor atrito que atinge esse nível.",
+      },
+      floor: {
+        term: "Piso de segurança",
+        definition: "Exigência mínima de cada caso de uso, que nenhuma política de consumidor pode baixar.",
+      },
+      degraded: {
+        term: "Sinal degradado",
+        definition: "Um provedor não respondeu a tempo. Isso reduz a confiança, não a disponibilidade; cada caso de uso tem a sua regra à prova de falha.",
+      },
+      manualReview: {
+        term: "Revisão manual",
+        definition: "Resultado em que uma pessoa decide. O caso entra na fila de revisão até receber um veredito.",
+      },
+      heldPix: {
+        term: "Pix retido e prazo",
+        definition: "Pix enviado para revisão manual. Tem 30 minutos de dia e 60 à noite (Brasília); sem veredito até lá, é negado com PIX_REVIEW_EXPIRED.",
+      },
+      opinion: {
+        term: "Parecer do agente",
+        definition: "Sugestão do agente de revisão (fraude, legítimo ou inconclusivo) com confiança e evidências. Não decide nada.",
+      },
+      verdict: {
+        term: "Veredito",
+        definition: "A decisão do analista: legítimo, fraude ou inconclusivo. É final, fica com o id do operador e vira rótulo para as análises.",
+      },
+      consumer: {
+        term: "Consumidor",
+        definition: "O produto que chama o orquestrador (cartões, Pix, cadastro), com o seu centro de custo, unidade de negócio e caso de uso. Consumidor não cadastrado é recusado.",
+      },
+      costCenter: {
+        term: "Centro de custo",
+        definition: "Para onde vai o custo de um consumidor. O orçamento mensal é por centro de custo.",
+      },
+      costEvent: {
+        term: "Evento de custo",
+        definition: "Registro só de inclusão de cada tentativa de fator e de cada consulta de enriquecimento, com o preço congelado no momento.",
+      },
+      priceVersion: {
+        term: "price_version",
+        definition: "A versão da tabela de preços usada para congelar o custo de um evento.",
+      },
+      attribution: {
+        term: "Atribuição a quem disparou",
+        definition: "O custo de um enriquecimento compartilhado vai para o consumidor que disparou a consulta; o reuso por outros é gratuito.",
+      },
+      showback: {
+        term: "Showback",
+        definition: "Relatório do custo por centro de custo, caso de uso, fator e período, exportável em CSV.",
+      },
+      budget: {
+        term: "Orçamento e alertas",
+        definition: "Orçamento mensal por centro de custo, com alertas em 80% e 100%. Passar dele é registrado, mas nunca muda uma decisão.",
+      },
+      unregistered: {
+        term: "Gasto sem cadastro",
+        definition: "Gasto de um centro de custo que não tem mais consumidor ativo. Aparece no showback para nada ficar de fora.",
+      },
+      llmCost: {
+        term: "Custo de LLM",
+        definition: "O que os agentes gastam com o modelo. Vai para o consumidor que pediu; execuções agendadas e pareceres vão para o risk-platform (CC-9100).",
+      },
+      idempotency: {
+        term: "Chave de idempotência",
+        definition: "Identificador de uma tentativa de escrita. Repetir a mesma tentativa não grava duas vezes.",
+      },
+      operatorKey: {
+        term: "Chave de operador",
+        definition: "Credencial do painel com um perfil (analista ou FinOps). Fica no servidor e identifica quem registrou cada veredito.",
+      },
+    },
   },
 };
 

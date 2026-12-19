@@ -1,4 +1,5 @@
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { RoleHome } from "@/components/RoleHome";
 import { RoleNav } from "@/components/RoleNav";
 import { getI18n } from "@/i18n/server";
@@ -13,8 +14,9 @@ export default async function HomePage() {
   if (!result.ok) return <ErrorPanel kind={result.kind} t={t} />;
   return (
     <>
-      <RoleNav role={result.value.role} current="home" t={t} />
+      <RoleNav role={result.value.role} current="home" tour="home" t={t} />
       <RoleHome operator={result.value} t={t} />
+      <HelpPanel screen="home" t={t} />
     </>
   );
 }

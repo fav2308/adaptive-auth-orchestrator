@@ -1,4 +1,5 @@
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { RoleNav } from "@/components/RoleNav";
 import { ShowbackView } from "@/components/ShowbackView";
 import { getI18n } from "@/i18n/server";
@@ -25,7 +26,8 @@ export default async function ShowbackPage({ searchParams }: { searchParams: Sea
   const [operator, data, llm] = result.value;
   return (
     <>
-      <RoleNav role={operator.role} current="showback" t={t} />
+      <RoleNav role={operator.role} current="showback" tour="showback" t={t} />
+      <HelpPanel screen="showback" t={t} />
       <ShowbackView data={data} llm={llm} currentPeriod={currentPeriod()} t={t} locale={locale} />
     </>
   );
