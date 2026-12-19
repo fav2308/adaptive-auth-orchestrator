@@ -8,6 +8,7 @@ from uuid import UUID
 
 from orchestrator.domain.budget import BudgetAlert
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.cost_series import DailyCost
 from orchestrator.domain.showback import ShowbackLine
 
 
@@ -43,4 +44,9 @@ class CostLedger(Protocol):
     async def daily_spend(self, period: str) -> dict[date, Decimal]:
         """Spend of every cost center per calendar day (Brasília) of a budget month; days
         without spend are absent (ADR-0046)."""
+        ...
+
+    async def daily_costs(self, period: str) -> tuple[DailyCost, ...]:
+        """Cost events of a budget month grouped per Brasília day, cost center, category, item
+        and provider, ordered by those keys (ADR-0047)."""
         ...

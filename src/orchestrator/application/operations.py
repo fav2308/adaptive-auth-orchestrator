@@ -19,9 +19,10 @@ from orchestrator.agents.explainer import cached_explanation
 from orchestrator.application.clock import Clock, utc_now
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
 from orchestrator.application.inspection import AgentCostReport, agent_cost_report
-from orchestrator.application.showback import showback_all
+from orchestrator.application.showback import UNREGISTERED, showback_all
 from orchestrator.domain.budget import budget_period
 from orchestrator.domain.case_history import DEFAULT_LIMIT, CaseHistory
+from orchestrator.domain.cost_series import CostExplorerReport, cost_explorer
 from orchestrator.domain.errors import DomainError
 from orchestrator.domain.explanation import DecisionFacts, Explanation
 from orchestrator.domain.operator import Operator
@@ -66,6 +67,18 @@ class FinopsService:
             budget_brl=sum((r.budget_brl or _ZERO for r in reports), _ZERO),
             cost_centers=reports,
         )
+
+    async def cost_explorer(self, period: str | None = None) -> CostExplorerReport:
+        """A month day by day: per category, per cost center with its forecast, per item
+        (ADR-0047). Every cost center that has consumers or spend is in it."""
+        now = self.clock()
+        month = period or budget_period(now)
+        rows = await self.costs.daily_costs(month)
+        units = dict(await self.consumers.cost_centers())
+        for row in rows:
+            units.setdefault(row.cost_center, UNREGISTERED)
+        centers = {cc: (unit, await self.consumers.budget_for(cc)) for cc, unit in units.items()}
+        return cost_explorer(period=month, now=now, rows=rows, centers=centers)
 
     async def llm_costs(self, limit: int = 500) -> AgentCostReport:
         """LLM use and cost of the last ``limit`` agent runs, by agent and cost center."""

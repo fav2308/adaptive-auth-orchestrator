@@ -30,6 +30,7 @@ from orchestrator.application.operations import (
 from orchestrator.application.overview import OverviewService
 from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.case_history import DEFAULT_LIMIT, MAX_LIMIT, CaseHistory
+from orchestrator.domain.cost_series import CostExplorerReport
 from orchestrator.domain.decision_search import DEFAULT_LIMIT as PAGE_DEFAULT
 from orchestrator.domain.decision_search import MAX_LIMIT as PAGE_MAX
 from orchestrator.domain.decision_search import DecisionPage, DecisionQuery
@@ -135,6 +136,22 @@ async def showback(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="showback-{report.period}.csv"'},
     )
+
+
+@router.get(
+    "/costs",
+    response_model=CostExplorerReport,
+    summary="A month day by day: by category, by cost center with its forecast, by item (FinOps)",
+)
+async def cost_explorer(
+    _: Finops,
+    service: Annotated[FinopsService, Depends(_finops)],
+    period: Annotated[
+        str | None,
+        Query(pattern=_PERIOD, description="Budget month YYYY-MM (Brasília); default: now"),
+    ] = None,
+) -> CostExplorerReport:
+    return await service.cost_explorer(period)
 
 
 @router.get("/llm-costs", response_model=AgentCostReport, summary="LLM cost by agent (FinOps)")

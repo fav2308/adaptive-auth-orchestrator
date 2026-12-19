@@ -9,6 +9,8 @@ from uuid import UUID
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.budget import BUDGET_TIMEZONE, BudgetAlert, budget_period
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.cost_series import DailyCost
+from orchestrator.domain.enums import CostCategory
 from orchestrator.domain.showback import ShowbackLine
 
 
@@ -67,6 +69,31 @@ class InMemoryCostLedger:
                 day = e.timestamp.astimezone(BUDGET_TIMEZONE).date()
                 totals[day] = totals.get(day, Decimal(0)) + e.cost_brl
         return dict(sorted(totals.items()))
+
+    async def daily_costs(self, period: str) -> tuple[DailyCost, ...]:
+        groups: dict[tuple[date, str, str, str, str], list[Decimal]] = {}
+        for e in self._events:
+            if budget_period(e.timestamp) != period:
+                continue
+            day = e.timestamp.astimezone(BUDGET_TIMEZONE).date()
+            key = (day, e.context.cost_center, e.category.value, e.item, e.provider)
+            group = groups.setdefault(key, [Decimal(0), Decimal(0)])
+            group[0] += 1
+            group[1] += e.cost_brl
+        return tuple(
+            DailyCost(
+                day=day,
+                cost_center=cost_center,
+                category=CostCategory(category),
+                item=item,
+                provider=provider,
+                events=int(events),
+                total_brl=total,
+            )
+            for (day, cost_center, category, item, provider), (events, total) in sorted(
+                groups.items()
+            )
+        )
 
     async def showback(self, cost_center: str, period: str) -> tuple[ShowbackLine, ...]:
         groups: dict[tuple[str, ...], list[CostEvent]] = {}

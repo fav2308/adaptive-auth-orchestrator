@@ -50,3 +50,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0044 | Case context on the review desk: score breakdown and the subject's history | Accepted |
 | 0045 | Decision explorer and trace, with time and cost per step | Accepted |
 | 0046 | Overview metrics per role and the North Star | Accepted |
+| 0047 | Cost explorer: daily series, forecast per cost center, cost per item | Accepted |
