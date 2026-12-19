@@ -29,18 +29,26 @@ export const ptBR = {
     open: "Buscar",
     openLabel: "Abrir a busca e os comandos (Ctrl ou ⌘ + K)",
     title: "Busca e comandos",
-    placeholder: "Caso, consumidor, centro de custo ou comando…",
+    placeholder: "Centro de custo ou comando…",
+    placeholderAnalyst: "CPF, caso, consumidor ou comando…",
     groups: {
       navigate: "Ir para",
       actions: "Ações",
       cases: "Casos na fila",
       costCenters: "Centros de custo (mês atual)",
+      customer: "Casos deste cliente",
+      decisions: "Outras decisões",
     },
     empty: "Nada encontrado.",
     searching: "Buscando…",
     hint: "↑ ↓ para escolher · Enter para abrir · Esc para fechar",
     openCase: "Abrir o caso {event}",
     caseHit: "Caso {event}",
+    customerOf: "Casos deste cliente · {cpf}",
+    pendingHit: "Caso {event} · aguardando revisão",
+    decisionHit: "Decisão {event}",
+    invalidCpf: "Este CPF não é válido: confira os dígitos.",
+    noCustomer: "Nenhuma decisão para o CPF {cpf}.",
     score: "score {score}",
     commands: {
       tour: "Abrir o tour guiado desta tela",
@@ -315,6 +323,8 @@ export const ptBR = {
     dueWarning: "Pix retido: o veredito precisa chegar até {at} ({relative}). Sem veredito até lá, o Pix é negado.",
     facts: {
       title: "Fatos da decisão",
+      cpf: "CPF",
+      cpfNote: "CPF do cliente, mascarado: ninguém vê o número inteiro.",
       outcome: "Resultado",
       score: "Score",
       confidence: "Confiança do score",
@@ -701,7 +711,7 @@ export const ptBR = {
     steps: {
       palette: {
         title: "Busca e comandos",
-        body: "Ctrl ou ⌘ + K abre a busca: casos na fila, consumidores, centros de custo e comandos. O ? mostra os atalhos de teclado; nenhum atalho registra um veredito sozinho.",
+        body: "Ctrl ou ⌘ + K abre a busca: o CPF do cliente (mostrado mascarado), casos pelo id, consumidores, centros de custo e comandos. O ? mostra os atalhos de teclado; nenhum atalho registra um veredito sozinho.",
       },
       overviewAnalyst: {
         title: "A visão geral da fila",

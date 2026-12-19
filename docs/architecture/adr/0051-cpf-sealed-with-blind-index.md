@@ -77,4 +77,12 @@ received and kept (step C1).
   crypto-shredding with a key per customer, in its own step, when the product owner asks.
 - A blind index lets the audit trail tell which searches looked up the same CPF, without
   being able to say which CPF it was.
-- Step C3 adds the search to the dashboard (Ctrl+K) and shows the case's CPF masked.
+- **Dashboard (step C3).**
+  - For the analyst, Ctrl+K takes a CPF or a case id. Digits are shown as
+    `000.000.000-00` while typing, and an id with letters is left as typed.
+  - The search runs in a server action, with the CPF in its body. Only the masked CPF goes
+    back to the browser.
+  - The customer's decisions are listed under "This customer's cases". A held case opens on
+    the desk, a decided one on its trace.
+  - `GET /ops/reviews/{event_id}` returns `masked_cpf`, the case's CPF as people see it. The
+    case shows it as a chip. Reading a case is not a search, so it is not audited.

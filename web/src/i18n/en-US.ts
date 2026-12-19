@@ -31,18 +31,26 @@ export const enUS: Messages = {
     open: "Search",
     openLabel: "Open search and commands (Ctrl or ⌘ + K)",
     title: "Search and commands",
-    placeholder: "Case, consumer, cost center or command…",
+    placeholder: "Cost center or command…",
+    placeholderAnalyst: "CPF, case, consumer or command…",
     groups: {
       navigate: "Go to",
       actions: "Actions",
       cases: "Cases in the queue",
       costCenters: "Cost centers (this month)",
+      customer: "This customer's cases",
+      decisions: "Other decisions",
     },
     empty: "Nothing found.",
     searching: "Searching…",
     hint: "↑ ↓ to choose · Enter to open · Esc to close",
     openCase: "Open case {event}",
     caseHit: "Case {event}",
+    customerOf: "This customer's cases · {cpf}",
+    pendingHit: "Case {event} · waiting for review",
+    decisionHit: "Decision {event}",
+    invalidCpf: "This CPF is not valid: check its digits.",
+    noCustomer: "No decision for CPF {cpf}.",
     score: "score {score}",
     commands: {
       tour: "Open this screen's guided tour",
@@ -317,6 +325,8 @@ export const enUS: Messages = {
     dueWarning: "Held Pix: the verdict must arrive by {at} ({relative}). Without a verdict by then, the Pix is denied.",
     facts: {
       title: "Decision facts",
+      cpf: "CPF",
+      cpfNote: "The customer's CPF, masked: nobody sees the whole number.",
       outcome: "Outcome",
       score: "Score",
       confidence: "Score confidence",
@@ -703,7 +713,7 @@ export const enUS: Messages = {
     steps: {
       palette: {
         title: "Search and commands",
-        body: "Ctrl or ⌘ + K opens the search: cases in the queue, consumers, cost centers and commands. ? shows the keyboard shortcuts; no shortcut records a verdict on its own.",
+        body: "Ctrl or ⌘ + K opens the search: the customer's CPF (shown masked), cases by id, consumers, cost centers and commands. ? shows the keyboard shortcuts; no shortcut records a verdict on its own.",
       },
       overviewAnalyst: {
         title: "The queue at a glance",

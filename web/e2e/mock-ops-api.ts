@@ -19,12 +19,23 @@ import {
   OTHER_EVENT_ID,
   policyOverview,
   SHOWBACK,
+  SYNTHETIC_CPF,
+  SYNTHETIC_CPF_MASKED,
 } from "../test/fixtures.ts";
 
 export const E2E_KEYS = {
   analyst: "e2e-analyst-key",
   finops: "e2e-finops-key",
 } as const;
+
+/**
+ * The SYNTHETIC CPF linked to the held Pix's customer (orchestrator.domain.cpf.synthetic_cpf(7)):
+ * the analyst finds the case by it, and only its mask ever comes back, as from the real API.
+ */
+const E2E_CPF = SYNTHETIC_CPF;
+const MASKED_CPF = SYNTHETIC_CPF_MASKED;
+/** The customer's earlier Pix, already judged: found by the CPF, opened on its trace. */
+const EARLIER_EVENT_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
 
 const PORT = Number(process.env.MOCK_OPS_PORT ?? 3901);
 
@@ -48,6 +59,7 @@ const OTHER = { event_id: OTHER_EVENT_ID, review_deadline: null, score: 40 };
 /** Points replayed by the API for the held Pix (ADR-0044); the policy code carries none. */
 function detailWithBreakdown(overrides: Record<string, unknown>) {
   const detail = caseDetail(overrides);
+  detail.masked_cpf = MASKED_CPF;
   detail.facts.reason_codes = [
     "NEW_DEVICE",
     "HIGH_VALUE_TRANSACTION",
@@ -73,7 +85,7 @@ function history() {
   return {
     items: [
       {
-        event_id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+        event_id: EARLIER_EVENT_ID,
         decided_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
         consumer_id: "pix-app",
         use_case: "pix",
@@ -95,6 +107,56 @@ function history() {
     limit: 20,
     truncated: false,
   };
+}
+
+/** The CPF's check digits, as the API checks them. */
+function validCpf(digits: string): boolean {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  const check = (length: number) => {
+    let sum = 0;
+    for (let i = 0; i < length; i++) sum += Number(digits[i]) * (length + 1 - i);
+    return ((sum * 10) % 11) % 10;
+  };
+  return check(9) === Number(digits[9]) && check(10) === Number(digits[10]);
+}
+
+/** `POST /ops/search` (ADR-0051): by CPF (masked back) or by the start of a case id. */
+function searchAnswer(query: string) {
+  const empty = { masked_cpf: null, customers: 0, hits: [] };
+  const digits = query.replace(/[.\-\s]/g, "");
+  if (/^\d{11}$/.test(digits)) {
+    if (!validCpf(digits)) return { kind: "invalid_cpf", ...empty };
+    if (digits !== E2E_CPF) return { kind: "cpf", ...empty, masked_cpf: `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**` };
+    const now = Date.now();
+    return {
+      kind: "cpf",
+      masked_cpf: MASKED_CPF,
+      customers: 1,
+      hits: [
+        { ...decisionRow({ decided_at: new Date(now - 5 * 60_000).toISOString() }), pending_review: true },
+        {
+          ...decisionRow({
+            event_id: EARLIER_EVENT_ID,
+            sequence: 30,
+            score: 60,
+            degraded: false,
+            decided_at: new Date(now - 2 * 86_400_000).toISOString(),
+          }),
+          pending_review: false,
+        },
+      ],
+    };
+  }
+  const prefix = query.toLowerCase();
+  if (!/^[0-9a-f-]+$/.test(prefix) || prefix.replace(/-/g, "").length < 4) {
+    return { kind: "unrecognized", ...empty };
+  }
+  const hits = [
+    { ...decisionRow(), pending_review: true },
+    { ...decisionRow({ event_id: OTHER_EVENT_ID, sequence: 41, score: 40 }), pending_review: true },
+    { ...decisionRow({ event_id: EARLIER_EVENT_ID, sequence: 30, score: 60 }), pending_review: false },
+  ].filter((hit) => hit.event_id.startsWith(prefix));
+  return { kind: "case", ...empty, hits };
 }
 
 const ROUTES: {
@@ -158,6 +220,11 @@ const ROUTES: {
     body: () => decisionTrace(),
   },
   {
+    pattern: new RegExp(`^/ops/decisions/${EARLIER_EVENT_ID}/trace$`),
+    role: null,
+    body: () => decisionTrace({ event_id: EARLIER_EVENT_ID }),
+  },
+  {
     pattern: /^\/ops\/overview\/analyst(\?.*)?$/,
     role: "analyst",
     body: () => ({
@@ -206,6 +273,16 @@ createServer((request, response) => {
         agreed_with_agent: null,
         late: false,
       });
+    });
+    return;
+  }
+  if (request.method === "POST" && url === "/ops/search") {
+    if (role !== "analyst") return send(response, 403, { error: "FORBIDDEN" });
+    let raw = "";
+    request.on("data", (chunk: Buffer) => (raw += chunk));
+    request.on("end", () => {
+      const body = JSON.parse(raw || "{}") as { query?: string };
+      send(response, 200, searchAnswer(String(body.query ?? "")));
     });
     return;
   }

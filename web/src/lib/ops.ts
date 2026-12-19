@@ -16,6 +16,7 @@ import type {
   CaseHistory,
   CaseSummary,
   CostExplorerReport,
+  CustomerSearchResult,
   PolicyOverview,
   DecisionPage,
   DecisionTrace,
@@ -70,7 +71,8 @@ export interface OpsClient {
   get<T>(path: string): Promise<T>;
   /** A non-JSON body (CSV export), with its content type. */
   getText(path: string): Promise<{ body: string; contentType: string }>;
-  post<T>(path: string, body: unknown, idempotencyKey: string): Promise<T>;
+  /** Without an idempotency key only for a read sent in the body (a CPF never goes in a URL). */
+  post<T>(path: string, body: unknown, idempotencyKey?: string): Promise<T>;
 }
 
 export function createOpsClient(config: OpsConfig | null, fetchImpl: Fetch = fetch): OpsClient {
@@ -117,7 +119,10 @@ export function createOpsClient(config: OpsConfig | null, fetchImpl: Fetch = fet
           {
             method: "POST",
             body: JSON.stringify(body),
-            headers: { "Content-Type": json, "Idempotency-Key": idempotencyKey },
+            headers: {
+              "Content-Type": json,
+              ...(idempotencyKey === undefined ? {} : { "Idempotency-Key": idempotencyKey }),
+            },
           },
           json,
         )
@@ -178,6 +183,18 @@ export function getReviewQueue(client: OpsClient = opsClient()): Promise<CaseSum
 /** One pending case with its decision facts. Role ``analyst``. */
 export function getCase(eventId: string, client: OpsClient = opsClient()): Promise<CaseDetail> {
   return client.get<CaseDetail>(`/ops/reviews/${encodeURIComponent(eventId)}`);
+}
+
+/**
+ * A customer's decisions by CPF, or a case by its id (ADR-0051). Role ``analyst``. The CPF goes
+ * in the body, never in the URL, and comes back masked; a CPF search is audited by the API.
+ */
+export function searchCustomer(
+  query: string,
+  limit: number,
+  client: OpsClient = opsClient(),
+): Promise<CustomerSearchResult> {
+  return client.post<CustomerSearchResult>("/ops/search", { query, limit });
 }
 
 /** The earlier decisions of a pending case's customer, most recent first. Role ``analyst``. */

@@ -411,6 +411,7 @@ def build_runtime(
                     runner=runner,
                 ),
                 idempotency=idem,
+                identity=identity,
             )
             if review_store is not None and agent_store is not None
             else None

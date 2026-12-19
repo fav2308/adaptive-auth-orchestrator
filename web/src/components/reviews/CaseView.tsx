@@ -101,6 +101,14 @@ export function CaseView({
                   <span className="chip__label">{t.case.facts.consumer}</span>{" "}
                   {item.consumer_id}
                 </li>
+                {detail.masked_cpf && (
+                  <li title={t.case.facts.cpfNote}>
+                    <span className="chip__label">{t.case.facts.cpf}</span>{" "}
+                    <span className="chip__mono" data-testid="case-cpf">
+                      {detail.masked_cpf}
+                    </span>
+                  </li>
+                )}
               </ul>
             </div>
           </header>

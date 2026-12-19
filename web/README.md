@@ -34,6 +34,13 @@ and the tour button).
 `src/shortcuts/keys.ts`; a page marks what a key presses with `data-hotkey`. A shortcut never
 records a verdict.
 
+**CPF search** (ADR-0051): for the analyst, the palette takes a CPF or a case id.
+- `src/lib/cpf.ts` masks the digits as they are typed.
+- `src/lib/search.ts` calls `POST /ops/search` on the server, and the API audits every CPF
+  search.
+- Only the masked CPF reaches the browser. The case page shows it as a chip.
+- Tests use `SYNTHETIC_CPF` from `test/fixtures.ts`. Never use a real CPF.
+
 **Case desk** (ADR-0044): `/reviews/{id}` is the queue rail, the held Pix's live clock, the
 score breakdown, the customer's history, the agent's opinion and the verdict. The case opens
 even if the queue or the history cannot be read. A verdict is recorded only from the

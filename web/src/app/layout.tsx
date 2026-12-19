@@ -46,6 +46,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           labels={{
             nav: t.nav,
             palette: t.palette,
+            outcome: t.case.outcome,
             shortcuts: t.shortcuts,
             switchTo: t.language.switchTo,
           }}

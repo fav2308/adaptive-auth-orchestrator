@@ -146,6 +146,15 @@ describe("CaseView", () => {
     expect(screen.getByText("Indisponível")).toBeInTheDocument();
   });
 
+  it("shows the customer's CPF masked only, and nothing when none was sent", () => {
+    const { unmount } = renderCase({ ...caseDetail(), masked_cpf: "***.055.433-**" });
+    expect(screen.getByTestId("case-cpf")).toHaveTextContent("***.055.433-**");
+    expect(screen.getByTitle(/ninguém vê o número inteiro/)).toHaveTextContent("CPF");
+    unmount();
+    renderCase();
+    expect(screen.queryByTestId("case-cpf")).not.toBeInTheDocument();
+  });
+
   it("offers to ask the agent when there is no opinion, with a server-made key", () => {
     const { container } = renderCase();
     expect(screen.getByRole("button", { name: "Pedir parecer ao agente" })).toBeInTheDocument();
