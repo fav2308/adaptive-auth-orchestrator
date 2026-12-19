@@ -32,6 +32,11 @@ and the tour button).
 `src/shortcuts/keys.ts`; a page marks what a key presses with `data-hotkey`. A shortcut never
 records a verdict.
 
+**Case desk** (ADR-0044): `/reviews/{id}` is the queue rail, the held Pix's live clock, the
+score breakdown, the customer's history, the agent's opinion and the verdict. The case opens
+even if the queue or the history cannot be read. A verdict is recorded only from the
+confirmation dialog (⌘/Ctrl+Enter or the button opens it); "next case" is on by default.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

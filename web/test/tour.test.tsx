@@ -60,6 +60,9 @@ function page(role: OperatorRole, screen: TourScreen, t: Messages, locale: Local
     case: (
       <CaseView
         detail={caseDetail({ opinion: OPINION })}
+        history={null}
+        queue={[caseSummary()]}
+        recorded={null}
         operatorId="op"
         now={NOW}
         keys={{ opinion: "k-opinion-01", verdict: "k-verdict-01" }}

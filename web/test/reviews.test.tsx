@@ -118,7 +118,17 @@ describe("CaseView", () => {
   function renderCase(detail = caseDetail(), locale: "pt-BR" | "en-US" = "pt-BR") {
     const t = locale === "pt-BR" ? ptBR : enUS;
     return render(
-      <CaseView detail={detail} operatorId="ana" now={NOW} keys={KEYS} t={t} locale={locale} />,
+      <CaseView
+        detail={detail}
+        history={null}
+        queue={null}
+        recorded={null}
+        operatorId="ana"
+        now={NOW}
+        keys={KEYS}
+        t={t}
+        locale={locale}
+      />,
     );
   }
 
@@ -159,11 +169,37 @@ describe("CaseView", () => {
     expect(screen.getAllByText("Agent's suggestion")).toHaveLength(1);
     expect(screen.getByRole("radio", { name: /Fraud.*Agent's suggestion/ })).not.toBeChecked();
     await userEvent.click(screen.getByRole("radio", { name: /Legitimate/ }));
-    expect(screen.getByRole("status")).toHaveTextContent("Different from the agent's recommendation");
+    const verdict = screen.getByRole("region", { name: "Your verdict" });
+    expect(within(verdict).getByRole("status")).toHaveTextContent("Different from the agent's recommendation");
     await userEvent.click(screen.getByRole("radio", { name: /Fraud/ }));
-    expect(screen.getByRole("status")).toHaveTextContent("Same as the agent's recommendation");
+    expect(within(verdict).getByRole("status")).toHaveTextContent("Same as the agent's recommendation");
     expect(screen.getByText(/recorded with your operator id \(ana\)/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Notes/ })).toHaveAttribute("maxlength", "1000");
+  });
+
+  it("is a desk: the queue beside the case, the verdict just recorded, the next case offered", () => {
+    render(
+      <CaseView
+        detail={caseDetail()}
+        history={null}
+        queue={[caseSummary(), caseSummary({ event_id: OTHER_EVENT_ID })]}
+        recorded={{ eventId: OTHER_EVENT_ID, late: false }}
+        operatorId="ana"
+        now={NOW}
+        keys={KEYS}
+        t={ptBR}
+        locale="pt-BR"
+      />,
+    );
+    const rail = screen.getByRole("navigation", { name: "Casos na fila" });
+    expect(within(rail).getAllByRole("link")[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Veredito registrado para o evento 8a7b6c5d.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /próximo caso/ })).toHaveAttribute(
+      "value",
+      OTHER_EVENT_ID,
+    );
+    expect(screen.getByRole("timer")).toHaveTextContent("25:00");
+    expect(screen.getByText(/Histórico indisponível agora/)).toBeInTheDocument();
   });
 
   it("warns that a late verdict does not release the Pix", () => {

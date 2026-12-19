@@ -19,6 +19,23 @@ export function shortId(eventId: string): string {
   return eventId.slice(0, 8);
 }
 
+/** The verdict just recorded, said on the page the analyst lands on next. */
+export function RecordedNotice({
+  recorded,
+  t,
+}: {
+  recorded: { eventId: string; late: boolean };
+  t: Messages;
+}) {
+  return (
+    <p className={recorded.late ? "notice notice--warning" : "notice notice--ok"} role="status">
+      {format(recorded.late ? t.reviews.recordedLate : t.reviews.recorded, {
+        event: shortId(recorded.eventId),
+      })}
+    </p>
+  );
+}
+
 /** Cases waiting for an analyst, in the order the API gives (live deadlines first). */
 export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
   return (
@@ -30,13 +47,7 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
         </div>
       </header>
       <QueueStats cases={cases} now={now} t={t} locale={locale} />
-      {recorded && (
-        <p className={recorded.late ? "notice notice--warning" : "notice notice--ok"} role="status">
-          {format(recorded.late ? t.reviews.recordedLate : t.reviews.recorded, {
-            event: shortId(recorded.eventId),
-          })}
-        </p>
-      )}
+      {recorded && <RecordedNotice recorded={recorded} t={t} />}
       {cases.length === 0 ? (
         <p className="empty">{t.reviews.empty}</p>
       ) : (

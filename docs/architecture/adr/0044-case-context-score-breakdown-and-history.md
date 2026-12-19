@@ -40,6 +40,19 @@ current, and it must not widen what personal data the desk exposes.
    `(payload -> 'event' ->> 'subject_id', sequence) WHERE type = 'decision'`. It creates an
    index only: no row of `audit_event` is touched, so the append-only rule holds.
 
+4. **The desk in the dashboard** (step D3b). `/reviews/{id}` shows, beside the queue (hidden
+   on narrow screens), the held Pix's deadline as a live countdown that turns red under five
+   minutes, the score breakdown (scorer points apart from policy rules), the customer's
+   history, the agent's opinion and the verdict.
+   - The queue and the history are context: if the API cannot give them, the case still
+     opens without them.
+   - **A verdict always asks for confirmation** in a dialog that repeats the verdict, the case
+     and whether it differs from the agent's recommendation. ⌘/Ctrl+Enter only opens that
+     dialog; `1`/`2`/`3` only choose. Nothing records on a single key.
+   - After recording, the next case in the queue opens with the confirmation of the one just
+     recorded (on by default, one checkbox to turn off). If that case was decided meanwhile,
+     the desk goes back to the queue.
+
 ## Consequences
 - The analyst sees points per rule and the customer's recent behavior without leaving the case,
   and the numbers always match the recorded decision.

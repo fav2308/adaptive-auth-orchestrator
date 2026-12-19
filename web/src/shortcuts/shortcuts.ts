@@ -31,7 +31,13 @@ export function shortcutsFor(role: OperatorRole | null): { group: ShortcutGroup;
           { id: "open", keys: [["Enter"]] },
         ],
       },
-      { group: "case", items: [{ id: "verdict", keys: [["1"], ["2"], ["3"]] }] },
+      {
+        group: "case",
+        items: [
+          { id: "verdict", keys: [["1"], ["2"], ["3"]] },
+          { id: "confirm", keys: [["mod", "Enter"]] },
+        ],
+      },
     );
   }
   if (role === "finops") {

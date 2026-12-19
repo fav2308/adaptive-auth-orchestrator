@@ -2,19 +2,33 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { format, type Locale, type Messages } from "@/i18n/messages";
-import { reasonText } from "@/i18n/reason-codes";
-import { deadlineOf } from "@/lib/deadline";
-import { formatBRL, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
-import type { CaseDetail, CaseOpinion } from "@/lib/types";
+import { formatBRL, formatDateTime, formatNumber } from "@/lib/format";
+import type { Recorded } from "@/lib/recorded";
+import type {
+  CaseDetail,
+  CaseHistory,
+  CaseOpinion,
+  CaseSummary,
+} from "@/lib/types";
 
 import { Icon } from "../Icon";
 
+import { CaseRail, nextCaseId } from "./CaseRail";
+import { CustomerHistory } from "./CustomerHistory";
 import { OpinionButton } from "./OpinionButton";
-import { shortId } from "./ReviewQueue";
+import { RecordedNotice, shortId } from "./ReviewQueue";
+import { ScorePanel } from "./ScorePanel";
+import { SlaClock } from "./SlaClock";
 import { VerdictForm } from "./VerdictForm";
 
 interface Props {
   detail: CaseDetail;
+  /** The customer's earlier decisions; null when the API could not answer. */
+  history: CaseHistory | null;
+  /** The queue for the side rail and "next case"; null when the API could not answer. */
+  queue: CaseSummary[] | null;
+  /** A verdict just recorded on the previous case, when the analyst came here as "next". */
+  recorded: Recorded | null;
   operatorId: string;
   now: Date;
   /** Fresh idempotency keys, made on the server for each form. */
@@ -23,64 +37,91 @@ interface Props {
   locale: Locale;
 }
 
-/** One case: facts, reasons, the agent's suggestion and the analyst's verdict form. */
-export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
+/**
+ * The case desk (ADR-0044): the queue on the side, the held Pix's clock, why the score is what
+ * it is, what the customer did before, the agent's suggestion and the analyst's verdict.
+ */
+export function CaseView({
+  detail,
+  history,
+  queue,
+  recorded,
+  operatorId,
+  now,
+  keys,
+  t,
+  locale,
+}: Props) {
   const { case: item, facts, explanation } = detail;
-  const deadline = deadlineOf(item.review_deadline, item.deadline_passed, now, locale, t);
+  const others = queue ?? [];
+  const next = nextCaseId(others, item.event_id);
+  const outcome =
+    t.case.outcome[facts.outcome as keyof typeof t.case.outcome] ??
+    facts.outcome;
   return (
-    <>
-      <header className="page-head">
-        <div>
-          <Link className="back-link" href="/reviews">
-            <Icon name="arrowLeft" size={14} />
-            {t.reviews.back}
-          </Link>
-          <h1>{format(t.case.title, { event: shortId(item.event_id) })}</h1>
-          <ul className="chips">
-            <li>
-              <span className="chip__label">{t.case.facts.score}</span>{" "}
-              <strong>{formatNumber(facts.score, locale)}</strong>
-            </li>
-            <li>
-              <span className="chip__label">{t.case.facts.useCase}</span> {facts.use_case}
-            </li>
-            <li>
-              <span className="chip__label">{t.case.facts.consumer}</span> {item.consumer_id}
-            </li>
-          </ul>
-        </div>
-      </header>
-      {deadline.state === "passed" && (
-        <p className="notice notice--danger" role="alert" data-tour="case-deadline">
-          <Icon name="clock" />
-          {t.case.passedWarning}
-        </p>
+    <div className={others.length > 0 ? "desk" : "desk desk--solo"}>
+      {others.length > 0 && (
+        <CaseRail
+          cases={others}
+          current={item.event_id}
+          now={now}
+          t={t}
+          locale={locale}
+        />
       )}
-      {deadline.state === "due" && item.review_deadline && (
-        <p className="notice notice--warning" data-tour="case-deadline">
-          <Icon name="clock" />
-          {format(t.case.dueWarning, {
-            at: formatDateTime(item.review_deadline, locale),
-            relative: formatRelative(item.review_deadline, now, locale),
-          })}
-        </p>
-      )}
-      <div className="case-grid">
+      <div className="desk__case case-grid">
         <div className="case-grid__main">
+          <header className="page-head">
+            <div>
+              <Link className="back-link" href="/reviews">
+                <Icon name="arrowLeft" size={14} />
+                {t.reviews.back}
+              </Link>
+              <h1>{format(t.case.title, { event: shortId(item.event_id) })}</h1>
+              <ul className="chips">
+                <li>
+                  <span className="chip__label">{t.case.facts.score}</span>{" "}
+                  <strong>{formatNumber(facts.score, locale)}</strong>
+                </li>
+                <li>
+                  <span className="chip__label">{t.case.facts.outcome}</span>{" "}
+                  {outcome}
+                </li>
+                <li>
+                  <span className="chip__label">{t.case.facts.useCase}</span>{" "}
+                  {facts.use_case}
+                </li>
+                {facts.value_brl !== null && (
+                  <li>
+                    <span className="chip__label">{t.case.facts.value}</span>{" "}
+                    <strong>{formatBRL(facts.value_brl, locale)}</strong>
+                  </li>
+                )}
+                <li>
+                  <span className="chip__label">{t.case.facts.consumer}</span>{" "}
+                  {item.consumer_id}
+                </li>
+              </ul>
+            </div>
+          </header>
+          {recorded && <RecordedNotice recorded={recorded} t={t} />}
+          {item.review_deadline && (
+            <SlaClock
+              deadline={item.review_deadline}
+              passed={item.deadline_passed}
+              now={now.toISOString()}
+              t={t}
+              locale={locale}
+            />
+          )}
+          <ScorePanel
+            facts={facts}
+            breakdown={detail.score_breakdown ?? null}
+            t={t}
+            locale={locale}
+          />
+          <CustomerHistory history={history} now={now} t={t} locale={locale} />
           <Facts detail={detail} t={t} locale={locale} />
-          <section className="panel" aria-labelledby="reasons-title" data-tour="reasons">
-            <h2 id="reasons-title">{t.case.reasons.title}</h2>
-            <dl className="reasons">
-              {facts.reason_codes.map((code) => (
-                <div key={code}>
-                  <dt>
-                    <code>{code}</code>
-                  </dt>
-                  <dd>{reasonText(code, locale, facts.glossary)}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
           <section className="panel" aria-labelledby="signals-title">
             <h2 id="signals-title">{t.case.signals.title}</h2>
             <Signals label={t.case.signals.device} value={facts.device} t={t} />
@@ -104,7 +145,11 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
           </section>
         </div>
         <div className="case-grid__side">
-          <section className="panel panel--ai" aria-labelledby="opinion-title" data-tour="opinion">
+          <section
+            className="panel panel--ai"
+            aria-labelledby="opinion-title"
+            data-tour="opinion"
+          >
             <h2 id="opinion-title">
               <Icon name="spark" />
               {t.opinion.title}
@@ -115,33 +160,53 @@ export function CaseView({ detail, operatorId, now, keys, t, locale }: Props) {
             ) : (
               <>
                 <p>{t.opinion.none}</p>
-                <OpinionButton eventId={item.event_id} idempotencyKey={keys.opinion} t={t} />
+                <OpinionButton
+                  eventId={item.event_id}
+                  idempotencyKey={keys.opinion}
+                  t={t}
+                />
               </>
             )}
           </section>
-          <section className="panel panel--verdict" aria-labelledby="verdict-title" data-tour="verdict">
+          <section
+            className="panel panel--verdict"
+            aria-labelledby="verdict-title"
+            data-tour="verdict"
+          >
             <h2 id="verdict-title">{t.verdict.title}</h2>
             <VerdictForm
               eventId={item.event_id}
               idempotencyKey={keys.verdict}
               operatorId={operatorId}
               recommendation={item.opinion?.recommendation ?? null}
+              nextEventId={next}
               t={t}
             />
           </section>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
-function Facts({ detail, t, locale }: { detail: CaseDetail; t: Messages; locale: Locale }) {
+function Facts({
+  detail,
+  t,
+  locale,
+}: {
+  detail: CaseDetail;
+  t: Messages;
+  locale: Locale;
+}) {
   const { case: item, facts } = detail;
   const f = t.case.facts;
-  const outcome = t.case.outcome[facts.outcome as keyof typeof t.case.outcome] ?? facts.outcome;
+  const outcome =
+    t.case.outcome[facts.outcome as keyof typeof t.case.outcome] ??
+    facts.outcome;
   const assurance =
-    t.case.assurance[facts.required_assurance as keyof typeof t.case.assurance] ??
-    facts.required_assurance;
+    t.case.assurance[
+      facts.required_assurance as keyof typeof t.case.assurance
+    ] ?? facts.required_assurance;
   const rows: [string, ReactNode][] = [
     [f.outcome, outcome],
     [f.score, formatNumber(facts.score, locale)],
@@ -150,7 +215,10 @@ function Facts({ detail, t, locale }: { detail: CaseDetail; t: Messages; locale:
     [f.consumer, item.consumer_id],
     [f.useCase, facts.use_case],
     [f.channel, facts.channel],
-    [f.value, facts.value_brl === null ? f.none : formatBRL(facts.value_brl, locale)],
+    [
+      f.value,
+      facts.value_brl === null ? f.none : formatBRL(facts.value_brl, locale),
+    ],
     [f.assurance, assurance],
     [f.factor, facts.selected_factor ?? f.none],
     [f.degraded, facts.degraded ? f.yes : f.no],
@@ -200,7 +268,9 @@ function Opinion({ opinion, t }: { opinion: CaseOpinion; t: Messages }) {
         <div>
           <dt>{t.opinion.recommendation}</dt>
           <dd>
-            <span className={`verdict-tag verdict-tag--${opinion.recommendation}`}>
+            <span
+              className={`verdict-tag verdict-tag--${opinion.recommendation}`}
+            >
               {t.verdict.options[opinion.recommendation]}
             </span>
           </dd>
@@ -216,7 +286,8 @@ function Opinion({ opinion, t }: { opinion: CaseOpinion; t: Messages }) {
       <ul>
         {opinion.evidence.map((item, index) => (
           <li key={index}>
-            <span className="tag">{t.opinion.source[item.source]}</span> {item.fact}
+            <span className="tag">{t.opinion.source[item.source]}</span>{" "}
+            {item.fact}
           </li>
         ))}
       </ul>

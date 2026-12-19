@@ -19,6 +19,13 @@ describe("keyAction", () => {
     expect(keyAction(press("k", { ctrlKey: true, altKey: true }), idle)).toEqual({ type: "none" });
   });
 
+  it("opens the verdict's confirmation with ⌘/Ctrl+Enter, even from the notes", () => {
+    const confirm = { type: "hotkey", key: "mod+Enter" };
+    expect(keyAction(press("Enter", { metaKey: true }), idle)).toEqual(confirm);
+    expect(keyAction(press("Enter", { ctrlKey: true }), { ...idle, typing: true })).toEqual(confirm);
+    expect(keyAction(press("Enter"), idle)).toEqual({ type: "none" });
+  });
+
   it("keeps single keys for the text field while typing", () => {
     for (const key of ["?", "g", "t", "j", "1", "["]) {
       expect(keyAction(press(key), { ...idle, typing: true })).toEqual({ type: "none" });
