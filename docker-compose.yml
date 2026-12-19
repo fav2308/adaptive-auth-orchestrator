@@ -2,13 +2,14 @@ services:
   api:
     build: .
     # Single-replica prototype: apply migrations, load the SYNTHETIC price catalog, consumer
-    # registry and public demo API keys (no-op if already loaded; demo keys only with
-    # AAO_ENVIRONMENT=local), then serve.
+    # registry, public demo API keys and demo operator keys (no-op if already loaded; demo keys
+    # only with AAO_ENVIRONMENT=local), then serve.
     command: >-
       sh -c "python -m orchestrator.infra.migrate
       && python -m orchestrator.cli prices seed --approved-by docker-compose
       && python -m orchestrator.cli consumers seed --approved-by docker-compose
       && python -m orchestrator.cli apikeys seed-demo --approved-by docker-compose
+      && python -m orchestrator.cli operators seed-demo --approved-by docker-compose
       && python -m orchestrator.cli policies seed --approved-by docker-compose
       && uvicorn orchestrator.main:app --host 0.0.0.0 --port 8000"
     ports: ["8000:8000"]
@@ -16,6 +17,25 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  # Operator dashboard (ADR-0040): one instance per role, each with its operator key on the
+  # server only (decision A: no login in v0.1). Published on localhost only: whoever reaches an
+  # instance acts as its key. The default keys are the public SYNTHETIC demo keys.
+  web-finops:
+    build: ./web
+    ports: ["127.0.0.1:3100:3000"]
+    environment:
+      AAO_API_URL: http://api:8000
+      AAO_OPERATOR_KEY: ${AAO_FINOPS_OPERATOR_KEY:-aaop_demofinops_demo-finops-synthetic-not-secret-0000}
+    depends_on: [api]
+
+  web-analyst:
+    build: ./web
+    ports: ["127.0.0.1:3101:3000"]
+    environment:
+      AAO_API_URL: http://api:8000
+      AAO_OPERATOR_KEY: ${AAO_ANALYST_OPERATOR_KEY:-aaop_demoanalyst_demo-analyst-synthetic-not-secret-000}
+    depends_on: [api]
 
   postgres:
     image: public.ecr.aws/docker/library/postgres:16-alpine

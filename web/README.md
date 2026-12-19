@@ -1,0 +1,22 @@
+# Operator dashboard (`web/`)
+A Next.js app for FinOps and fraud analysts over the orchestrator's operator API (`/ops`). See
+ADR-0038 (operator keys), ADR-0039 (API) and ADR-0040 (this app).
+
+- **BFF:** pages call the API from the server (`src/lib/ops.ts`, `server-only`). The operator
+  key comes from `AAO_OPERATOR_KEY` and never reaches the browser.
+- **Languages:** pt-BR and en-US, switched at the top right. Each text goes in both
+  `src/i18n/pt-BR.ts` and `src/i18n/en-US.ts`; the typecheck fails if one is missing.
+- **One role per instance:** the key decides whether it is a FinOps or an analyst dashboard.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AAO_OPERATOR_KEY` | (required) | Operator key (`aaop_...`), server side only |
+| `AAO_API_URL` | `http://localhost:8000` | Orchestrator API |
+| `AAO_API_TIMEOUT_MS` | `5000` | Timeout per API call |
+
+```bash
+npm ci
+AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 npm run dev  # :3100
+npm run check   # lint, typecheck, tests
+npm run build
+```

@@ -13,6 +13,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     deadline, `deadline_passed`), `GET /ops/reviews/{event_id}` (facts, cached explanation),
     `POST .../opinion` and `POST .../verdict` with `Idempotency-Key`; the reviewer comes from
     the operator key
+  - Operator dashboard skeleton `web/` (ADR-0040): Next.js + TypeScript as a BFF (the operator
+    key stays on the server), pt-BR/en-US switch saved in a cookie, role home pages, explained
+    errors, `/api/health`; ESLint, typecheck, Vitest and a CI `web` job; compose services
+    `web-finops` (localhost:3100) and `web-analyst` (localhost:3101); `make web-install`,
+    `web-dev`, `web-check`
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by
