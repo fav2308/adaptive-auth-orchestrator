@@ -15,6 +15,7 @@ import type {
   CaseDetail,
   CaseHistory,
   CaseSummary,
+  CostExplorerReport,
   DecisionPage,
   DecisionTrace,
   FinopsOverview,
@@ -223,4 +224,13 @@ export function getFinopsOverview(
 ): Promise<FinopsOverview> {
   const query = period ? `?period=${encodeURIComponent(period)}` : "";
   return client.get<FinopsOverview>(`/ops/overview/finops${query}`);
+}
+
+/** A month day by day: per category, per cost center with its forecast, per item. ``finops``. */
+export function getCostExplorer(
+  period: string | undefined,
+  client: OpsClient = opsClient(),
+): Promise<CostExplorerReport> {
+  const query = period ? `?period=${encodeURIComponent(period)}` : "";
+  return client.get<CostExplorerReport>(`/ops/costs${query}`);
 }

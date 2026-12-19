@@ -10,6 +10,7 @@ import {
   analystOverview,
   caseDetail,
   caseSummary,
+  costExplorer,
   decisionRow,
   decisionTrace,
   EVENT_ID,
@@ -86,6 +87,7 @@ function history() {
 const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => unknown }[] = [
   { pattern: /^\/ops\/showback(\?.*)?$/, role: "finops", body: () => SHOWBACK },
   { pattern: /^\/ops\/llm-costs$/, role: "finops", body: () => LLM },
+  { pattern: /^\/ops\/costs(\?.*)?$/, role: "finops", body: () => costExplorer() },
   {
     pattern: /^\/ops\/reviews(\?.*)?$/,
     role: "analyst",

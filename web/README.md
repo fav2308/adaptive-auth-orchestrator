@@ -48,6 +48,11 @@ authentications per BRL), the month against the budget with its pace and project
 per day and the cost centers closest to their budget. Charts use the validated categorical
 palette (`--series-1..4`), keep each outcome's color fixed, and put every number in a table too.
 
+**Cost explorer** (ADR-0047): `/showback` opens on the month day by day, stacked by category;
+each cost center's straight-line forecast with its overrun said in words (passed on a day,
+will pass on a day, within, no budget); and the cost per billed item with its average per use.
+If the explorer does not answer, the showback below still shows and says so.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

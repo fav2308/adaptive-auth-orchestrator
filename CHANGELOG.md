@@ -89,6 +89,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     spend per day by category, every cost center's daily spend with its burn rate, forecast and
     overrun status (`reached`, `forecast` with the day, `within`, `no_budget`), and cost per
     item (events, total, average per event, share). New port method `CostLedger.daily_costs`
+  - Dashboard redesign, step D6b: cost explorer on the showback page (ADR-0047): spend per day
+    stacked by category, forecast per cost center with its overrun day in words, cost per item
+    with the average per use and share of the month; every chart has a table view
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

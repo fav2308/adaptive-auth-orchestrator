@@ -23,6 +23,9 @@ const PATHS = {
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9Z",
   trace: "M4 6h7M8 12h9M13 18h7M4 4v16",
   shield: "M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6l-7-3Z",
+  alert: "M12 3 2 20h20L12 3Zm0 6v5m0 3h.01",
+  check: "M5 12.5 10 17l9-10",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-10v6m0-9h.01",
 } as const;
 
 export type IconName = keyof typeof PATHS;
