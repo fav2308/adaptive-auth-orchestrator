@@ -21,6 +21,7 @@ from orchestrator.application.operations import FinopsService
 from orchestrator.application.showback import UNREGISTERED
 from orchestrator.bootstrap import Runtime, build_runtime
 from orchestrator.config import Settings
+from orchestrator.domain.policy import POLICY_V1
 from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.main import create_app
 from tests.unit.api.test_decisions_api import _body
@@ -375,3 +376,31 @@ def test_cost_explorer_for_finops() -> None:
     assert client.get("/ops/costs?period=2026-11", headers=_as(FINOPS)).status_code == 200
     assert client.get("/ops/costs?period=2026-13", headers=_as(FINOPS)).status_code == 422
     assert client.get("/ops/costs", headers=_as(ANALYST)).status_code == 403
+
+
+# -- policy viewer (ADR-0048) -----------------------------------------------------------------
+def test_policies_read_only_for_both_roles() -> None:
+    client = TestClient(create_app(_runtime()))
+    for operator in (ANALYST, FINOPS):
+        response = client.get("/ops/policies", headers=_as(operator))
+        assert response.status_code == 200
+        body = response.json()
+        assert body["active"]["version"] == "policy-v4"
+        assert body["shadow"] is None and body["changes"] == []
+        pix = next(u for u in body["active"]["use_cases"] if u["use_case"] == "pix")
+        assert pix["floor"]["deny_from_score"] == 90
+        assert pix["effective"][-1]["spec"]["outcome"] == "deny"
+    assert client.get("/ops/policies").status_code == 401
+    # Read-only: no route changes a policy.
+    assert client.post("/ops/policies", headers=_as(ANALYST)).status_code == 405
+
+
+def test_policies_show_the_shadow_and_what_it_changes() -> None:
+    settings = Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0)
+    runtime = build_runtime(
+        settings, policies=InMemoryPolicyRegistry(PolicySet(active=POLICY_V1, shadow=POLICY_V4))
+    )
+    body = TestClient(create_app(runtime)).get("/ops/policies", headers=_as(FINOPS)).json()
+    assert body["shadow"]["version"] == "policy-v4"
+    assert body["changes"]
+    assert all(c["active"] != c["shadow"] for c in body["changes"])
