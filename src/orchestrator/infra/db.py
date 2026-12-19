@@ -173,6 +173,27 @@ api_key_revocation = Table(
     Column("revoked_by", String(64), nullable=False),
 )
 
+#: Operator keys (ADR-0038): people using the dashboard, with a role. Hash only, append-only.
+operator_key = Table(
+    "operator_key",
+    metadata,
+    Column("key_id", String(16), primary_key=True),
+    Column("operator_id", String(64), nullable=False),
+    Column("role", String(16), nullable=False),
+    Column("key_hash", String(64), nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("approved_by", String(64), nullable=False),
+    Index("ix_operator_key_operator", "operator_id"),
+)
+
+operator_key_revocation = Table(
+    "operator_key_revocation",
+    metadata,
+    Column("key_id", String(16), ForeignKey("operator_key.key_id"), primary_key=True),
+    Column("revoked_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_by", String(64), nullable=False),
+)
+
 #: Policy versions: content is immutable once registered (ADR: policy lifecycle).
 policy_version = Table(
     "policy_version",
@@ -293,6 +314,8 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "consumer_version",
     "api_key",
     "api_key_revocation",
+    "operator_key",
+    "operator_key_revocation",
     "policy_version",
     "policy_transition",
     "budget_alert",

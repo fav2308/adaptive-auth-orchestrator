@@ -68,6 +68,15 @@ proposals, and the LLM spend by agent and cost center.
 
 ![Inspection page](docs/assets/inspect-page.png)
 
+### Operators (dashboard)
+People who use the dashboard have their own keys, separate from consumer keys, each with one
+role: `analyst` (review queue) or `finops` (spend of every cost center). See ADR-0038.
+```bash
+python -m orchestrator.cli operators create --operator ana --role analyst --approved-by po
+OP_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000   # public, SYNTHETIC, local only
+curl localhost:8000/ops/me -H "Authorization: Bearer $OP_KEY"
+```
+
 ### Try a decision
 Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).
 The API key decides which consumer is calling. The demo keys are public and SYNTHETIC

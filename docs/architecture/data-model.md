@@ -19,6 +19,7 @@ erDiagram
     policy_version ||--o{ policy_transition : "status from"
     consumer ||--o{ api_key : authenticates
     api_key ||--o| api_key_revocation : "revoked by"
+    operator_key ||--o| operator_key_revocation : "revoked by"
     cost_event }o--o{ budget_alert : "crosses threshold"
 ```
 
@@ -27,6 +28,8 @@ erDiagram
 | `consumer_version` | `consumer_id`, `version`, `cost_center`, `business_unit`, `allowed_use_cases`, `monthly_budget_brl`, `active`, `policy_overrides` (stricter only), `approved_by`, `loaded_at` |
 | `api_key` | `key_id`, `consumer_id`, `key_hash` (SHA-256 only), `created_at`, `approved_by` |
 | `api_key_revocation` | `key_id`, `revoked_at`, `revoked_by` |
+| `operator_key` | `key_id`, `operator_id`, `role` (analyst/finops), `key_hash` (SHA-256 only), `created_at`, `approved_by`; dashboard operators, not consumers (ADR-0038) |
+| `operator_key_revocation` | `key_id`, `revoked_at`, `revoked_by` |
 | `subject` | pseudonymous id, KYC status (no raw PII) |
 | `device` | `device_id`, trust attributes from fingerprint provider |
 | `auth_event` | `event_id`, `idempotency_key`, `use_case`, `channel`, `value_brl`, `consumer_id`, `cost_center`, `business_unit`, `timestamp` |
@@ -55,6 +58,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `otp_suspension_event` | Postgres `0013` (ADR-0027) |
 | `consumer_version` | Postgres `0004` (ADR-0009) |
 | `api_key`, `api_key_revocation` | Postgres `0005` (ADR-0010) |
+| `operator_key`, `operator_key_revocation` | Postgres `0016` (ADR-0038) |
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |

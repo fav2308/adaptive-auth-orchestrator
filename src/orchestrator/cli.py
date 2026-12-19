@@ -69,6 +69,7 @@ from orchestrator.application.shadow_report import ShadowCriteria
 from orchestrator.application.shadow_report import build_report as build_shadow_report
 from orchestrator.application.shadow_report import render_markdown as render_shadow_report
 from orchestrator.bootstrap import llm_client
+from orchestrator.cli_operators import add_operator_commands, run_operators
 from orchestrator.cli_optimize import add_optimize_command, run_optimize
 from orchestrator.cli_otp import add_otp_commands, run_otp
 from orchestrator.cli_patterns import add_pattern_commands, run_investigate, run_scan
@@ -667,6 +668,7 @@ def _parser() -> argparse.ArgumentParser:
     add_otp_commands(groups)
     add_provider_commands(groups)
     add_tracing_commands(groups)
+    add_operator_commands(groups)
     return parser
 
 
@@ -702,6 +704,8 @@ async def _run(args: argparse.Namespace, url: str) -> str:
         return await run_investigate(args, url, settings, llm_client(settings))
     if args.group == "providers":
         return await run_providers(args)
+    if args.group == "operators":
+        return await run_operators(args, url, get_settings().environment)
     if args.group == "tracing":
         return await run_tracing(args, get_settings())
     if args.group == "lake":
