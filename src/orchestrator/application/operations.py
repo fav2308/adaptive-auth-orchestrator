@@ -21,11 +21,13 @@ from orchestrator.application.idempotency import IdempotentResult, run_idempoten
 from orchestrator.application.inspection import AgentCostReport, agent_cost_report
 from orchestrator.application.showback import showback_all
 from orchestrator.domain.budget import budget_period
+from orchestrator.domain.case_history import DEFAULT_LIMIT, CaseHistory
 from orchestrator.domain.errors import DomainError
 from orchestrator.domain.explanation import DecisionFacts, Explanation
 from orchestrator.domain.operator import Operator
 from orchestrator.domain.pix_review import is_late
 from orchestrator.domain.review import CaseOpinion, Verdict
+from orchestrator.domain.score_breakdown import ScoreBreakdown
 from orchestrator.domain.showback import ShowbackReport
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
@@ -88,6 +90,8 @@ class CaseDetail(BaseModel):
     facts: DecisionFacts
     #: The explanation already generated for this decision, if any (never generated here).
     explanation: Explanation | None
+    #: Points per scorer rule, recomputed from the snapshot; ``None`` if not reproducible.
+    score_breakdown: ScoreBreakdown | None = None
 
 
 class OpinionResult(BaseModel):
@@ -127,7 +131,11 @@ class ReviewDesk:
             case=self._summary(case, self.clock()),
             facts=facts,
             explanation=await cached_explanation(self.reviews.store, case.decision_audit_id),
+            score_breakdown=await self.reviews.score_breakdown(event_id),
         )
+
+    async def history(self, event_id: UUID, limit: int = DEFAULT_LIMIT) -> CaseHistory:
+        return await self.reviews.history(event_id, limit)
 
     async def request_opinion(
         self, operator: Operator, event_id: UUID, key: str, *, refresh: bool = False

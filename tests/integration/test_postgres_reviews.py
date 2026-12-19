@@ -169,3 +169,24 @@ async def test_held_pix_deadlines_on_postgres(engine: AsyncEngine) -> None:
     expiries = [e for e in await audit.for_event(near) if e.type == REVIEW_EXPIRED]
     assert len(expiries) == 1
     assert verify_chain(await audit.read())
+
+
+async def test_case_history_reads_the_subject_index(engine: AsyncEngine) -> None:
+    earlier = await _decide(engine)  # the synthetic fraud-flag subject: held for review
+    other = await _decide(engine, subject_id="subj-synthetic-0001", device_id="dev-x")
+    case = await _decide(engine)
+    audit = PostgresAuditLog(engine)
+    ids = [e.event_id for e in await audit.for_subject("subj-demo-fraud-flag")]
+    assert ids.index(case) < ids.index(earlier)  # most recent first
+    assert other not in ids
+    assert len(await audit.for_subject("subj-demo-fraud-flag", limit=1)) == 1
+
+    history = await _service(engine).history(case, limit=50)
+    by_id = {item.event_id: item for item in history.items}
+    assert case not in by_id and other not in by_id
+    assert by_id[earlier].same_device is True
+    async with engine.connect() as conn:
+        index = await conn.scalar(
+            text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_audit_event_subject'")
+        )
+    assert index is not None and "subject_id" in index

@@ -26,6 +26,13 @@ from orchestrator.agents.runtime import AgentOutputError, AgentRunner, AgentSess
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.domain.agents import AgentBudget, AgentProposal, RunStatus
 from orchestrator.domain.audit import AuditEntry
+from orchestrator.domain.case_history import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    CaseHistory,
+    HistoryItem,
+    summarize,
+)
 from orchestrator.domain.consumer import validate_context
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.events import AuthEvent
@@ -34,6 +41,8 @@ from orchestrator.domain.llm import DEFAULT_MODEL, LlmMessage, LlmRequest
 from orchestrator.domain.pii import mask
 from orchestrator.domain.pix_review import is_late, recorded_deadline
 from orchestrator.domain.review import INTERNAL_CONSUMER, CaseOpinion, ReviewVerdict, Verdict
+from orchestrator.domain.risk import RiskAssessment
+from orchestrator.domain.score_breakdown import ScoreBreakdown, breakdown
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.audit_log import AuditLog
 from orchestrator.ports.consumer_registry import ConsumerRegistry
@@ -234,6 +243,65 @@ class CaseReviewService:
         entry = await self._pending(event_id)
         facts = DecisionFacts.from_audit(entry.audit_id, entry.timestamp, entry.payload)
         return await self._case(entry), facts
+
+    async def score_breakdown(self, event_id: UUID) -> ScoreBreakdown | None:
+        """The points behind the pending case's score, recomputed (ADR-0044)."""
+        entry = await self._pending(event_id)
+        return breakdown(
+            AuthEvent.model_validate(entry.payload.get("event")),
+            RiskAssessment.model_validate(entry.payload.get("assessment")),
+        )
+
+    async def history(self, event_id: UUID, limit: int = DEFAULT_LIMIT) -> CaseHistory:
+        """Earlier decisions of the subject of the pending case of ``event_id`` (ADR-0044).
+
+        Only for a case in the queue (``CaseNotFoundError`` otherwise): the desk reads a
+        subject's history only while a person reviews them. Newest first, one item per event
+        (its latest decision), the case itself left out."""
+        entry = await self._pending(event_id)
+        event = AuthEvent.model_validate(entry.payload.get("event"))
+        limit = max(1, min(limit, MAX_LIMIT))
+        # Re-decisions of an event (step-up) are folded into one item, so read with room to
+        # spare; one event beyond the limit, or a full read, means there is more.
+        fetch = (limit + 1) * 3
+        entries = await self.audit.for_subject(event.subject_id, limit=fetch)
+        latest: dict[UUID, AuditEntry] = {}
+        for found in entries:
+            if found.event_id != event_id and found.event_id not in latest:
+                latest[found.event_id] = found
+        chosen = list(latest.values())[:limit]
+        items: list[HistoryItem] = []
+        devices = [event.device_id]
+        for found in chosen:
+            past = AuthEvent.model_validate(found.payload.get("event"))
+            facts = DecisionFacts.from_audit(found.audit_id, found.timestamp, found.payload)
+            verdict = (
+                await self.reviews.verdict_for(found.audit_id)
+                if facts.outcome == "manual_review"
+                else None
+            )
+            devices.append(past.device_id)
+            items.append(
+                HistoryItem(
+                    event_id=past.event_id,
+                    decided_at=found.timestamp,
+                    consumer_id=past.context.consumer_id,
+                    use_case=facts.use_case,
+                    channel=facts.channel,
+                    value_brl=facts.value_brl,
+                    outcome=facts.outcome,
+                    score=facts.score,
+                    reason_codes=facts.reason_codes,
+                    same_device=past.device_id == event.device_id,
+                    verdict=verdict.verdict if verdict else None,
+                )
+            )
+        return CaseHistory(
+            items=tuple(items),
+            summary=summarize(items, devices),
+            limit=limit,
+            truncated=len(latest) > limit or len(entries) >= fetch,
+        )
 
     async def suggest(
         self, event_id: UUID, *, requested_by: str, refresh: bool = False

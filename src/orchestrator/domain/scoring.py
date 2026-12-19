@@ -67,8 +67,10 @@ RULES_V1 = ScoringRules(
 )
 
 
-def score(event: AuthEvent, signals: Signals, rules: ScoringRules = RULES_V1) -> RiskAssessment:
-    """Score an event. Pure and deterministic: same inputs, same output."""
+def contributions(
+    event: AuthEvent, signals: Signals, rules: ScoringRules = RULES_V1
+) -> tuple[tuple[str, Points], ...]:
+    """The rules that fired and their points, in a fixed order (before the cap)."""
     fired: list[tuple[str, Points]] = []
 
     device = signals.device
@@ -102,7 +104,12 @@ def score(event: AuthEvent, signals: Signals, rules: ScoringRules = RULES_V1) ->
 
     if event.value_brl is not None and event.value_brl >= rules.high_value_from_brl:
         fired.append(("HIGH_VALUE", rules.high_value))
+    return tuple(fired)
 
+
+def score(event: AuthEvent, signals: Signals, rules: ScoringRules = RULES_V1) -> RiskAssessment:
+    """Score an event. Pure and deterministic: same inputs, same output."""
+    fired = contributions(event, signals, rules)
     total = min(sum(points for _, points in fired), MAX_SCORE)
     return RiskAssessment(
         score=total,

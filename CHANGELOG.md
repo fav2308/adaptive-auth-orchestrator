@@ -49,6 +49,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     FinOps finds cost centers of the current month. Shortcuts: `?` help, `g` + key to go to a
     screen, `t` tour, `j`/`k` in the queue, `1`/`2`/`3` choose a verdict option without
     recording it, `[`/`]` change month in the showback
+  - Dashboard redesign, step D3a: case context for the review desk (ADR-0044). The case detail
+    carries `score_breakdown`, the points of each rule recomputed from the decision's signal
+    snapshot with the deterministic scorer (only when it reproduces the recorded score and
+    reason codes); `GET /ops/reviews/{event_id}/history` lists the subject's earlier decisions
+    from the audit log (outcome, score, codes, value, same device or not, verdict), with a
+    summary, for pending cases only and without subject or device ids; migration 0017 adds the
+    partial expression index `ix_audit_event_subject`
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

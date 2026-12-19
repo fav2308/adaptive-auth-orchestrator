@@ -224,3 +224,47 @@ def test_fake_backend_has_a_template_per_agent() -> None:
     )
     with pytest.raises(LlmUnavailableError, match="unknown-agent"):
         fake_answer(request)
+
+
+async def test_history_lists_the_subjects_earlier_decisions_without_ids() -> None:
+    env = ReviewEnv(None)
+    first, first_outcome = await env.decide()
+    await env.service.decide(first, Verdict.FRAUD, reviewer="analyst-01")
+    other_device, _ = await env.decide(device_id="dev-synthetic-0001")
+    await env.decide(subject_id="subj-synthetic-0002", device_id="dev-demo-emulator")
+    case_id, outcome = await env.decide()
+    assert first_outcome == outcome == "manual_review"
+
+    history = await env.service.history(case_id)
+    assert [item.event_id for item in history.items] == [other_device, first]
+    newest, oldest = history.items
+    assert newest.same_device is False
+    assert oldest.same_device is True
+    assert oldest.verdict is Verdict.FRAUD
+    assert newest.verdict is None
+    assert history.summary.decisions == 2
+    assert history.summary.verdicts == {"fraud": 1}
+    assert history.summary.devices == 2
+    assert not history.truncated
+    dumped = history.model_dump_json()
+    assert "subj-demo-fraud-flag" not in dumped
+    assert "dev-demo-emulator" not in dumped
+
+    short = await env.service.history(case_id, limit=1)
+    assert [item.event_id for item in short.items] == [other_device]
+    assert short.truncated
+
+
+async def test_history_and_breakdown_only_for_pending_cases() -> None:
+    env = ReviewEnv(None)
+    case_id, _ = await env.decide()
+    breakdown = await env.service.score_breakdown(case_id)
+    assert breakdown is not None
+    (case,) = await env.service.queue()
+    assert breakdown.score == case.score
+    assert {c.reason_code for c in breakdown.contributions} <= set(case.reason_codes)
+    await env.service.decide(case_id, Verdict.LEGITIMATE, reviewer="analyst-01")
+    with pytest.raises(CaseNotFoundError):
+        await env.service.history(case_id)
+    with pytest.raises(CaseNotFoundError):
+        await env.service.score_breakdown(uuid4())

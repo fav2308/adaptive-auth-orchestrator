@@ -50,10 +50,20 @@ async def _record(journal: PostgresDecisionJournal, *costs: CostEvent, **payload
     )
 
 
+#: Alembic cannot compare expression indexes; migration 0017 is checked on its own.
+EXPRESSION_INDEXES = {"ix_audit_event_subject"}
+
+
+def _comparable(obj: object, name: str | None, type_: str, reflected: bool, other: object) -> bool:
+    return not (type_ == "index" and name in EXPRESSION_INDEXES)
+
+
 async def test_migration_matches_schema(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         diff = await conn.run_sync(
-            lambda sync: compare_metadata(MigrationContext.configure(sync), metadata)
+            lambda sync: compare_metadata(
+                MigrationContext.configure(sync, opts={"include_object": _comparable}), metadata
+            )
         )
     assert diff == []
 

@@ -70,6 +70,14 @@ audit_event = Table(
     ),
 )
 
+# Decisions by subject, for the review desk's case history (migration 0017, ADR-0044).
+Index(
+    "ix_audit_event_subject",
+    audit_event.c.payload["event"]["subject_id"].astext,
+    audit_event.c.sequence,
+    postgresql_where=text("type = 'decision'"),
+)
+
 #: A step-up challenge: immutable once created; its state is derived from factor_attempt.
 challenge = Table(
     "challenge",
