@@ -17,10 +17,14 @@ import {
   finopsOverview,
   LLM,
   OTHER_EVENT_ID,
+  policyOverview,
   SHOWBACK,
 } from "../test/fixtures.ts";
 
-export const E2E_KEYS = { analyst: "e2e-analyst-key", finops: "e2e-finops-key" } as const;
+export const E2E_KEYS = {
+  analyst: "e2e-analyst-key",
+  finops: "e2e-finops-key",
+} as const;
 
 const PORT = Number(process.env.MOCK_OPS_PORT ?? 3901);
 
@@ -44,7 +48,11 @@ const OTHER = { event_id: OTHER_EVENT_ID, review_deadline: null, score: 40 };
 /** Points replayed by the API for the held Pix (ADR-0044); the policy code carries none. */
 function detailWithBreakdown(overrides: Record<string, unknown>) {
   const detail = caseDetail(overrides);
-  detail.facts.reason_codes = ["NEW_DEVICE", "HIGH_VALUE_TRANSACTION", "NEW_ACCOUNT_PIX_LIMIT"];
+  detail.facts.reason_codes = [
+    "NEW_DEVICE",
+    "HIGH_VALUE_TRANSACTION",
+    "NEW_ACCOUNT_PIX_LIMIT",
+  ];
   detail.facts.score = 35;
   detail.score_breakdown = {
     scorer_version: "rules-v1",
@@ -78,16 +86,30 @@ function history() {
         verdict: "fraud",
       },
     ],
-    summary: { decisions: 1, by_outcome: { manual_review: 1 }, verdicts: { fraud: 1 }, devices: 1 },
+    summary: {
+      decisions: 1,
+      by_outcome: { manual_review: 1 },
+      verdicts: { fraud: 1 },
+      devices: 1,
+    },
     limit: 20,
     truncated: false,
   };
 }
 
-const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => unknown }[] = [
+const ROUTES: {
+  pattern: RegExp;
+  role: "analyst" | "finops" | null;
+  body: () => unknown;
+}[] = [
   { pattern: /^\/ops\/showback(\?.*)?$/, role: "finops", body: () => SHOWBACK },
   { pattern: /^\/ops\/llm-costs$/, role: "finops", body: () => LLM },
-  { pattern: /^\/ops\/costs(\?.*)?$/, role: "finops", body: () => costExplorer() },
+  {
+    pattern: /^\/ops\/costs(\?.*)?$/,
+    role: "finops",
+    body: () => costExplorer(),
+  },
+  { pattern: /^\/ops\/policies$/, role: null, body: () => policyOverview() },
   {
     pattern: /^\/ops\/reviews(\?.*)?$/,
     role: "analyst",
@@ -113,7 +135,9 @@ const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => 
     role: null,
     body: () => ({
       items: [
-        decisionRow({ decided_at: new Date(Date.now() - 5 * 60_000).toISOString() }),
+        decisionRow({
+          decided_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+        }),
         decisionRow({
           event_id: OTHER_EVENT_ID,
           sequence: 41,
@@ -138,10 +162,19 @@ const ROUTES: { pattern: RegExp; role: "analyst" | "finops" | null; body: () => 
     role: "analyst",
     body: () => ({
       ...analystOverview(),
-      queue: { ...analystOverview().queue, pending: 2, urgent: 0, passed_deadline: 0 },
+      queue: {
+        ...analystOverview().queue,
+        pending: 2,
+        urgent: 0,
+        passed_deadline: 0,
+      },
     }),
   },
-  { pattern: /^\/ops\/overview\/finops(\?.*)?$/, role: "finops", body: () => finopsOverview() },
+  {
+    pattern: /^\/ops\/overview\/finops(\?.*)?$/,
+    role: "finops",
+    body: () => finopsOverview(),
+  },
 ];
 
 /** A verdict is accepted and not kept: every test sees the same queue. */
@@ -153,7 +186,8 @@ createServer((request, response) => {
   const url = request.url ?? "/";
   if (url === "/health") return send(response, 200, { status: "ok" });
   if (!role) return send(response, 401, { error: "UNAUTHENTICATED" });
-  if (url === "/ops/me") return send(response, 200, { operator_id: `${role}-e2e`, role });
+  if (url === "/ops/me")
+    return send(response, 200, { operator_id: `${role}-e2e`, role });
   const verdict = VERDICT.exec(url);
   if (request.method === "POST" && verdict) {
     if (role !== "analyst") return send(response, 403, { error: "FORBIDDEN" });
@@ -177,6 +211,7 @@ createServer((request, response) => {
   }
   const route = ROUTES.find((candidate) => candidate.pattern.test(url));
   if (!route) return send(response, 404, { error: "NOT_FOUND" });
-  if (route.role && route.role !== role) return send(response, 403, { error: "FORBIDDEN" });
+  if (route.role && route.role !== role)
+    return send(response, 403, { error: "FORBIDDEN" });
   return send(response, 200, route.body());
 }).listen(PORT, "127.0.0.1", () => console.log(`mock ops API on :${PORT}`));

@@ -19,6 +19,7 @@ export function shortcutsFor(role: OperatorRole | null): { group: ShortcutGroup;
     ...(role === "analyst" ? [{ id: "goQueue" as const, keys: [["G", "Q"]] }] : []),
     ...(role === "finops" ? [{ id: "goShowback" as const, keys: [["G", "S"]] }] : []),
     ...(role ? [{ id: "goDecisions" as const, keys: [["G", "D"]] }] : []),
+    ...(role ? [{ id: "goPolicies" as const, keys: [["G", "P"]] }] : []),
     { id: "goGlossary", keys: [["G", "G"]] },
     { id: "tour", keys: [["T"]] },
   ];

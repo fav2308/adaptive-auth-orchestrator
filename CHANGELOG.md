@@ -96,6 +96,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     roles): per use case the policy's bands, fail-safe and high-value rules, the security
     floor and the effective bands after it; the policy-wide rules; with a shadow version, the
     score ranges whose outcome would change. No route writes a policy
+  - Dashboard redesign, step D7b: policy viewer `/policies` (both roles, `g p`; ADR-0048):
+    per use case the bands with the floor as a 0–100 ribbon plus a table, the floor, the
+    fail-safe and high-value rules; the policy-wide rules in words; with a shadow, the score
+    ranges, settings and rules activating it would change. Read-only
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

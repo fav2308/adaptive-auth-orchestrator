@@ -400,3 +400,68 @@ export interface CostExplorerReport {
   cost_centers: CenterSeries[];
   items: ItemCost[];
 }
+
+/** `none`, `low`, `substantial` or `high`. */
+export type Assurance = "none" | "low" | "substantial" | "high";
+
+export interface OutcomeView {
+  outcome: Outcome;
+  /** Above `none` only for `step_up`. */
+  assurance: Assurance;
+}
+
+/** Scores `from_score` to `to_score`, both included (0–100). */
+export interface BandView {
+  from_score: number;
+  to_score: number;
+  spec: OutcomeView;
+}
+
+/** The security floor of a use case: in code, no consumer policy overrides it. */
+export interface FloorView {
+  min_assurance: Assurance;
+  deny_from_score: number | null;
+  block_on_reasons: string[];
+  block_outcome: Outcome;
+}
+
+export interface UseCaseView {
+  use_case: string;
+  bands: BandView[];
+  /** The bands after the security floor: what a decision gets without a consumer override. */
+  effective: BandView[];
+  min_confidence: number;
+  on_degraded: OutcomeView;
+  high_value_from_brl: Money | null;
+  high_value_min_assurance: Assurance;
+  high_value_on_degraded: OutcomeView | null;
+  floor: FloorView;
+}
+
+/** A policy-wide rule as recorded; its settings depend on the rule. */
+export interface RuleView {
+  name: string;
+  settings: Record<string, unknown>;
+}
+
+export interface PolicyView {
+  version: string;
+  use_cases: UseCaseView[];
+  rules: RuleView[];
+}
+
+/** A score range whose effective outcome differs between the active and shadow policy. */
+export interface ScoreChange {
+  use_case: string;
+  from_score: number;
+  to_score: number;
+  active: OutcomeView;
+  shadow: OutcomeView;
+}
+
+/** `GET /ops/policies` (ADR-0048): read-only, both roles. */
+export interface PolicyOverview {
+  active: PolicyView;
+  shadow: PolicyView | null;
+  changes: ScoreChange[];
+}
