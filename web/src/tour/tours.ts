@@ -10,9 +10,16 @@ import type { TourLabels } from "./GuidedTour";
  *
  * Bump TOUR_VERSION when a tour's content changes: everyone sees the new tour once.
  */
-export const TOUR_VERSION = 1;
+export const TOUR_VERSION = 2;
 
-export type TourScreen = "home" | "reviews" | "case" | "showback";
+export type TourScreen =
+  | "home"
+  | "reviews"
+  | "case"
+  | "showback"
+  | "decisions"
+  | "trace"
+  | "policies";
 export type TourStepId = keyof Messages["tour"]["steps"];
 
 export interface TourStepDef {
@@ -23,12 +30,34 @@ export interface TourStepDef {
   optional?: boolean;
 }
 
+/** Screens both roles reach, with the same tour (ADR-0045, ADR-0048). */
+const SHARED: Partial<Record<TourScreen, TourStepDef[]>> = {
+  decisions: [
+    { id: "decisionsFilters", anchor: "filters" },
+    { id: "decisionsList", anchor: "decisions", optional: true },
+    { id: "help", anchor: "help" },
+  ],
+  trace: [
+    { id: "traceKpis", anchor: "trace-kpis" },
+    { id: "timeline", anchor: "timeline" },
+    { id: "help", anchor: "help" },
+  ],
+  policies: [
+    { id: "policyShadow", anchor: "shadow", optional: true },
+    { id: "policyUseCases", anchor: "use-cases" },
+    { id: "policyRules", anchor: "rules" },
+    { id: "help", anchor: "help" },
+  ],
+};
+
 export const TOURS: Record<OperatorRole, Partial<Record<TourScreen, TourStepDef[]>>> = {
   analyst: {
     home: [
       { id: "welcomeAnalyst" },
       { id: "identity", anchor: "identity" },
+      { id: "palette", anchor: "palette" },
       { id: "language", anchor: "language-switch" },
+      { id: "overviewAnalyst", anchor: "overview", optional: true },
       { id: "cardQueue", anchor: "card-queue" },
       { id: "help", anchor: "help" },
     ],
@@ -41,15 +70,19 @@ export const TOURS: Record<OperatorRole, Partial<Record<TourScreen, TourStepDef[
       { id: "caseDeadline", anchor: "case-deadline", optional: true },
       { id: "facts", anchor: "facts" },
       { id: "reasons", anchor: "reasons" },
+      { id: "history", anchor: "history", optional: true },
       { id: "opinion", anchor: "opinion" },
       { id: "verdict", anchor: "verdict" },
     ],
+    ...SHARED,
   },
   finops: {
     home: [
       { id: "welcomeFinops" },
       { id: "identity", anchor: "identity" },
+      { id: "palette", anchor: "palette" },
       { id: "language", anchor: "language-switch" },
+      { id: "overviewFinops", anchor: "overview", optional: true },
       { id: "cardShowback", anchor: "card-showback" },
       { id: "cardBudgets", anchor: "card-budgets" },
       { id: "cardLlm", anchor: "card-llm" },
@@ -58,12 +91,14 @@ export const TOURS: Record<OperatorRole, Partial<Record<TourScreen, TourStepDef[
     showback: [
       { id: "period", anchor: "period" },
       { id: "totals", anchor: "totals" },
+      { id: "explorer", anchor: "explorer", optional: true },
       { id: "matrix", anchor: "matrix", optional: true },
       { id: "budgets", anchor: "budgets", optional: true },
       { id: "lines", anchor: "lines", optional: true },
       { id: "export", anchor: "export" },
       { id: "llm", anchor: "llm" },
     ],
+    ...SHARED,
   },
 };
 

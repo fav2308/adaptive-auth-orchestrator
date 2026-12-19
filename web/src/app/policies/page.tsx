@@ -1,4 +1,5 @@
 import { ErrorPanel } from "@/components/ErrorPanel";
+import { HelpPanel } from "@/components/HelpPanel";
 import { PolicyViewer } from "@/components/policies/PolicyViewer";
 import { PageBar } from "@/components/shell/PageBar";
 import { getI18n } from "@/i18n/server";
@@ -21,8 +22,13 @@ export default async function PoliciesPage() {
       : t.shell.groups.operation;
   return (
     <>
-      <PageBar crumbs={[{ label: group }, { label: t.nav.policies }]} t={t} />
+      <PageBar
+        crumbs={[{ label: group }, { label: t.nav.policies }]}
+        tour={{ role: operator.role, screen: "policies" }}
+        t={t}
+      />
       <PolicyViewer overview={overview} t={t} locale={locale} />
+      <HelpPanel screen="policies" t={t} />
     </>
   );
 }

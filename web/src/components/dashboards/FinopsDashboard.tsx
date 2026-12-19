@@ -44,7 +44,7 @@ export function FinopsDashboard({
   const pace = budgeted ? Number(overview.budget_brl) / burn.days_in_month : 0;
   const centers = showback ? closestToBudget(showback.cost_centers) : [];
   return (
-    <div className="dashboard">
+    <div className="dashboard" data-tour="overview">
       <dl className="kpis">
         <Kpi
           label={f.northStar.title}

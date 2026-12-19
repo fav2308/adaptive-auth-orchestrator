@@ -5,7 +5,7 @@ import { FINOPS } from "../playwright.config";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     for (const screen of ["home", "showback"]) {
-      localStorage.setItem(`aao.tour.v1.finops.${screen}`, "seen");
+      localStorage.setItem(`aao.tour.v2.finops.${screen}`, "seen");
     }
   });
 });

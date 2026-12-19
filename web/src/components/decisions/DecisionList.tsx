@@ -13,6 +13,7 @@ import { formatBRL, formatDateTime, formatMs, formatNumber, formatRelative } fro
 import type { DecisionPage } from "@/lib/types";
 
 import { shortId } from "../reviews/ReviewQueue";
+import { TableWrap } from "../TableWrap";
 
 interface Props {
   page: DecisionPage;
@@ -39,7 +40,7 @@ export function DecisionList({ page, filters, now, t, locale }: Props) {
       {page.items.length === 0 ? (
         <p className="empty">{d.empty}</p>
       ) : (
-        <div className="table-wrap" data-tour="decisions">
+        <TableWrap label={d.title} tour="decisions">
           <table className="table">
             <caption className="sr-only">{d.title}</caption>
             <thead>
@@ -118,7 +119,7 @@ export function DecisionList({ page, filters, now, t, locale }: Props) {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
       <nav className="pager" aria-label={d.pager}>
         <span className="muted">{format(d.pageNote, { count: page.items.length })}</span>
@@ -140,7 +141,14 @@ export function DecisionList({ page, filters, now, t, locale }: Props) {
 function Filters({ filters, t }: { filters: DecisionFilters; t: Messages }) {
   const f = t.decisions.filters;
   return (
-    <form className="filters" method="get" action="/decisions" role="search" aria-label={f.label}>
+    <form
+      className="filters"
+      method="get"
+      action="/decisions"
+      role="search"
+      aria-label={f.label}
+      data-tour="filters"
+    >
       <label>
         <span>{f.window}</span>
         <select name="window" defaultValue={filters.window ?? ""}>

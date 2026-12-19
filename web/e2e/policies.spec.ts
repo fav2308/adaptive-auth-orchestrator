@@ -6,7 +6,9 @@ import { shortcutsReady } from "./ready";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     for (const role of ["analyst", "finops"]) {
-      localStorage.setItem(`aao.tour.v1.${role}.home`, "seen");
+      for (const screen of ["home", "policies"]) {
+        localStorage.setItem(`aao.tour.v2.${role}.${screen}`, "seen");
+      }
     }
   });
 });

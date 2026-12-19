@@ -598,7 +598,7 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
   background: linear-gradient(to bottom, transparent, var(--surface) 0.75rem);
 }
 .verdict-bar .button { display: flex; align-items: center; justify-content: center; gap: 0.6rem; box-shadow: var(--shadow, 0 6px 18px rgb(0 0 0 / 25%)); }
-.kbd--on-accent { color: inherit; background: transparent; border-color: currentColor; box-shadow: none; opacity: 0.8; }
+.kbd--on-accent { color: inherit; background: transparent; border-color: currentColor; box-shadow: none; }
 .confirm {
   width: min(30rem, calc(100vw - 2rem)); padding: 1.25rem; border-radius: var(--radius);
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
@@ -774,3 +774,4 @@ code, pre { font-family: var(--mono); font-size: 0.85em; }
 .tag--changed { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
 td .tag { margin-left: 0.4rem; }
 .policy-shadow > .section-title, .policy-rules > .section-title { margin-top: 0; }
+.table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

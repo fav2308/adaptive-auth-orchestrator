@@ -16,6 +16,7 @@ import {
   type StackSeries,
 } from "../dashboards/charts";
 import { Icon, type IconName } from "../Icon";
+import { TableWrap } from "../TableWrap";
 
 /** Categories in the palette's slot order, so each keeps its color month after month. */
 export const CATEGORY_SERIES: CostCategory[] = ["factor", "enrichment", "llm"];
@@ -186,7 +187,7 @@ function Items({
       {items.length === 0 ? (
         <p>{c.empty}</p>
       ) : (
-        <div className="table-wrap">
+        <TableWrap label={c.title}>
           <table className="table table--compact" aria-labelledby="costs-items">
             <thead>
               <tr>
@@ -239,7 +240,7 @@ function Items({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
     </section>
   );

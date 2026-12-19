@@ -29,7 +29,7 @@ export function AnalystDashboard({
   const { queue: health, verdicts } = overview;
   const days = { days: overview.window_days };
   return (
-    <div className="dashboard">
+    <div className="dashboard" data-tour="overview">
       <section className="dashboard__section" aria-labelledby="dash-queue">
         <div className="dashboard__head">
           <h2 id="dash-queue">{a.queue.title}</h2>
