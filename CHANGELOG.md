@@ -137,6 +137,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     with no decisions are said in the palette. `GET /ops/reviews/{event_id}` adds
     `masked_cpf`, shown as a chip on the case. pt-BR and en-US; the mock API links a
     SYNTHETIC CPF for the browser tests
+  - Demo GIFs, step C4: the analyst finds the held Pix by the customer's CPF (SYNTHETIC,
+    masked as typed, then shown masked in the palette and on the case). `make demo-gif` now
+    records the light theme by default (`demo.gif`, `demo.pt-BR.gif`); dark on request
+    (`demo.dark.gif`, `demo.pt-BR.dark.gif`)
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

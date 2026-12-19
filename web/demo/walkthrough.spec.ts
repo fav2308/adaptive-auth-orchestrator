@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { ANALYST, FINOPS } from "../playwright.config";
-import { EVENT_ID } from "../test/fixtures.ts";
+import { EVENT_ID, SYNTHETIC_CPF, SYNTHETIC_CPF_MASKED } from "../test/fixtures.ts";
 import { enUS } from "../src/i18n/en-US";
 import { ptBR } from "../src/i18n/pt-BR";
 import { FRAMES_DIR, LOCALE, THEME } from "./frames";
@@ -322,6 +322,11 @@ async function open(browser: import("@playwright/test").Browser, base: string): 
   return [context, page];
 }
 
+/** A label as a literal pattern (it may hold "·" and "*"). */
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 test.beforeAll(() => {
   rmSync(FRAMES_DIR, { recursive: true, force: true });
   mkdirSync(FRAMES_DIR, { recursive: true });
@@ -329,7 +334,8 @@ test.beforeAll(() => {
 
 test("walkthrough", async ({ browser }) => {
   test.setTimeout(240_000);
-  const caseHit = L.palette.caseHit.replace("{event}", EVENT_ID.slice(0, 8));
+  const pendingHit = L.palette.pendingHit.replace("{event}", EVENT_ID.slice(0, 8));
+  const customerOf = L.palette.customerOf.replace("{cpf}", SYNTHETIC_CPF_MASKED);
 
   // Fraud analyst.
   {
@@ -342,15 +348,18 @@ test("walkthrough", async ({ browser }) => {
 
     await caption(page, C.search);
     await click(page, page.getByRole("button", { name: new RegExp(`^${L.palette.open}`) }), T.search);
-    await page.getByRole("combobox", { name: L.palette.title }).pressSequentially(EVENT_ID.slice(0, 6), { delay: 140 });
-    const option = page.getByRole("option", { name: new RegExp(caseHit) });
+    // A SYNTHETIC CPF, masked as it is typed; the palette lists the customer's decisions.
+    await page.getByRole("combobox", { name: L.palette.title }).pressSequentially(SYNTHETIC_CPF, { delay: 140 });
+    const option = page.getByRole("option", { name: new RegExp(escape(pendingHit)) });
     await expect(option).toBeVisible();
-    await pause(page, 500);
+    await pause(page, 400);
+    await hover(page, page.getByText(customerOf, { exact: true }), T.customer);
     await click(page, option, T.option);
     await expect(page).toHaveURL(new RegExp(`/reviews/${EVENT_ID}$`));
     await page.waitForLoadState("networkidle");
 
     await caption(page, C.case);
+    await hover(page, page.getByTestId("case-cpf"), T.cpf);
     await hover(page, page.getByText(exact(L.case.sla.left)).first(), T.deadline);
     await hover(page, page.getByText("NEW_DEVICE").first(), T.newDevice);
     await hover(page, page.getByText("HIGH_VALUE_TRANSACTION").first(), T.highValue);

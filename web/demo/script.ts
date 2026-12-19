@@ -23,7 +23,9 @@ export type Script = {
     | "queue"
     | "nextCase"
     | "search"
+    | "customer"
     | "option"
+    | "cpf"
     | "deadline"
     | "newDevice"
     | "highValue"
@@ -50,7 +52,7 @@ export const SCRIPTS: Record<"en-US" | "pt-BR", Script> = {
   "en-US": {
     captions: {
       home: "Fraud analyst: the queue at a glance",
-      search: "Search finds a case, a consumer or a command",
+      search: "Search by the customer's CPF (shown masked) or by case id",
       case: "A held Pix: the deadline, the facts and why the score",
       verdict: "The analyst decides; recording always asks to confirm",
       back: "Back: nothing is recorded in this demo",
@@ -65,8 +67,10 @@ export const SCRIPTS: Record<"en-US" | "pt-BR", Script> = {
     thoughts: {
       queue: "Two cases waiting. Is any of them close to its deadline?",
       nextCase: "This one has 24 minutes left: I start here.",
-      search: "I jump straight to it by its id.",
-      option: "That is the held Pix. Open it.",
+      search: "The customer is on the phone: I search by their CPF.",
+      customer: "Two decisions for this CPF. Only the masked number shows.",
+      option: "That is the held Pix, waiting for me. Open it.",
+      cpf: "The case shows the CPF masked too: nobody sees the whole number.",
       deadline: "Without my verdict in 24 minutes, the Pix is denied.",
       newDevice: "First time on this device: +20 points.",
       highValue: "R$1,500 from a new account, on a new device. Suspicious.",
@@ -90,7 +94,7 @@ export const SCRIPTS: Record<"en-US" | "pt-BR", Script> = {
   "pt-BR": {
     captions: {
       home: "Analista de fraude: a fila num relance",
-      search: "A busca acha um caso, um consumidor ou um comando",
+      search: "Busca pelo CPF do cliente (mostrado mascarado) ou pelo id do caso",
       case: "Um Pix retido: o prazo, os fatos e o porquê do score",
       verdict: "Quem decide é o analista; registrar sempre pede confirmação",
       back: "Voltar: nada é registrado nesta demonstração",
@@ -105,8 +109,10 @@ export const SCRIPTS: Record<"en-US" | "pt-BR", Script> = {
     thoughts: {
       queue: "Dois casos esperando. Algum perto do prazo?",
       nextCase: "Este tem 24 minutos: começo por ele.",
-      search: "Vou direto nele pelo id.",
-      option: "É o Pix retido. Abro.",
+      search: "O cliente está na linha: busco pelo CPF dele.",
+      customer: "Duas decisões neste CPF. Só aparece o número mascarado.",
+      option: "É o Pix retido, esperando por mim. Abro.",
+      cpf: "O caso também mostra o CPF mascarado: ninguém vê o número inteiro.",
       deadline: "Sem meu veredito em 24 minutos, o Pix é negado.",
       newDevice: "Primeira vez neste aparelho: +20 pontos.",
       highValue: "R$ 1.500 de uma conta nova, num aparelho novo. Suspeito.",

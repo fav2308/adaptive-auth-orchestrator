@@ -108,8 +108,8 @@ web-check:
 web-e2e:
 	cd web && npm run e2e
 
-# Rebuild docs/assets/demo.gif: a scripted walkthrough (mock API, en-US, dark) recorded and
-# turned into GIFs, in English and Portuguese. Needs ffmpeg. Light theme:
-# DEMO_VARIANTS="en-US:light pt-BR:light" make demo-gif
+# Rebuild docs/assets/demo.gif and demo.pt-BR.gif: a scripted walkthrough (mock API, light
+# theme) recorded and turned into GIFs, in English and Portuguese. Needs ffmpeg. Dark theme:
+# DEMO_VARIANTS="en-US:dark pt-BR:dark" make demo-gif
 demo-gif:
 	cd web && npm run build && DEMO_VARIANTS="$(DEMO_VARIANTS)" npm run demo-gif
