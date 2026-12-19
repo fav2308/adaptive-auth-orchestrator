@@ -62,6 +62,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     when the score cannot be replayed; the customer's history lists earlier decisions with
     verdicts; the verdict is recorded only from a confirmation dialog (⌘/Ctrl+Enter opens it)
     and the next case opens afterwards, with the confirmation of the one just recorded
+  - Dashboard redesign, step D4a: decision explorer API (ADR-0045). New decisions record
+    `timings_ms` per stage (enrichment, scoring, policy, rules, shadow); `GET /ops/decisions`
+    searches decisions by use case, outcome, consumer, cost center, reason code, score and
+    time, most recent first with keyset pages; `GET /ops/decisions/{event_id}/trace` shows the
+    decision stage by stage with time and billed cost per step (provider calls, rules, factor
+    estimate, shadow). Analyst and FinOps; no subject or device id
 - Phase 3 (done):
   - SYNTHETIC lake generator (ADR-0013): seeded `auth_events` with signals and ground-truth
     fraud labels (account takeover, SIM swap, mule account, credit abuse), Parquet partitioned by

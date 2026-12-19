@@ -278,3 +278,46 @@ def test_case_score_breakdown_and_subject_history() -> None:
     unknown = client.get(f"/ops/reviews/{uuid4()}/history", headers=_as(ANALYST))
     assert unknown.status_code == 404
     assert unknown.json()["error"] == "CASE_NOT_FOUND"
+
+
+def test_decision_explorer_for_both_roles() -> None:
+    runtime = _runtime()
+    held = _held_pix(runtime)
+    client = TestClient(create_app(runtime))
+
+    for operator in (ANALYST, FINOPS):
+        page = client.get("/ops/decisions?use_case=pix", headers=_as(operator))
+        assert page.status_code == 200
+        items = page.json()["items"]
+        assert items[0]["event_id"] == held
+        assert "subject_id" not in items[0]
+    review = client.get("/ops/decisions?outcome=manual_review&limit=1", headers=_as(ANALYST)).json()
+    assert [i["event_id"] for i in review["items"]] == [held]
+    assert review["next_before"] is None
+
+    trace = client.get(f"/ops/decisions/{held}/trace", headers=_as(FINOPS))
+    assert trace.status_code == 200
+    body = trace.json()
+    assert body["outcome"] == "manual_review"
+    assert [s["stage"] for s in body["stages"]][:4] == ["enrichment", "scoring", "policy", "rules"]
+    assert body["measured_ms"] is not None
+    assert "subj-" not in trace.text and "dev-synthetic" not in trace.text
+
+
+def test_decision_explorer_rejects_bad_queries() -> None:
+    client = TestClient(create_app(_runtime()))
+    assert client.get("/ops/decisions").status_code == 401
+    bad = [
+        "min_score=90&max_score=10",
+        "since=2026-12-18T00:00:00Z&until=2026-12-17T00:00:00Z",
+        "since=2026-12-18T00:00:00",
+        "reason_code=drop table",
+        "limit=0",
+        "limit=201",
+        "before=0",
+    ]
+    for query in bad:
+        assert client.get(f"/ops/decisions?{query}", headers=_as(ANALYST)).status_code == 422, query
+    missing = client.get(f"/ops/decisions/{uuid4()}/trace", headers=_as(ANALYST))
+    assert missing.status_code == 404
+    assert missing.json()["error"] == "DECISION_NOT_FOUND"

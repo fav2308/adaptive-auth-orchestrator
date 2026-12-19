@@ -7,13 +7,16 @@ Thin: authentication and role checks here, everything else in application servic
 import csv
 import io
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from orchestrator.application.auth import OperatorAuthenticator
+from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.inspection import AgentCostReport
 from orchestrator.application.operations import (
     CaseDetail,
@@ -26,6 +29,10 @@ from orchestrator.application.operations import (
 )
 from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.case_history import DEFAULT_LIMIT, MAX_LIMIT, CaseHistory
+from orchestrator.domain.decision_search import DEFAULT_LIMIT as PAGE_DEFAULT
+from orchestrator.domain.decision_search import MAX_LIMIT as PAGE_MAX
+from orchestrator.domain.decision_search import DecisionPage, DecisionQuery
+from orchestrator.domain.decision_trace import DecisionTrace
 from orchestrator.domain.operator import Operator, OperatorRole, authorize
 from orchestrator.domain.primitives import Identifier
 from orchestrator.domain.review import Verdict
@@ -73,6 +80,7 @@ async def me(operator: AuthenticatedOperator) -> OperatorView:
 
 Finops = Annotated[Operator, Depends(require_role(OperatorRole.FINOPS))]
 Analyst = Annotated[Operator, Depends(require_role(OperatorRole.ANALYST))]
+AnyRole = Annotated[Operator, Depends(require_role(OperatorRole.ANALYST, OperatorRole.FINOPS))]
 IdempotencyKey = Annotated[Identifier, Header(alias="Idempotency-Key")]
 _PERIOD = r"^\d{4}-(0[1-9]|1[0-2])$"
 
@@ -206,3 +214,59 @@ async def record_verdict(
     )
     response.headers["Idempotent-Replayed"] = "true" if result.replayed else "false"
     return VerdictResult.model_validate(result.response)
+
+
+def _explorer(request: Request) -> DecisionExplorer:
+    explorer: DecisionExplorer = request.app.state.explorer
+    return explorer
+
+
+Explorer = Annotated[DecisionExplorer, Depends(_explorer)]
+_SLUG = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
+_CODE = r"^[A-Z0-9_]{1,64}$"
+
+
+@router.get(
+    "/decisions",
+    response_model=DecisionPage,
+    summary="Search decisions, most recent first (analyst and FinOps)",
+)
+async def search_decisions(
+    _: AnyRole,
+    explorer: Explorer,
+    use_case: Annotated[str | None, Query(pattern=_SLUG)] = None,
+    outcome: Annotated[str | None, Query(pattern=_SLUG)] = None,
+    consumer_id: Annotated[str | None, Query(pattern=_SLUG)] = None,
+    cost_center: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_.-]{1,64}$")] = None,
+    reason_code: Annotated[str | None, Query(pattern=_CODE)] = None,
+    min_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    max_score: Annotated[int | None, Query(ge=0, le=100)] = None,
+    since: Annotated[datetime | None, Query()] = None,
+    until: Annotated[datetime | None, Query()] = None,
+    before: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=PAGE_MAX)] = PAGE_DEFAULT,
+) -> DecisionPage:
+    try:
+        query = DecisionQuery(
+            use_case=use_case,
+            outcome=outcome,
+            consumer_id=consumer_id,
+            cost_center=cost_center,
+            reason_code=reason_code,
+            min_score=min_score,
+            max_score=max_score,
+            since=since,
+            until=until,
+        )
+    except ValidationError as exc:  # crossed ranges, or a time without a zone: 422
+        raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from exc
+    return await explorer.search(query, before=before, limit=limit)
+
+
+@router.get(
+    "/decisions/{event_id}/trace",
+    response_model=DecisionTrace,
+    summary="One decision step by step, with latency and cost (analyst and FinOps)",
+)
+async def decision_trace(event_id: UUID, _: AnyRole, explorer: Explorer) -> DecisionTrace:
+    return await explorer.trace(event_id)

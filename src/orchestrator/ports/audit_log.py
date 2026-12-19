@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from orchestrator.domain.audit import AuditEntry
+from orchestrator.domain.decision_search import DecisionQuery
 
 
 class AuditLog(Protocol):
@@ -34,4 +35,11 @@ class AuditLog(Protocol):
         self, subject_id: str, *, type: str = "decision", limit: int = 50
     ) -> tuple[AuditEntry, ...]:
         """Most recent entries of ``type`` whose event is of ``subject_id`` (ADR-0044)."""
+        ...
+
+    async def decisions(
+        self, query: DecisionQuery, *, before: int | None = None, limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        """Decision entries matching ``query`` with a sequence below ``before``, most recent
+        first (ADR-0045)."""
         ...

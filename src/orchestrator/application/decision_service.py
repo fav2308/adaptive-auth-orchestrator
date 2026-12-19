@@ -142,6 +142,8 @@ class DecisionService:
 
     async def _decide(self, event: AuthEvent, consumer: Consumer) -> dict[str, JsonValue]:
         started = time.perf_counter()
+        # Per-stage wall time for the decision trace (ADR-0045); measured, never decided on.
+        clock = _StageClock(started)
         store = self.feature_store
         features = asyncio.create_task(self._features(store, event)) if store is not None else None
         try:
@@ -150,10 +152,13 @@ class DecisionService:
             if features is not None:
                 features.cancel()
             raise
+        clock.lap("enrichment")
         assessment = score(event, enrichment.signals, self.scoring_rules)
+        clock.lap("scoring")
         policies = self.policies.current()
         override = consumer.override_for(event.context.use_case)
         policy_result = evaluate(event, assessment, policies.active, override=override)
+        clock.lap("policy")
         shadow_score = (
             _shadow_score(
                 event,
@@ -178,11 +183,13 @@ class DecisionService:
             lookups,
             live=True,
         )
+        clock.lap("rules")
         decision, choice = active.decision, active.choice
         cost_events = (*enrichment.cost_events, *active.cost_events)
         shadow = await self._shadow(
             event, assessment, policies, override, enrichment.signals, lookups, decision
         )
+        clock.lap("shadow")
         enrichment_cost = sum((c.cost_brl for c in cost_events), Decimal(0)).quantize(
             Decimal("0.0001")
         )
@@ -243,6 +250,7 @@ class DecisionService:
                 "review_deadline": deadline,
                 "consumer_version": consumer.version,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
+                "timings_ms": clock.laps,
             },
             timestamp=now,
             challenge=challenge,
@@ -618,6 +626,19 @@ class _Lookups:
         if self._face is None:
             self._face = await self.service.enricher.face_enrollment(self.event)
         return self._face
+
+
+class _StageClock:
+    """Milliseconds spent in each stage since the previous lap, to three decimals."""
+
+    def __init__(self, started: float) -> None:
+        self._last = started
+        self.laps: dict[str, JsonValue] = {}
+
+    def lap(self, stage: str) -> None:
+        now = time.perf_counter()
+        self.laps[stage] = round((now - self._last) * 1000, 3)
+        self._last = now
 
 
 def _face_section(lookup: FaceEnrollmentResult) -> dict[str, JsonValue]:

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import case, func, insert, select, text, tuple_
+from sqlalchemy import Integer, case, func, insert, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -29,6 +29,7 @@ from orchestrator.domain.budget import (
 from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
+from orchestrator.domain.decision_search import DecisionQuery
 from orchestrator.domain.enums import AssuranceLevel
 from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 from orchestrator.domain.showback import ShowbackLine
@@ -292,6 +293,44 @@ class PostgresAuditLog:
         )
         async with self._engine.connect() as conn:
             return tuple(_audit_from_row(r) for r in await conn.execute(query))
+
+    async def decisions(
+        self, query: DecisionQuery, *, before: int | None = None, limit: int = 50
+    ) -> tuple[AuditEntry, ...]:
+        # Mirrors decision_search.matches; walks the primary key backwards from ``before``.
+        payload = audit_event.c.payload
+        context = payload["event"]["context"]
+        decision = payload["decision"]
+        score = payload["assessment"]["score"].astext.cast(Integer)
+        conditions = [audit_event.c.type == "decision"]
+        if before is not None:
+            conditions.append(audit_event.c.sequence < before)
+        for value, column in (
+            (query.use_case, context["use_case"].astext),
+            (query.consumer_id, context["consumer_id"].astext),
+            (query.cost_center, context["cost_center"].astext),
+            (query.outcome, decision["outcome"].astext),
+        ):
+            if value is not None:
+                conditions.append(column == value)
+        if query.reason_code is not None:
+            conditions.append(decision["reason_codes"].contains([query.reason_code]))
+        if query.min_score is not None:
+            conditions.append(score >= query.min_score)
+        if query.max_score is not None:
+            conditions.append(score <= query.max_score)
+        if query.since is not None:
+            conditions.append(audit_event.c.timestamp >= query.since)
+        if query.until is not None:
+            conditions.append(audit_event.c.timestamp < query.until)
+        statement = (
+            select(audit_event)
+            .where(*conditions)
+            .order_by(audit_event.c.sequence.desc())
+            .limit(limit)
+        )
+        async with self._engine.connect() as conn:
+            return tuple(_audit_from_row(r) for r in await conn.execute(statement))
 
 
 class PostgresCostLedger:

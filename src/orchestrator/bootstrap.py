@@ -91,6 +91,7 @@ from orchestrator.agents.runtime import AgentRunner
 from orchestrator.application.auth import Authenticator, OperatorAuthenticator
 from orchestrator.application.challenge_service import LOCK_TTL, ChallengeService
 from orchestrator.application.clock import utc_now
+from orchestrator.application.decision_explorer import DecisionExplorer
 from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
@@ -140,6 +141,8 @@ class Runtime:
     operators: OperatorAuthenticator
     #: FinOps view of every cost center (ADR-0039).
     finops: FinopsService
+    #: Decision explorer and trace for operators (ADR-0045).
+    explorer: DecisionExplorer
     #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
     explanations: ExplanationService | None = None
     #: Review status for consumers (ADR-0034); ``None`` without a review store: 503.
@@ -368,6 +371,7 @@ def build_runtime(
         # Likewise the SYNTHETIC demo operator keys (ADR-0038).
         operators=OperatorAuthenticator(keys=operator_keys or demo_operator_key_store()),
         finops=FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store),
+        explorer=DecisionExplorer(audit=audit_log, costs=cost_ledger),
         explanations=(
             ExplanationService(audit=audit_log, runner=runner, store=agent_store)
             if runner is not None and agent_store is not None
