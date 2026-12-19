@@ -14,6 +14,7 @@ import type { Locale, Messages } from "@/i18n/messages";
 import { ptBR } from "@/i18n/pt-BR";
 import type { OperatorRole } from "@/lib/ops";
 import { GuidedTour, presentSteps, type TourLabels } from "@/tour/GuidedTour";
+import { EVENTS } from "@/shortcuts/keys";
 import { hasSeen, markSeen } from "@/tour/seen";
 import {
   anchorSelector,
@@ -259,16 +260,29 @@ describe("GuidedTour", () => {
 });
 
 describe("PageBar", () => {
-  it("offers the tour only where the screen has one", () => {
+  it("offers the tour only where the screen has one, and the shortcuts everywhere", () => {
+    const tourButton = (name: string) => screen.queryByRole("button", { name });
     const { unmount } = render(
       <PageBar crumbs={[{ label: "Showback" }]} tour={{ role: "finops", screen: "showback" }} t={ptBR} />,
     );
-    expect(screen.getByRole("button", { name: "Abrir o tour guiado desta tela" })).toBeInTheDocument();
+    expect(tourButton("Abrir o tour guiado desta tela")).toBeInTheDocument();
+    expect(tourButton("Atalhos de teclado")).toBeInTheDocument();
     unmount();
-    render(<PageBar crumbs={[{ label: "Glossary" }]} t={enUS} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    const glossary = render(<PageBar crumbs={[{ label: "Glossary" }]} t={enUS} />);
+    expect(tourButton("Open the guided tour of this screen")).not.toBeInTheDocument();
+    expect(tourButton("Keyboard shortcuts")).toBeInTheDocument();
+    glossary.unmount();
     render(<PageBar crumbs={[{ label: "x" }]} tour={{ role: "finops", screen: "case" }} t={enUS} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(tourButton("Open the guided tour of this screen")).not.toBeInTheDocument();
+  });
+
+  it("opens the tour when asked by the t shortcut or the palette", () => {
+    render(<PageBar crumbs={[{ label: "Showback" }]} tour={{ role: "finops", screen: "showback" }} t={ptBR} />);
+    drive.mockClear();
+    act(() => {
+      window.dispatchEvent(new Event(EVENTS.tour));
+    });
+    expect(drive).toHaveBeenCalledOnce();
   });
 });
 

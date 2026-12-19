@@ -28,6 +28,10 @@ lilac for what an agent wrote). Themes: dark (default), light and system, in the
 `aao_theme`. The sidebar lives in the root layout; a page starts with `<PageBar>` (breadcrumb
 and the tour button).
 
+**Palette and shortcuts** (ADR-0043): ⌘K / Ctrl+K and `?`. Key mapping in
+`src/shortcuts/keys.ts`; a page marks what a key presses with `data-hotkey`. A shortcut never
+records a verdict.
+
 **Guided tour** (ADR-0041): each screen has a tour per role, defined in `src/tour/tours.ts`.
 Its steps point at `data-tour` markers; the unit tests fail if a marker is missing. When a
 tour's content changes, bump `TOUR_VERSION` so everyone sees it once more.

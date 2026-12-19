@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { Messages } from "@/i18n/messages";
 import type { OperatorRole } from "@/lib/ops";
+import { ShortcutsButton } from "@/shortcuts/buttons";
 import { GuidedTour } from "@/tour/GuidedTour";
 import { tourLabels, tourSteps, tourStorageKey, type TourScreen } from "@/tour/tours";
 
@@ -38,14 +39,17 @@ export function PageBar({ crumbs, tour, t }: Props) {
           })}
         </ol>
       </nav>
-      {tour && steps.length > 0 && (
-        <GuidedTour
-          key={`${tour.screen}-${tour.role}`}
-          storageKey={tourStorageKey(tour.role, tour.screen)}
-          steps={steps}
-          labels={tourLabels(t)}
-        />
-      )}
+      <div className="pagebar__actions">
+        <ShortcutsButton label={t.shortcuts.button} />
+        {tour && steps.length > 0 && (
+          <GuidedTour
+            key={`${tour.screen}-${tour.role}`}
+            storageKey={tourStorageKey(tour.role, tour.screen)}
+            steps={steps}
+            labels={tourLabels(t)}
+          />
+        )}
+      </div>
     </div>
   );
 }

@@ -65,6 +65,10 @@ describe("Sidebar", () => {
     expect(screen.getByText("SINTÉTICO")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Idioma" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Tema" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Buscar/ })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+K Meta+K",
+    );
   });
 
   it("still renders without an operator (the API is down)", () => {

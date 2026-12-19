@@ -37,13 +37,15 @@ export function VerdictForm({ eventId, idempotencyKey, operatorId, recommendatio
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <fieldset>
         <legend>{t.verdict.legend}</legend>
-        {VERDICTS.map((verdict) => (
+        {VERDICTS.map((verdict, index) => (
           <label key={verdict} className={`choice choice--${verdict}`}>
             <input
               type="radio"
               name="verdict"
               value={verdict}
               required
+              data-hotkey={String(index + 1)}
+              aria-keyshortcuts={String(index + 1)}
               onChange={() => setChosen(verdict)}
             />
             <span className="choice__text">
@@ -53,6 +55,9 @@ export function VerdictForm({ eventId, idempotencyKey, operatorId, recommendatio
             {recommendation === verdict && (
               <span className="choice__ai">{t.verdict.suggested}</span>
             )}
+            <kbd className="kbd" aria-hidden="true">
+              {index + 1}
+            </kbd>
           </label>
         ))}
       </fieldset>

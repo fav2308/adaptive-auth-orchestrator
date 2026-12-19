@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 
 import { setTheme } from "./actions";
-import { THEMES, type Theme } from "./theme";
+import { applyTheme, THEMES, type Theme } from "./theme";
 
 const ICON: Record<Theme, IconName> = { dark: "moon", light: "sun", system: "monitor" };
 
@@ -21,7 +21,7 @@ export function ThemeSwitch({ theme, labels }: Props) {
 
   // Apply the choice to the page at once; the cookie makes the next server render agree.
   useEffect(() => {
-    document.documentElement.dataset.theme = current;
+    applyTheme(current);
   }, [current]);
 
   function choose(next: Theme) {

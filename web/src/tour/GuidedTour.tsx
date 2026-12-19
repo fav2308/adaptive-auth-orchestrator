@@ -5,6 +5,7 @@ import "driver.js/dist/driver.css";
 import { useCallback, useEffect } from "react";
 
 import { Icon } from "@/components/Icon";
+import { EVENTS } from "@/shortcuts/keys";
 
 import { hasSeen, markSeen } from "./seen";
 import { anchorSelector, type TourStep } from "./tours";
@@ -68,6 +69,12 @@ export function GuidedTour({ storageKey, steps, labels }: Props) {
     tour.drive();
   }, [steps, labels, storageKey]);
 
+  // The "t" shortcut and the palette's "open the tour" command (ADR-0043).
+  useEffect(() => {
+    window.addEventListener(EVENTS.tour, start);
+    return () => window.removeEventListener(EVENTS.tour, start);
+  }, [start]);
+
   useEffect(() => {
     if (hasSeen(storageKey)) return;
     const timer = window.setTimeout(start, AUTO_START_MS);
@@ -81,6 +88,7 @@ export function GuidedTour({ storageKey, steps, labels }: Props) {
       onClick={start}
       aria-label={labels.startLabel}
       data-tour="tour-button"
+      aria-keyshortcuts="T"
     >
       <Icon name="play" size={14} /> {labels.start}
     </button>

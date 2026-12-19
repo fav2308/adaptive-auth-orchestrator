@@ -79,7 +79,12 @@ function PeriodNav({
   const next = shiftPeriod(period, 1);
   return (
     <div className="period" data-tour="period">
-      <Link className="button button--ghost" href={`/showback?period=${shiftPeriod(period, -1)}`}>
+      <Link
+        className="button button--ghost"
+        href={`/showback?period=${shiftPeriod(period, -1)}`}
+        data-hotkey="["
+        aria-keyshortcuts="["
+      >
         <Icon name="arrowLeft" size={14} />
         <span className="sr-only">{t.showback.period.previous}</span>
       </Link>
@@ -87,7 +92,12 @@ function PeriodNav({
         {formatPeriod(period, locale)}
       </span>
       {next <= currentPeriod ? (
-        <Link className="button button--ghost" href={`/showback?period=${next}`}>
+        <Link
+          className="button button--ghost"
+          href={`/showback?period=${next}`}
+          data-hotkey="]"
+          aria-keyshortcuts="]"
+        >
           <Icon name="arrowRight" size={14} />
           <span className="sr-only">{t.showback.period.next}</span>
         </Link>
@@ -208,7 +218,7 @@ function CostCenterCard({
   const unit =
     report.business_unit === UNREGISTERED ? t.showback.budget.unregistered : report.business_unit;
   return (
-    <li className="card center" data-cost-center={report.cost_center}>
+    <li className="card center" id={`cc-${report.cost_center}`} data-cost-center={report.cost_center}>
       <div className="center__head">
         <h3>{report.cost_center}</h3>
         <span className="muted">{unit}</span>

@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { getI18n } from "@/i18n/server";
 import { attempt } from "@/lib/ops";
 import { currentOperator } from "@/lib/session";
+import { CommandCenter } from "@/shortcuts/CommandCenter";
 import { getTheme } from "@/theme/server";
 
 import "./globals.css";
@@ -39,6 +40,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             {children}
           </main>
         </div>
+        <CommandCenter
+          role={operator.ok ? operator.value.role : null}
+          locale={locale}
+          labels={{
+            nav: t.nav,
+            palette: t.palette,
+            shortcuts: t.shortcuts,
+            switchTo: t.language.switchTo,
+          }}
+        />
       </body>
     </html>
   );

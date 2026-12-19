@@ -74,6 +74,7 @@ export function ReviewQueue({ cases, now, recorded, t, locale }: Props) {
                   <tr key={item.event_id} className={`row row--${deadline.state}`}>
                     <td>
                       <Link
+                        data-row-link
                         href={`/reviews/${item.event_id}`}
                         aria-label={`${t.reviews.open} ${shortId(item.event_id)}`}
                       >
