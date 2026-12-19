@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator.adapters.agent_store_postgres import PostgresAgentStore
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyStore
 from orchestrator.adapters.consumer_registry_postgres import PostgresConsumerRegistry
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
@@ -16,6 +17,7 @@ from orchestrator.adapters.postgres_store import (
     PostgresDecisionJournal,
 )
 from orchestrator.adapters.price_catalog_postgres import PostgresPriceCatalog
+from orchestrator.adapters.review_store_postgres import PostgresReviewStore
 from orchestrator.bootstrap import app_runtime, build_decision_service
 from orchestrator.config import Settings, get_settings
 from orchestrator.infra.db import async_url
@@ -77,6 +79,9 @@ async def test_postgres_and_redis_runtime_wiring_is_lazy(
         assert isinstance(runtime.authenticator.keys, PostgresApiKeyStore)
         assert isinstance(runtime.operators.keys, PostgresOperatorKeyStore)
         assert isinstance(runtime.decisions.policies, PostgresPolicyRegistry)
+        assert isinstance(runtime.finops.agents, PostgresAgentStore)
+        assert runtime.review_desk is not None
+        assert isinstance(runtime.review_desk.reviews.reviews, PostgresReviewStore)
 
 
 @pytest.mark.parametrize("empty", ["prices catalog", "consumers registry"])

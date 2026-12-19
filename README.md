@@ -75,7 +75,11 @@ role: `analyst` (review queue) or `finops` (spend of every cost center). See ADR
 python -m orchestrator.cli operators create --operator ana --role analyst --approved-by po
 OP_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000   # public, SYNTHETIC, local only
 curl localhost:8000/ops/me -H "Authorization: Bearer $OP_KEY"
+curl 'localhost:8000/ops/showback?format=csv' -H "Authorization: Bearer $OP_KEY"
 ```
+Analysts (`aaop_demoanalyst_demo-analyst-synthetic-not-secret-000`) use `GET /ops/reviews`,
+`GET /ops/reviews/{event_id}`, `POST .../opinion` and `POST .../verdict` (both with an
+`Idempotency-Key`). The agent suggests; the analyst decides (ADR-0039).
 
 ### Try a decision
 Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).

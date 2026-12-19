@@ -3,11 +3,13 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from orchestrator.agents.case_review import CaseNotFoundError, OpinionUnavailableError
 from orchestrator.agents.explainer import (
     DecisionNotFoundError,
     ExplainerDisabledError,
     ExplanationUnavailableError,
 )
+from orchestrator.application.operations import OpinionDisabledError
 from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.api_key import AuthenticationError
 from orchestrator.domain.audit import DuplicateEntryError
@@ -97,6 +99,26 @@ async def _review_status_unavailable(_: Request, exc: Exception) -> JSONResponse
     return _error(503, exc.code, str(exc))
 
 
+async def _case_not_found(_: Request, exc: Exception) -> JSONResponse:
+    """No pending case: unknown event, not a manual review, or already reviewed."""
+    if not isinstance(exc, CaseNotFoundError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(404, CaseNotFoundError.code, str(exc))
+
+
+async def _opinion_disabled(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, OpinionDisabledError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(503, exc.code, exc.message)
+
+
+async def _opinion_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    """The agent run did not complete (recorded with its status); nothing was decided."""
+    if not isinstance(exc, OpinionUnavailableError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(503, "OPINION_UNAVAILABLE", str(exc))
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)
@@ -109,3 +131,6 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ExplanationUnavailableError, _explanation_unavailable)
     app.add_exception_handler(ExplainerDisabledError, _explainer_disabled)
     app.add_exception_handler(ReviewStatusUnavailableError, _review_status_unavailable)
+    app.add_exception_handler(CaseNotFoundError, _case_not_found)
+    app.add_exception_handler(OpinionDisabledError, _opinion_disabled)
+    app.add_exception_handler(OpinionUnavailableError, _opinion_unavailable)

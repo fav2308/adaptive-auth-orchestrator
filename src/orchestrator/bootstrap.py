@@ -80,7 +80,7 @@ from orchestrator.adapters.simulators import (
 )
 from orchestrator.adapters.sla_catalog_file import select_sla, shipped_sla_catalogs
 from orchestrator.agents.case_review import AGENT as CASE_REVIEWER
-from orchestrator.agents.case_review import template_opinion
+from orchestrator.agents.case_review import CaseReviewService, template_opinion
 from orchestrator.agents.explainer import AGENT as EXPLAINER
 from orchestrator.agents.explainer import ExplanationService, template_answer
 from orchestrator.agents.pattern_investigator import AGENT as PATTERN_INVESTIGATOR
@@ -95,6 +95,7 @@ from orchestrator.application.decision_service import DecisionService
 from orchestrator.application.enrichment import Enricher
 from orchestrator.application.inspection import InspectionService
 from orchestrator.application.llm_gateway import LlmGateway
+from orchestrator.application.operations import FinopsService, ReviewDesk
 from orchestrator.application.review_status import ReviewStatusService
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
@@ -137,10 +138,14 @@ class Runtime:
     showback: ShowbackService
     #: Operators of the dashboard (ADR-0038): their own keys, with a role.
     operators: OperatorAuthenticator
+    #: FinOps view of every cost center (ADR-0039).
+    finops: FinopsService
     #: ``None`` when ``llm_backend`` is ``off``: the explanation endpoint answers 503.
     explanations: ExplanationService | None = None
     #: Review status for consumers (ADR-0034); ``None`` without a review store: 503.
     reviews: ReviewStatusService | None = None
+    #: Review queue for analysts (ADR-0039); ``None`` without review or agent store: 503.
+    review_desk: ReviewDesk | None = None
 
 
 #: Storage handles: audit log, cost ledger, journal (atomic writer) and challenge reads.
@@ -331,6 +336,11 @@ def build_runtime(
             night_minutes=settings.pix_review_deadline_night_minutes,
         ),
     )
+    if reviews is None and isinstance(audit_log, InMemoryAuditLog):
+        # In memory, a review store over the same audit log as the decisions.
+        reviews = InMemoryReviewStore(audit_log)
+    review_store = reviews
+    runner = _agent_runner(settings, llm, agent_store, journal, prices, consumers)
     return Runtime(
         decisions=decisions,
         challenges=_challenge_service(
@@ -357,17 +367,32 @@ def build_runtime(
         showback=ShowbackService(costs=cost_ledger, consumers=consumers),
         # Likewise the SYNTHETIC demo operator keys (ADR-0038).
         operators=OperatorAuthenticator(keys=operator_keys or demo_operator_key_store()),
-        explanations=_explanations(
-            settings, llm, agent_store, audit_log, journal, prices, consumers
+        finops=FinopsService(costs=cost_ledger, consumers=consumers, agents=agent_store),
+        explanations=(
+            ExplanationService(audit=audit_log, runner=runner, store=agent_store)
+            if runner is not None and agent_store is not None
+            else None
         ),
-        reviews=_review_status(audit_log, reviews),
+        reviews=_review_status(audit_log, review_store),
+        review_desk=(
+            ReviewDesk(
+                reviews=CaseReviewService(
+                    audit=audit_log,
+                    reviews=review_store,
+                    store=agent_store,
+                    consumers=consumers,
+                    runner=runner,
+                ),
+                idempotency=idem,
+            )
+            if review_store is not None and agent_store is not None
+            else None
+        ),
     )
 
 
 def _review_status(audit_log: AuditLog, reviews: ReviewStore | None) -> ReviewStatusService | None:
-    """Over the same audit log as the decisions; in memory, a store over that log."""
-    if reviews is None and isinstance(audit_log, InMemoryAuditLog):
-        reviews = InMemoryReviewStore(audit_log)
+    """Over the same audit log as the decisions."""
     return ReviewStatusService(audit=audit_log, reviews=reviews) if reviews else None
 
 
@@ -413,24 +438,21 @@ def llm_tracer(settings: Settings) -> LangfuseTracer | None:
     )
 
 
-def _explanations(
+def _agent_runner(
     settings: Settings,
     llm: LlmClient | None,
     agent_store: AgentStore | None,
-    audit_log: AuditLog,
     journal: DecisionJournal,
     prices: PriceCatalog,
     consumers: ConsumerRegistry,
-) -> ExplanationService | None:
+) -> AgentRunner | None:
+    """One runner for the API's agents (explainer, case reviewer); ``None`` without an LLM."""
     llm = llm or llm_client(settings)
     if llm is None:
         return None
     if agent_store is None:
-        if not isinstance(audit_log, InMemoryAuditLog):
-            msg = "an agent store is required with persistent storage"
-            raise ValueError(msg)
-        # Same audit log as the journal: one hash chain for LLM calls and agent runs.
-        agent_store = InMemoryAgentStore(audit_log)
+        msg = "an agent store is required with persistent storage"
+        raise ValueError(msg)
     gateway = LlmGateway(
         client=llm,
         consumers=consumers,
@@ -440,11 +462,7 @@ def _explanations(
         tracer=llm_tracer(settings),
         tracer_timeout_s=settings.langfuse_timeout_s,
     )
-    return ExplanationService(
-        audit=audit_log,
-        runner=AgentRunner(gateway=gateway, store=agent_store),
-        store=agent_store,
-    )
+    return AgentRunner(gateway=gateway, store=agent_store)
 
 
 def build_decision_service(
