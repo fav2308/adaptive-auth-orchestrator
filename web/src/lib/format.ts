@@ -32,3 +32,21 @@ export function formatNumber(value: string | number, locale: Locale, maxFraction
     value as number,
   );
 }
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+];
+
+/** "em 25 minutos" / "in 25 minutes", "há 2 horas" / "2 hours ago", from `now`. */
+export function formatRelative(iso: string, now: Date, locale: Locale): string {
+  const diff = new Date(iso).getTime() - now.getTime();
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  for (const [unit, ms] of UNITS) {
+    if (Math.abs(diff) >= ms || unit === "minute") {
+      return formatter.format(Math.trunc(diff / ms), unit);
+    }
+  }
+  return formatter.format(0, "minute"); // unreachable: minute is the last unit
+}

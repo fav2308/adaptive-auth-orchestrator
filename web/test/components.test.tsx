@@ -45,7 +45,9 @@ describe("RoleHome", () => {
     expect(screen.getByText("Operador ana")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Fila de revisão" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Showback" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Em breve")).toHaveLength(2); // screens of step 5
+    const links = screen.getAllByRole("link", { name: "Abrir" }).map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["/reviews", "/reviews"]);
+    expect(screen.queryByText("Em breve")).not.toBeInTheDocument();
   });
 
   it("shows FinOps screens in English", () => {

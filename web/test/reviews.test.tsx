@@ -1,0 +1,171 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { RoleNav } from "@/components/RoleNav";
+import { CaseView } from "@/components/reviews/CaseView";
+import { ReviewQueue } from "@/components/reviews/ReviewQueue";
+import { enUS } from "@/i18n/en-US";
+import { ptBR } from "@/i18n/pt-BR";
+import { reasonText } from "@/i18n/reason-codes";
+import { deadlineOf } from "@/lib/deadline";
+import { formatRelative } from "@/lib/format";
+
+import { caseDetail, caseSummary, EVENT_ID, OPINION, OTHER_EVENT_ID } from "./fixtures";
+
+vi.mock("@/app/reviews/actions", () => ({
+  requestOpinion: vi.fn(async () => ({ error: null })),
+  recordVerdict: vi.fn(async () => ({ error: null })),
+}));
+
+const NOW = new Date("2026-12-17T13:05:00Z");
+const KEYS = { opinion: "key-opinion-0001", verdict: "key-verdict-0001" };
+
+describe("deadlines", () => {
+  it("formats the time left or past in each language", () => {
+    expect(formatRelative("2026-12-17T13:30:00Z", NOW, "pt-BR")).toBe("em 25 minutos");
+    expect(formatRelative("2026-12-17T13:30:00Z", NOW, "en-US")).toBe("in 25 minutes");
+    expect(formatRelative("2026-12-17T11:00:00Z", NOW, "en-US")).toBe("2 hours ago");
+    expect(formatRelative("2026-12-15T13:05:00Z", NOW, "pt-BR")).toBe("anteontem");
+    expect(formatRelative("2026-12-17T13:05:20Z", NOW, "en-US")).toBe("this minute");
+  });
+
+  it("follows the API on whether the deadline passed", () => {
+    expect(deadlineOf(null, false, NOW, "en-US", enUS)).toEqual({ state: "none", text: "No deadline" });
+    expect(deadlineOf("2026-12-17T13:30:00Z", false, NOW, "en-US", enUS)).toEqual({
+      state: "due",
+      text: "due in 25 minutes",
+    });
+    // A drifting clock does not contradict the API: passed is what the API says.
+    expect(deadlineOf("2026-12-17T13:06:00Z", true, NOW, "pt-BR", ptBR).state).toBe("passed");
+  });
+});
+
+describe("reason codes", () => {
+  it("uses the API glossary in Portuguese and the translation in English", () => {
+    const glossary = { NEW_ACCOUNT_PIX_LIMIT: "texto da API" };
+    expect(reasonText("NEW_ACCOUNT_PIX_LIMIT", "pt-BR", glossary)).toBe("texto da API");
+    expect(reasonText("NEW_ACCOUNT_PIX_LIMIT", "en-US", glossary)).toMatch(/^Recently opened/);
+    expect(reasonText("FUTURE_CODE", "en-US", { FUTURE_CODE: "novo" })).toBe("novo");
+    expect(reasonText("FUTURE_CODE", "pt-BR", {})).toBe("FUTURE_CODE");
+  });
+});
+
+describe("RoleNav", () => {
+  it("gives the analyst the review queue and not the showback", () => {
+    render(<RoleNav role="analyst" current="reviews" t={enUS} />);
+    expect(screen.getByRole("link", { name: "Review queue" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Showback" })).not.toBeInTheDocument();
+  });
+});
+
+describe("ReviewQueue", () => {
+  const cases = [
+    caseSummary(),
+    caseSummary({
+      event_id: OTHER_EVENT_ID,
+      use_case: "login",
+      review_deadline: null,
+      reason_codes: ["DEVICE_NEW", "GEO_IMPOSSIBLE"],
+      opinion: OPINION,
+    }),
+  ];
+
+  it("lists cases with deadline, reasons and the agent's suggestion", () => {
+    render(<ReviewQueue cases={cases} now={NOW} recorded={null} t={ptBR} locale="pt-BR" />);
+    const rows = within(screen.getByRole("table", { name: "Fila de revisão" })).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", `/reviews/${EVENT_ID}`);
+    expect(within(rows[1]!).getByText("vence em 25 minutos")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("Sem parecer")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText("Sem prazo")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText("GEO_IMPOSSIBLE")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(/Fraude · Média/)).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows a passed deadline in English", () => {
+    const late = caseSummary({ review_deadline: "2026-12-17T12:05:00Z", deadline_passed: true });
+    render(<ReviewQueue cases={[late]} now={NOW} recorded={null} t={enUS} locale="en-US" />);
+    expect(screen.getByText("Passed 1 hour ago")).toHaveClass("deadline--passed");
+  });
+
+  it("is empty when nothing waits and confirms a recorded verdict", () => {
+    const { rerender } = render(
+      <ReviewQueue cases={[]} now={NOW} recorded={{ eventId: EVENT_ID, late: false }} t={enUS} locale="en-US" />,
+    );
+    expect(screen.getByText("No case is waiting for a verdict.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Verdict recorded for event 3f1c2a9e.");
+    rerender(
+      <ReviewQueue cases={[]} now={NOW} recorded={{ eventId: EVENT_ID, late: true }} t={enUS} locale="en-US" />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(/after the deadline/);
+  });
+});
+
+describe("CaseView", () => {
+  function renderCase(detail = caseDetail(), locale: "pt-BR" | "en-US" = "pt-BR") {
+    const t = locale === "pt-BR" ? ptBR : enUS;
+    return render(
+      <CaseView detail={detail} operatorId="ana" now={NOW} keys={KEYS} t={t} locale={locale} />,
+    );
+  }
+
+  it("shows the facts, the reasons and a held Pix's deadline", () => {
+    renderCase();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("3f1c2a9e");
+    expect(screen.getByText(/Pix retido: o veredito precisa chegar até/)).toBeInTheDocument();
+    const facts = screen.getByRole("region", { name: "Fatos da decisão" });
+    expect(within(facts).getByText("Revisão manual")).toBeInTheDocument();
+    expect(within(facts).getByText("Alta")).toBeInTheDocument();
+    expect(within(facts).getByText(/R\$\s1\.500,00/)).toBeInTheDocument();
+    expect(within(facts).getByText("policy-v4")).toBeInTheDocument();
+    expect(screen.getByText(/o Pix fica retido para revisão manual/)).toBeInTheDocument();
+    expect(screen.getByText(/new_device/)).toBeInTheDocument();
+    expect(screen.getByText("Indisponível")).toBeInTheDocument();
+  });
+
+  it("offers to ask the agent when there is no opinion, with a server-made key", () => {
+    const { container } = renderCase();
+    expect(screen.getByRole("button", { name: "Pedir parecer ao agente" })).toBeInTheDocument();
+    const keys = [...container.querySelectorAll<HTMLInputElement>('input[name="idempotencyKey"]')];
+    expect(keys.map((input) => input.value)).toEqual([KEYS.opinion, KEYS.verdict]);
+  });
+
+  it("shows the opinion as a suggestion and never preselects the verdict", async () => {
+    renderCase(caseDetail({ opinion: OPINION }), "en-US");
+    const opinion = screen.getByRole("region", { name: "Agent opinion" });
+    expect(within(opinion).getByText("It is a suggestion with evidence. You decide.")).toBeInTheDocument();
+    expect(within(opinion).getByText("Fraud")).toBeInTheDocument();
+    expect(within(opinion).getByText("History")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ask the agent/ })).not.toBeInTheDocument();
+
+    const radios = screen.getAllByRole("radio");
+    expect(radios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(radios[0]).toBeRequired();
+    await userEvent.click(screen.getByRole("radio", { name: /Legitimate/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Different from the agent's recommendation");
+    await userEvent.click(screen.getByRole("radio", { name: /Fraud/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Same as the agent's recommendation");
+    expect(screen.getByText(/recorded with your operator id \(ana\)/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Notes/ })).toHaveAttribute("maxlength", "1000");
+  });
+
+  it("warns that a late verdict does not release the Pix", () => {
+    renderCase(caseDetail({ review_deadline: "2026-12-17T12:00:00Z", deadline_passed: true }), "en-US");
+    expect(screen.getByRole("alert")).toHaveTextContent(/does not release the Pix/);
+  });
+
+  it("translates reasons in English and shows a cached explanation", () => {
+    const detail = caseDetail({ review_deadline: null });
+    detail.explanation = {
+      summary: "Resumo",
+      factors: [{ reason_code: "NEW_ACCOUNT_PIX_LIMIT", text: "Fator" }],
+      next_step: "Próximo passo",
+    };
+    renderCase(detail, "en-US");
+    expect(screen.getByText(/^Recently opened account with Pix above/)).toBeInTheDocument();
+    expect(screen.getByText("Resumo")).toBeInTheDocument();
+    expect(screen.queryByText(/No explanation was generated/)).not.toBeInTheDocument();
+    expect(document.querySelector("[data-tour=case-deadline]")).toBeNull();
+  });
+});

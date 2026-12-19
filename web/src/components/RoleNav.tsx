@@ -3,14 +3,17 @@ import Link from "next/link";
 import type { Messages } from "@/i18n/messages";
 import type { OperatorRole } from "@/lib/ops";
 
-type Screen = "home" | "showback";
+export type Screen = "home" | "showback" | "reviews";
 
 const SCREENS: Record<OperatorRole, { id: Screen; href: string }[]> = {
   finops: [
     { id: "home", href: "/" },
     { id: "showback", href: "/showback" },
   ],
-  analyst: [{ id: "home", href: "/" }],
+  analyst: [
+    { id: "home", href: "/" },
+    { id: "reviews", href: "/reviews" },
+  ],
 };
 
 /** The screens of a role; the current one is marked for assistive technology. */
