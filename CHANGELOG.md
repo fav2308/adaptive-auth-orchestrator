@@ -3,7 +3,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-19
+## [0.1.0] - 2026-12-20
 First release. Release notes: [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).
 
 In short:
