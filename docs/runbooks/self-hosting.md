@@ -128,7 +128,9 @@ docker compose -f deploy/compose.yml --env-file deploy/.env exec -T postgres \
    - set the version in `pyproject.toml` and in `web/package.json` (with its lockfile);
    - move `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - date`;
    - write `docs/releases/vX.Y.Z.md`, which becomes the GitHub Release text.
-3. After it merges, tag `main`:
+3. After it merges, tag `main`. On github.com, Releases, "Draft a new release": a new tag
+   is created only when the release is published, so publish it; the workflow then fills in
+   the notes. From a terminal:
    ```bash
    git tag -a vX.Y.Z -m "vX.Y.Z"
    ```
