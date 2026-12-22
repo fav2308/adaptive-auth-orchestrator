@@ -3,6 +3,9 @@
 The source is every event table of the lake that exists: the SYNTHETIC history
 (``auth_events``) and the decisions exported from the orchestrator (``decisions``). Only
 behavioral columns are read; ground-truth ``label_*`` columns never feed a feature.
+
+Demo scenario events (``app_scenario`` set, ADR-0052 §3) are SYNTHETIC situations staged in
+the app: they never feed a feature, so neither the online store nor a backtest learns them.
 """
 
 import re
@@ -27,6 +30,8 @@ EVENT_SOURCES: tuple[str, ...] = ("auth_events", "decisions")
 _EVENT_COLUMNS = ("subject_id", "device_id", "use_case", "value_brl", "occurred_at")
 #: Context columns (ADR-0023); read as NULL from lakes written before they existed.
 _CONTEXT_COLUMNS = ("network_id", "geo_lat", "geo_lon")
+#: Set on demo scenario events (ADR-0052); absent in lakes written before it existed.
+SCENARIO_COLUMN = "app_scenario"
 
 _SUBJECT_DEVICES = """
 WITH ev AS ({events})
@@ -124,11 +129,14 @@ def events_query(connection: duckdb.DuckDBPyConnection) -> str:
     if not tables:
         msg = f"the lake has no event table ({', '.join(EVENT_SOURCES)})"
         raise FileNotFoundError(msg)
-    parts = [
-        f"SELECT {_select_list(_columns(connection, t))} FROM {t} "  # noqa: S608 - constants
-        "WHERE occurred_at >= $start AND occurred_at < $as_of"
-        for t in tables
-    ]
+    parts = []
+    for table in tables:
+        present = _columns(connection, table)
+        real_only = f" AND {SCENARIO_COLUMN} IS NULL" if SCENARIO_COLUMN in present else ""
+        parts.append(
+            f"SELECT {_select_list(present)} FROM {table} "  # noqa: S608 - constants
+            f"WHERE occurred_at >= $start AND occurred_at < $as_of{real_only}"
+        )
     return " UNION ALL ".join(parts)
 
 

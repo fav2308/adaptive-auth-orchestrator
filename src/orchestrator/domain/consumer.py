@@ -63,6 +63,9 @@ class Consumer(BaseModel):
     monthly_budget_brl: BRL
     active: bool = True
     policy_overrides: Mapping[UseCase, ConsumerPolicyOverride] = Field(default_factory=dict)
+    #: A SYNTHETIC demo consumer (ADR-0052 §3): the only kind for which simulator directives
+    #: of demo scenarios may ever apply. It changes nothing else.
+    demo: bool = False
     #: Registry version of this record and who approved it.
     version: int = Field(default=1, ge=1)
     approved_by: Identifier = "repository"

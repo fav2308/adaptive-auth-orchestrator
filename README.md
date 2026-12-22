@@ -105,7 +105,8 @@ Analysts (`aaop_demoanalyst_demo-analyst-synthetic-not-secret-000`) use `GET /op
 `Idempotency-Key`). The agent suggests; the analyst decides (ADR-0039).
 
 ### Try a decision
-Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`).
+Money is sent as a string. Consumers are synthetic (`cards-app`, `pix-app`, `registry-app`,
+and `bank-app`, the simulated bank app of Phase 5).
 The API key decides which consumer is calling. The demo keys are public and SYNTHETIC
 (`src/orchestrator/adapters/demo_profiles.py`). They are accepted only locally
 (`AAO_ENVIRONMENT=local`). Real keys come from
@@ -172,6 +173,18 @@ enters the decision or the audit trail, and is stored only sealed (AES-256-GCM) 
 index (HMAC-SHA256); people only ever see it masked, `***.456.789-**` (ADR-0051). Locally,
 fixed SYNTHETIC keys are used; any other environment needs `AAO_PII_ENCRYPTION_KEYS` and
 `AAO_PII_INDEX_KEY` (`python -m orchestrator.cli pii-key` prints a new key).
+
+### App signals (Phase 5)
+A bank app's backend may add `app_signals` (`app-signals-v1`, ADR-0052) to a decision: typing
+and touch cadence, a 5-character geohash, a salted Wi-Fi hash and device facts, all derived on
+the phone. Raw coordinates, SSIDs, IPs and keystrokes are rejected (`422 INVALID_APP_SIGNALS`,
+which never echoes values). The geohash becomes `location` (0.1°) and the Wi-Fi hash becomes
+`network_id` (`wifi:<hash>`); sending those directly as well is `422 CONFLICTING_CONTEXT`.
+Signals collected more than 5 minutes before the event are refused. The active decision does
+not change: the audit keeps only `source` and the demo `scenario`, and demo scenario events
+are never learned from. The synthetic consumer `bank-app` (`CC-5500`, `demo = true`) calls
+with the public demo key `aao_demobank0_demo-bank-app-synthetic-not-secret-000`. Field
+meanings: `docs/architecture/data-model.md`.
 
 ### Scorer v2/v3 in shadow
 `rules-v2` adds behavioral features (velocity, devices per subject, Pix bursts, device farms) to

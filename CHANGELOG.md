@@ -7,6 +7,20 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - Phase 5 (in progress):
   - ADR-0052 (Accepted, open questions 1–18 at their defaults): simulated bank app, bank backend and derived device signals;
     Phase 5 section in the PRD; roadmap marks Phase 4 done and adds Phase 5
+  - App signals `app-signals-v1` (ADR-0052, step 5.2a): optional `app_signals` on
+    `POST /v1/decisions` (typing, touch, geohash, Wi-Fi hash, device facts; `extra="forbid"`
+    at every level, strict ranges); `422 INVALID_APP_SIGNALS` without echoing values;
+    `collected_at` at most 5 min before the event and the server clock (30 s skew), checked
+    inside the idempotent run so retries replay; the geohash maps to `location` (0.1°) and is
+    dropped, the Wi-Fi hash to `network_id` = `wifi:<hash>`, `422 CONFLICTING_CONTEXT` when
+    either is also sent directly; the signals never enter the audit, the lake or the
+    idempotency store (the fingerprint hash covers them); the audit `app_signals` section keeps
+    `schema_version`, `source` and `scenario`; lake column `decisions.app_scenario` and trace
+    field `app_scenario`; feature materialization (and so backtests, the optimizer and the
+    investigator) skips demo scenario events
+  - Consumer registry `demo` flag (migration 0020, default false) and the SYNTHETIC consumer
+    `bank-app` (`CC-5500`, `digital-bank`, R$ 2,000/month, `login`, `pix`, `credit_request`,
+    `profile_change`, `demo = true`) with a public demo API key
 
 ## [0.1.0] - 2026-12-21
 First release. Release notes: [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).

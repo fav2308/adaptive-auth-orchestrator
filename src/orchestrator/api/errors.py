@@ -1,5 +1,7 @@
 """Map domain errors to HTTP responses with stable error codes."""
 
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +16,7 @@ from orchestrator.agents.explainer import (
 from orchestrator.application.operations import OpinionDisabledError
 from orchestrator.application.review_status import ReviewStatusUnavailableError
 from orchestrator.domain.api_key import AuthenticationError
+from orchestrator.domain.app_signals import ConflictingContextError, InvalidAppSignalsError
 from orchestrator.domain.audit import DuplicateEntryError
 from orchestrator.domain.challenge import ChallengeError, ChallengeNotFoundError
 from orchestrator.domain.cpf import InvalidCpfError
@@ -125,19 +128,57 @@ async def _opinion_unavailable(_: Request, exc: Exception) -> JSONResponse:
 
 #: Body fields whose value is personal data: a validation error never echoes it back.
 _PERSONAL_FIELDS = frozenset({("body", "customer_document"), ("body", "query")})
+#: App signals (ADR-0052): location, network and behavioral biometrics. Their errors keep
+#: only where and what went wrong, never the value or the constraint context.
+_APP_SIGNALS = ("body", "app_signals")
+_APP_SIGNALS_KEYS = ("type", "loc", "msg")
+
+
+def _loc(error: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(map(str, error.get("loc", ())))
+
+
+def _clean(error: dict[str, Any]) -> dict[str, Any]:
+    loc = _loc(error)
+    if loc[:2] == _APP_SIGNALS:
+        return {k: error[k] for k in _APP_SIGNALS_KEYS if k in error}
+    if loc[:2] in _PERSONAL_FIELDS:
+        return {k: v for k, v in error.items() if k != "input"}
+    return error
 
 
 async def _invalid_request(_: Request, exc: Exception) -> JSONResponse:
-    """FastAPI's 422 body, without the ``input`` of personal-data fields (ADR-0051)."""
+    """FastAPI's 422 body, without the ``input`` of personal-data fields (ADR-0051).
+
+    Any error inside ``app_signals`` answers ``INVALID_APP_SIGNALS`` with the same ``detail``
+    list, stripped of values (ADR-0052).
+    """
     if not isinstance(exc, RequestValidationError):  # pragma: no cover - registered by type
         raise exc
-    errors = [
-        {k: v for k, v in error.items() if k != "input"}
-        if tuple(map(str, error.get("loc", ())))[:2] in _PERSONAL_FIELDS
-        else error
-        for error in exc.errors()
-    ]
-    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+    raw = [dict(error) for error in exc.errors()]
+    detail = jsonable_encoder([_clean(error) for error in raw])
+    if any(_loc(error)[:2] == _APP_SIGNALS for error in raw):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": InvalidAppSignalsError.code,
+                "message": "app_signals do not match app-signals-v1",
+                "detail": detail,
+            },
+        )
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+async def _invalid_app_signals(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, InvalidAppSignalsError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(422, exc.code, exc.message)
+
+
+async def _conflicting_context(_: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ConflictingContextError):  # pragma: no cover - registered by type
+        raise exc
+    return _error(422, exc.code, exc.message)
 
 
 async def _invalid_cpf(_: Request, exc: Exception) -> JSONResponse:
@@ -155,6 +196,8 @@ async def _identity_conflict(_: Request, exc: Exception) -> JSONResponse:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(InvalidCpfError, _invalid_cpf)
+    app.add_exception_handler(InvalidAppSignalsError, _invalid_app_signals)
+    app.add_exception_handler(ConflictingContextError, _conflicting_context)
     app.add_exception_handler(IdentityConflictError, _identity_conflict)
     app.add_exception_handler(AuthenticationError, _unauthenticated)
     app.add_exception_handler(ConsumerRejectedError, _consumer_rejected)

@@ -172,6 +172,9 @@ EXPORT_SCHEMAS: dict[str, tuple[pa.Schema, str]] = {
                 pa.field("latency_ms", pa.int32()),
                 pa.field("enrichment_cost_brl", _MONEY),
                 pa.field("estimated_factor_cost_brl", _MONEY),
+                # Demo scenario of the app signals (ADR-0052); NULL for real events and in
+                # older files. Never learned from (features, backtest, agents).
+                pa.field("app_scenario", pa.string()),
             ]
         ),
         "decided_at",

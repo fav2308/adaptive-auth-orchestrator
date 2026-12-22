@@ -75,6 +75,8 @@ DEMO_API_KEYS: Mapping[str, str] = MappingProxyType(
         "cards-app": "aao_democards_demo-cards-app-synthetic-not-secret",
         "pix-app": "aao_demopix0_demo-pix-app-synthetic-not-secret-00",
         "registry-app": "aao_demoregs_demo-registry-app-synthetic-not-secret",
+        # The bank backend of the simulated bank app (ADR-0052), as BANK_AAO_API_KEY.
+        "bank-app": "aao_demobank0_demo-bank-app-synthetic-not-secret-000",
     }
 )
 

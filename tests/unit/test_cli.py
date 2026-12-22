@@ -130,9 +130,9 @@ def test_consumers_seed_list_and_new_version(
     assert cli.main(["consumers", "list"]) == 0
     assert "no consumers loaded" in capsys.readouterr().out
     assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("version 1 loaded") == 4
+    assert capsys.readouterr().out.count("version 1 loaded") == 5
     assert cli.main(["consumers", "seed", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("unchanged") == 4
+    assert capsys.readouterr().out.count("unchanged") == 5
 
     changed = tmp_path / "c.toml"
     changed.write_text(
@@ -187,9 +187,9 @@ def test_demo_keys_only_in_local_environment(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["apikeys", "seed-demo", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("loaded") == 3
+    assert capsys.readouterr().out.count("loaded") == 4
     assert cli.main(["apikeys", "seed-demo", "--approved-by", "po"]) == 0
-    assert capsys.readouterr().out.count("already loaded") == 3
+    assert capsys.readouterr().out.count("already loaded") == 4
 
     monkeypatch.setattr(cli, "get_settings", lambda: Settings(environment="production"))
     assert cli.main(["--database-url", "x", "apikeys", "seed-demo", "--approved-by", "po"]) == 1

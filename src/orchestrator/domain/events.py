@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
+from orchestrator.domain.app_signals import AppSignals
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.enums import Channel, UseCase
 from orchestrator.domain.primitives import BRL, FROZEN, Identifier
@@ -49,6 +50,11 @@ class AuthEvent(BaseModel):
     ``network_id`` is a pseudonymous fingerprint of the network (Wi-Fi or carrier) computed by
     the consumer, never an IP address; ``location`` is coarse. Both are optional: without them
     the habitual-context rule simply does not apply.
+
+    ``app_signals`` (ADR-0052) are already mapped into ``location`` and ``network_id`` when
+    present. They are left out of every dump (``exclude=True``), so the cadence never reaches
+    the audit trail, the lake or the idempotency store; the decision records only the marker
+    (``app_signals.audit_marker``).
     """
 
     model_config = FROZEN
@@ -63,6 +69,7 @@ class AuthEvent(BaseModel):
     timestamp: AwareDatetime
     network_id: Identifier | None = None
     location: CoarseLocation | None = None
+    app_signals: AppSignals | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def _value_rules(self) -> "AuthEvent":

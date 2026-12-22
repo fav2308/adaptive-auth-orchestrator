@@ -1,4 +1,4 @@
-"""Versioned consumer registry against real Postgres (migration 0004)."""
+"""Versioned consumer registry against real Postgres (migrations 0004 and 0020)."""
 
 import asyncio
 from decimal import Decimal
@@ -43,7 +43,7 @@ async def test_versions_round_trip_with_overrides(engine: AsyncEngine) -> None:
     assert v2.version == 2
 
     registry = PostgresConsumerRegistry(repo)
-    assert await registry.refresh() == 4
+    assert await registry.refresh() == len(SYNTHETIC_CONSUMERS)
     current = await registry.get("cards-app")
     assert current == v2
     assert current.override_for(UseCase.CREDIT_REQUEST) == ConsumerPolicyOverride(
@@ -61,6 +61,34 @@ async def test_concurrent_loaders_number_versions_without_gaps(engine: AsyncEngi
     ]
     await asyncio.gather(*(repo.add(c, FIXED_NOW) for c in changes))
     assert [c.version for c in await repo.history("cards-app")] == [1, 2, 3, 4, 5]
+
+
+async def test_demo_flag_round_trips_and_defaults_to_false(engine: AsyncEngine) -> None:
+    """ADR-0052: ``bank-app`` is a demo consumer; rows written before 0020 read as not demo."""
+    repo = PostgresConsumerRepository(engine)
+    async with engine.begin() as conn:  # a row as written before the column existed
+        await conn.execute(
+            text(
+                "INSERT INTO consumer_version (consumer_id, version, cost_center, business_unit, "
+                "allowed_use_cases, monthly_budget_brl, active, policy_overrides, approved_by, "
+                "loaded_at) VALUES ('cards-app', 1, 'CC-4120', 'cards', "
+                "'[\"credit_request\", \"login\"]', 50000, true, '{}', 'repository', now())"
+            )
+        )
+    bank = next(c for c in SYNTHETIC_CONSUMERS if c.consumer_id == "bank-app")
+    assert await repo.add(bank, FIXED_NOW) is not None
+    assert await repo.add(CARDS, FIXED_NOW) is None  # demo = false is the same data
+    registry = PostgresConsumerRegistry(repo)
+    await registry.refresh()
+    loaded = await registry.get("bank-app")
+    assert loaded is not None
+    assert loaded.demo is True
+    cards = await registry.get("cards-app")
+    assert cards is not None
+    assert cards.demo is False
+    flipped = await repo.add(bank.model_copy(update={"demo": False}), FIXED_NOW)
+    assert flipped is not None
+    assert (flipped.version, flipped.demo) == (2, False)
 
 
 @pytest.mark.parametrize(
