@@ -230,3 +230,41 @@ def test_lakes_without_context_columns_still_materialize(tmp_path: Path) -> None
     assert features.networks_90d == ()
     assert features.places_90d == ()
     assert [d.device_id for d in features.devices_first_seen] == ["dev-1"]
+
+
+def _decisions(connection: duckdb.DuckDBPyConnection, *, with_scenario: bool) -> None:
+    connection.execute(
+        "CREATE TABLE decisions AS SELECT * FROM (VALUES "
+        "('bank-cust-1', 'bank-dev-a', 'login', NULL::DECIMAL(12,4), "
+        "TIMESTAMPTZ '2026-12-10 10:00:00+00', 'wifi:0123456789abcdef', -23.5, -46.6, "
+        "NULL::VARCHAR), "
+        "('bank-cust-1', 'bank-dev-b', 'login', NULL, TIMESTAMPTZ '2026-12-10 11:00:00+00', "
+        "'wifi:fedcba9876543210', -22.9, -43.2, 'travel')"
+        ") AS t(subject_id, device_id, use_case, value_brl, occurred_at, network_id, geo_lat, "
+        "geo_lon, app_scenario)"
+    )
+    if not with_scenario:
+        connection.execute("ALTER TABLE decisions DROP COLUMN app_scenario")
+
+
+def test_demo_scenario_events_never_feed_a_feature() -> None:
+    """ADR-0052 §3: a scenario event (``app_scenario`` set) is not learned from."""
+    connection = duckdb.connect()
+    _decisions(connection, with_scenario=True)
+    (features,) = compute_snapshot(connection, AS_OF).subjects
+    assert features.events_24h == 1
+    assert features.networks_90d == ("wifi:0123456789abcdef",)
+    assert [d.device_id for d in features.devices_first_seen] == ["bank-dev-a"]
+    devices = compute_snapshot(connection, AS_OF).devices
+    assert [d.device_id for d in devices] == ["bank-dev-a"]
+    # The backtest reads features through the same query, restricted to ids.
+    restricted = compute_snapshot(connection, AS_OF, device_ids=["bank-dev-b"])
+    assert restricted.devices == ()
+
+
+def test_decisions_without_the_scenario_column_are_all_real() -> None:
+    """Lakes exported before ADR-0052 have no ``app_scenario``: every row counts."""
+    connection = duckdb.connect()
+    _decisions(connection, with_scenario=False)
+    (features,) = compute_snapshot(connection, AS_OF).subjects
+    assert features.events_24h == 2

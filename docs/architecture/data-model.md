@@ -25,7 +25,7 @@ erDiagram
 
 | Table | Key fields |
 |---|---|
-| `consumer_version` | `consumer_id`, `version`, `cost_center`, `business_unit`, `allowed_use_cases`, `monthly_budget_brl`, `active`, `policy_overrides` (stricter only), `approved_by`, `loaded_at` |
+| `consumer_version` | `consumer_id`, `version`, `cost_center`, `business_unit`, `allowed_use_cases`, `monthly_budget_brl`, `active`, `policy_overrides` (stricter only), `demo` (SYNTHETIC demo consumer, default false; ADR-0052), `approved_by`, `loaded_at` |
 | `api_key` | `key_id`, `consumer_id`, `key_hash` (SHA-256 only), `created_at`, `approved_by` |
 | `api_key_revocation` | `key_id`, `revoked_at`, `revoked_by` |
 | `operator_key` | `key_id`, `operator_id`, `role` (analyst/finops), `key_hash` (SHA-256 only), `created_at`, `approved_by`; dashboard operators, not consumers (ADR-0038) |
@@ -56,13 +56,13 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `challenge`, `factor_attempt` | Postgres `0002` (ADR-0008); `event_id` no longer unique in `0008`; provider call columns in `0014` (ADR-0030) |
 | `price_entry` | Postgres `0003` (ADR-0009) |
 | `otp_suspension_event` | Postgres `0013` (ADR-0027) |
-| `consumer_version` | Postgres `0004` (ADR-0009) |
+| `consumer_version` | Postgres `0004` (ADR-0009); `demo` added in `0020` (ADR-0052, existing rows read as false) |
 | `api_key`, `api_key_revocation` | Postgres `0005` (ADR-0010) |
 | `operator_key`, `operator_key_revocation` | Postgres `0016` (ADR-0038) |
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only), `app_signals` (ADR-0052, only when the request sent them: `schema_version`, `source` = `device`/`scenario`, `scenario`; never the cadence, the geohash or the Wi-Fi hash) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 | rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit` |
@@ -81,7 +81,7 @@ Generated, never committed (`data/lake`, git-ignored). Parquet partitioned by `d
 | `auth_events` | `event_id`, `occurred_at`, `subject_id`, `device_id`, consumption context (`consumer_id`, `cost_center`, `business_unit`, `use_case`), `channel`, `value_brl` (`DECIMAL(12,4)`), device signals (`device_trust_score`, `device_is_emulator`, `device_is_rooted`, `device_age_days`, `device_location_mismatch`), bureau signals (`bureau_kyc_status`, `bureau_fraud_flags`, `bureau_account_age_days`), event context (`network_id`, `geo_lat`, `geo_lon`; ADR-0023, `NULL` in older lakes), carrier SIM answer (`sim_days_since_change`, `sim_check_up`; ADR-0026, absent in older lakes, read as "no change"), face enrollment (`face_enrolled`; ADR-0032, absent in older lakes, read as enrolled), ground truth (`label_is_fraud`, `label_scenario`, `label_attack_id`) |
 
 | `audit_events` | `sequence`, `audit_id`, `type`, `event_id`, `recorded_at`, `hash_prev`, `hash`, `payload` (JSON) — exported, verified (ADR-0014) |
-| `decisions` | `audit_sequence`, event and context, same device, bureau and context columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow policy columns (`shadow_policy_version`, `shadow_outcome`, `shadow_diverges`; full path, ADR-0029, `NULL` in older files: `shadow_required_assurance`, `shadow_selected_factor`, `shadow_reason_codes[]`, `shadow_divergence_kind` = `none`/`stricter`/`more_permissive`/`factor`/`error`, `shadow_error`, `shadow_estimated_factor_cost_brl`, `shadow_sim_check_status`, `shadow_pix_limit_reason`), scorer v2 columns (`shadow_scorer_version`, `shadow_features_available`, `shadow_score`, `shadow_score_reason_codes[]`, `shadow_score_outcome`, `shadow_score_required_assurance`, `shadow_score_diverges`), SIM check (`sim_check_status`, `sim_days_since_change`; `NULL` when no check ran, ADR-0026), face enrollment (`face_enrolled`, `face_bureau_checked_at`; `NULL` when no lookup ran or in older files, ADR-0031), `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl` |
+| `decisions` | `audit_sequence`, event and context, same device, bureau and context columns as `auth_events`, `confidence`, `degraded`, `score`, `scorer_version`, `risk_reason_codes[]`, `outcome`, `required_assurance`, `selected_factor`, `policy_version`, `decision_reason_codes[]`, shadow policy columns (`shadow_policy_version`, `shadow_outcome`, `shadow_diverges`; full path, ADR-0029, `NULL` in older files: `shadow_required_assurance`, `shadow_selected_factor`, `shadow_reason_codes[]`, `shadow_divergence_kind` = `none`/`stricter`/`more_permissive`/`factor`/`error`, `shadow_error`, `shadow_estimated_factor_cost_brl`, `shadow_sim_check_status`, `shadow_pix_limit_reason`), scorer v2 columns (`shadow_scorer_version`, `shadow_features_available`, `shadow_score`, `shadow_score_reason_codes[]`, `shadow_score_outcome`, `shadow_score_required_assurance`, `shadow_score_diverges`), SIM check (`sim_check_status`, `sim_days_since_change`; `NULL` when no check ran, ADR-0026), face enrollment (`face_enrolled`, `face_bureau_checked_at`; `NULL` when no lookup ran or in older files, ADR-0031), `challenge_id`, `consumer_version`, `latency_ms`, `enrichment_cost_brl`, `estimated_factor_cost_brl`, `app_scenario` (demo scenario id of the app signals, ADR-0052; `NULL` for real events and in older files; never learned from) |
 | `cost_events` | every `cost_event` column plus the `audit_sequence` that recorded it |
 | `factor_attempts` | `audit_sequence`, `event_id`, `challenge_id`, `seq`, `kind`, `factor`, `result`, `occurred_at`, `provider_reference`, `provider`, `provider_status`, `latency_ms` (`NULL` in older files) |
 | `provider_calls` | one row per call to a provider (ADR-0030), partitioned by `called_at`: `audit_sequence`, `event_id`, `called_at`, `source` (`decision`/`shadow`/`challenge`), `operation` (`lookup`/`dispatch`/`verify`), `provider`, `service` (SLA catalog service), `status`, `latency_ms`, consumption context (`NULL` for challenge entries written before the audit carried it) |
@@ -96,6 +96,27 @@ Redis, one JSON value per key, TTL `AAO_FEATURE_TTL_HOURS` (72 h). Missing = unk
 |---|---|
 | `aao:features:features-v2:subject:<subject_id>` | `as_of`, `events_24h`, `events_7d`, `events_30d`, `distinct_devices_30d`, `new_devices_7d`, `pix_count_24h`, `pix_total_24h_brl`, `pix_count_90d`, `pix_p95_90d_brl`, `profile_changes_7d`, `credit_requests_7d`, `last_event_at`, habitual context (ADR-0023, up to 20 each): `devices_first_seen` (`device_id`, `first_seen_at`), `networks_90d`, `places_90d` (`lat`, `lon`, 0.1°, 2+ events) |
 | `aao:features:features-v2:device:<device_id>` | `as_of`, `events_24h`, `distinct_subjects_30d`, `credit_requests_7d`, `first_seen_at` |
+
+Materialized from `auth_events` and `decisions`; `decisions` rows with `app_scenario` set (demo
+scenarios, ADR-0052 §3) are skipped, so neither the store nor a backtest learns them.
+
+## App signals (Phase 5, ADR-0052)
+`app_signals` (`app-signals-v1`) is an optional object of `POST /v1/decisions`, derived on the
+phone. It is never stored as sent: it is mapped into the event, then only a marker is kept.
+
+| Field | Meaning | Kept |
+|---|---|---|
+| `schema_version` | `"app-signals-v1"` | audit `app_signals` |
+| `source` | `device` (sensors) or `scenario` (demo panel, SYNTHETIC) | audit `app_signals` |
+| `scenario` | `travel`, `new_wifi`, `sim_swap`, `pix_burst`, `new_device`; iff `source=scenario` | audit `app_signals`, lake `decisions.app_scenario`, trace `app_scenario` |
+| `collected_at` | phone clock; at most 5 min before the event time and the server clock, at most 30 s after | no |
+| `typing` | `field` (`password`/`pix_amount`), `sample_size` 2..256, `interval_mean_ms` and `interval_stdev_ms` 0..5000, `pasted` | no (behavioral biometrics; results only from 5.2b) |
+| `touch` | `tap_count` 0..1000, `interval_mean_ms` and `interval_stdev_ms` 0..10000 | no |
+| `geo` | `geohash` (5 base32 chars, only when `permission=granted`), `permission` (`granted`/`denied`/`unavailable`) | the cell center becomes `location` (0.1°); the geohash is dropped |
+| `network` | `kind` (`wifi`/`cellular`/`offline`/`unknown`), `wifi_hash` (16 lowercase hex, only on Wi-Fi) | becomes `network_id` = `wifi:<hash>` |
+| `device` | `platform` (`ios`/`android`), `os_major` 7..99, `physical`, `rooted` (Android only), `app_version` (`X.Y.Z`) | no |
+
+Every level rejects unknown fields. The idempotency fingerprint (a hash) covers the signals.
 
 ## LLM calls (Phase 3, ADR-0018)
 No new tables. An LLM call writes, in one journal unit:

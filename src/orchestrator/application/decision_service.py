@@ -35,6 +35,7 @@ from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher, FaceEnrollmentResult, SimCheckResult
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
+from orchestrator.domain.app_signals import audit_marker, check_freshness
 from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.cost import CostEvent
@@ -136,11 +137,16 @@ class DecisionService:
             self.idempotency,
             scope=event.context.consumer_id,
             key=event.idempotency_key,
-            request=event.model_dump(mode="json"),
+            request=_fingerprinted(event),
             operation=lambda: self._decide(event, consumer),
         )
 
     async def _decide(self, event: AuthEvent, consumer: Consumer) -> dict[str, JsonValue]:
+        if event.app_signals is not None:
+            # Inside the idempotent run: a retry of a recorded decision replays it, however
+            # old its signals are now; a new request with stale signals is refused before
+            # anything is called, billed or written (ADR-0052 §2).
+            check_freshness(event.app_signals, event.timestamp, self.clock())
         started = time.perf_counter()
         # Per-stage wall time for the decision trace (ADR-0045); measured, never decided on.
         clock = _StageClock(started)
@@ -251,6 +257,7 @@ class DecisionService:
                 "consumer_version": consumer.version,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
                 "timings_ms": clock.laps,
+                **_app_signals_section(event),
             },
             timestamp=now,
             challenge=challenge,
@@ -523,6 +530,24 @@ class DecisionService:
             spec.factor: self.prices.price_for(spec.factor, spec.provider, at).unit_cost_brl
             for spec in self.factor_catalog
         }
+
+
+def _fingerprinted(event: AuthEvent) -> dict[str, JsonValue]:
+    """The event as hashed for idempotency. ``app_signals`` are left out of the event's dump
+    (never stored), so they are added here: the same key with other signals is a different
+    request. Only a hash of it is kept. Without app signals it is the event's dump as before.
+    """
+    request: dict[str, JsonValue] = event.model_dump(mode="json")
+    if event.app_signals is not None:
+        request["app_signals"] = event.app_signals.model_dump(mode="json")
+    return request
+
+
+def _app_signals_section(event: AuthEvent) -> dict[str, JsonValue]:
+    """The ``app_signals`` audit section (the marker only), present only when sent."""
+    if event.app_signals is None:
+        return {}
+    return {"app_signals": audit_marker(event.app_signals)}
 
 
 def _shadow_score(

@@ -7,6 +7,8 @@
 #   [consumers.policy_overrides.credit_request]
 #   min_assurance = "substantial"   # none | low | substantial | high
 #   deny_from_score = 90
+#
+# demo = true marks a SYNTHETIC demo consumer (ADR-0052); it defaults to false.
 
 [[consumers]]
 consumer_id = "cards-app"
@@ -28,6 +30,18 @@ cost_center = "CC-2210"
 business_unit = "registry"
 allowed_use_cases = ["profile_change"]
 monthly_budget_brl = "20000.00"
+
+# The simulated bank app of Phase 5 (ADR-0052, open question 13). Its bank backend calls the
+# orchestrator for the app's logins, Pix, credit requests and profile changes (account opening
+# and device binding included). demo = true: the only kind of consumer for which simulator
+# directives of demo scenarios may apply (ADR-0052 §3). SYNTHETIC.
+[[consumers]]
+consumer_id = "bank-app"
+cost_center = "CC-5500"
+business_unit = "digital-bank"
+allowed_use_cases = ["login", "pix", "credit_request", "profile_change"]
+monthly_budget_brl = "2000.00"
+demo = true
 
 # Internal consumer for scheduled agent runs (policy optimizer, pattern investigator): their
 # LLM cost lands on the risk platform's own cost center (ADR-0018). Never calls /v1/decisions.

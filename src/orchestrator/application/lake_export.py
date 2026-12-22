@@ -104,6 +104,8 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
     estimate = payload.get("cost_estimate")
     estimate = estimate if isinstance(estimate, dict) else {}
     challenge_id = payload.get("challenge_id")
+    app = payload.get("app_signals")
+    app = app if isinstance(app, dict) else {}
     return {
         "audit_sequence": entry.sequence,
         "event_id": str(event.event_id),
@@ -171,6 +173,8 @@ def decision_row(entry: AuditEntry) -> dict[str, Any]:
         "latency_ms": payload.get("latency_ms"),
         "enrichment_cost_brl": _money(estimate.get("enrichment_cost_brl")),
         "estimated_factor_cost_brl": _money(estimate.get("estimated_factor_cost_brl")),
+        # Demo scenario of the app signals (ADR-0052 §3): such rows are never learned from.
+        "app_scenario": app.get("scenario") if app.get("source") == "scenario" else None,
     }
 
 

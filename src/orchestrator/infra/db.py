@@ -164,6 +164,8 @@ consumer_version = Table(
     Column("policy_overrides", JSONB, nullable=False),
     Column("approved_by", String(64), nullable=False),
     Column("loaded_at", DateTime(timezone=True), nullable=False),
+    # SYNTHETIC demo consumer (ADR-0052, migration 0020); older rows read as false.
+    Column("demo", Boolean, nullable=False, server_default=text("false")),
 )
 
 #: API keys: only the SHA-256 of the key is stored. Revocation is a separate append-only fact.

@@ -33,6 +33,7 @@ def _from_row(row: Any) -> Consumer:
             "allowed_use_cases": row.allowed_use_cases,
             "monthly_budget_brl": row.monthly_budget_brl,
             "active": row.active,
+            "demo": row.demo,
             "policy_overrides": row.policy_overrides,
             "version": row.version,
             "approved_by": row.approved_by,
@@ -94,6 +95,7 @@ class PostgresConsumerRepository:
                     allowed_use_cases=sorted(u.value for u in record.allowed_use_cases),
                     monthly_budget_brl=record.monthly_budget_brl,
                     active=record.active,
+                    demo=record.demo,
                     policy_overrides={
                         u.value: o.model_dump(mode="json")
                         for u, o in sorted(record.policy_overrides.items())

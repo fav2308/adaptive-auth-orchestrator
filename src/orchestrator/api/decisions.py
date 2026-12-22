@@ -19,6 +19,8 @@ from orchestrator.application.review_status import (
     ReviewStatusService,
     ReviewStatusUnavailableError,
 )
+from orchestrator.domain.app_context import map_context
+from orchestrator.domain.app_signals import AppSignals
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cpf import parse_cpf
 from orchestrator.domain.enums import Channel, UseCase
@@ -59,8 +61,18 @@ class DecisionRequest(BaseModel):
         "Stored sealed (AES-256-GCM) with a blind index, so analysts can find the customer's "
         "cases by CPF; it never enters the decision, the audit trail or the logs.",
     )
+    app_signals: AppSignals | None = Field(
+        default=None,
+        description="Derived device signals of a bank app, `app-signals-v1` (ADR-0052), "
+        "optional. `geo.geohash` becomes `location` and `network.wifi_hash` becomes "
+        "`network_id` (`wifi:<hash>`): sending either of those as well answers "
+        "`422 CONFLICTING_CONTEXT`. Invalid signals answer `422 INVALID_APP_SIGNALS`, "
+        "without echoing values. Only `schema_version`, `source` and `scenario` are kept.",
+    )
 
     def to_event(self, idempotency_key: str, consumer_id: str) -> AuthEvent:
+        """Raises ``ConflictingContextError`` (domain mapping, ADR-0052)."""
+        mapped = map_context(self.app_signals, self.location, self.network_id)
         return AuthEvent(
             event_id=self.event_id,
             idempotency_key=idempotency_key,
@@ -75,8 +87,9 @@ class DecisionRequest(BaseModel):
             device_id=self.device_id,
             value_brl=self.value_brl,
             timestamp=self.timestamp,
-            network_id=self.network_id,
-            location=self.location,
+            network_id=mapped.network_id,
+            location=mapped.location,
+            app_signals=mapped.app_signals,
         )
 
 

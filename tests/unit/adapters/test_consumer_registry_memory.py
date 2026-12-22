@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +33,20 @@ def test_rejects_duplicate_ids() -> None:
 
 def test_synthetic_registry_comes_from_the_packaged_file() -> None:
     ids = {c.consumer_id for c in SYNTHETIC_CONSUMERS}
-    assert ids == {"cards-app", "pix-app", "registry-app", "risk-platform"}
+    assert ids == {"cards-app", "pix-app", "registry-app", "bank-app", "risk-platform"}
     assert all(c.approved_by == "repository" and c.version == 1 for c in SYNTHETIC_CONSUMERS)
+
+
+async def test_bank_app_is_the_only_demo_consumer() -> None:
+    """ADR-0052, open question 13: the simulated bank app's synthetic registry entry."""
+    bank = await synthetic_registry().get("bank-app")
+    assert bank is not None
+    assert (bank.cost_center, bank.business_unit) == ("CC-5500", "digital-bank")
+    assert bank.monthly_budget_brl == Decimal("2000.00")
+    assert bank.allowed_use_cases == frozenset(UseCase)
+    assert bank.demo is True
+    assert bank.policy_overrides == {}
+    assert [c.consumer_id for c in SYNTHETIC_CONSUMERS if c.demo] == ["bank-app"]
 
 
 async def test_add_appends_a_version_only_when_data_changes() -> None:
@@ -113,7 +126,7 @@ async def test_postgres_api_key_store_serves_snapshot() -> None:
     repo = _Repo()
     store = PostgresApiKeyStore(repo)  # type: ignore[arg-type]
     assert await store.find("democards") is None
-    assert await store.refresh() == 3
+    assert await store.refresh() == 4
     repo.fail = True
     task = asyncio.create_task(store.refresh_forever(0.001))
     await asyncio.sleep(0.02)

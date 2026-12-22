@@ -106,6 +106,9 @@ class DecisionTrace(BaseModel):
     stages: tuple[TraceStage, ...]
     #: Costs of the event that no step claims (kept visible, never dropped).
     other_costs: tuple[CostItem, ...] = ()
+    #: Demo scenario of the app signals (ADR-0052 §3): the dashboard shows "DEMO" (5.8).
+    #: ``None`` for a real event, an event without app signals, or an older decision.
+    app_scenario: str | None = None
 
 
 def _dict(value: JsonValue | None) -> dict[str, JsonValue]:
@@ -350,4 +353,11 @@ def build_trace(
         estimated_factor_cost_brl=estimate if estimate is not None else ZERO,
         stages=stages,
         other_costs=tuple(costs.left),
+        app_scenario=_scenario(_dict(data.get("app_signals"))),
     )
+
+
+def _scenario(app_signals: dict[str, JsonValue]) -> str | None:
+    if app_signals.get("source") != "scenario":
+        return None
+    return _str(app_signals.get("scenario")) or None
