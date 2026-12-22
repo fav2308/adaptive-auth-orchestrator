@@ -40,6 +40,30 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `AAO_ENVIRONMENT=production`), a `demo` consumer, and directives that can only add risk
     (`steer_device`, `steer_sim`; wiring into the simulators is step 5.3)
   - LLM decision facts carry `app_scenario` so agents can tell demo cases apart
+  - feat(bank): Orla, the simulated bank backend (ADR-0052, step 5.3), in `bank/` as its own
+    service (package `bank_sim`, own pyproject, database `bank`, SQL migrations, Dockerfile,
+    tests; a test fails if it imports `orchestrator`); consumer `bank-app` over HTTP only.
+    Onboarding from a synthetic identity pool (`profile_change`), login with password and an
+    install-bound device credential (at most 2 installs, replace flow; a new install is a
+    `profile_change`), opaque sessions stored as SHA-256 with a 10-minute idle timeout, the
+    challenge relay, Pix (allow, step-up, deny, review with the amount held; no decision is a
+    deny), credit simulation and request (`credit_request`), security center reads, six
+    customer-safe `why_category` values (never reason codes), an append-only ledger, login
+    record and event log, `Idempotency-Key` on every state-changing call (`event_id` =
+    UUIDv5 of the key, forwarded), argon2id passwords, and demo-only endpoints and OTP code
+    (`BANK_DEMO`, refused in production). 5 SYNTHETIC customers, 20 onboarding identities
+  - feat: demo scenario directives wired into the simulators (step 5.3): `travel` steers the
+    device simulator, `sim_swap` the SIM simulator, behind the 5.2b guards; real adapters
+    never read them (`SteerableDeviceProvider`, `SteerableSimSwapProvider`); the audit gets a
+    `demo_directive` section when one applies
+  - feat: pinned simulator profiles for the bank's pseudonymous ids (`bank-dev-*` clean
+    device, `bank-cust-*` no SIM change, `bank-cust-5` a 10-day-old account, onboarding
+    subjects 101–120 without an enrolled face) via longest-prefix `prefix_profiles`
+  - test: OpenAPI snapshot of the 5 orchestrator operations the bank calls
+    (`bank/tests/contract/orchestrator_openapi.json`); the orchestrator suite fails on drift
+  - chore: compose `bank` service (port 8100) with `AAO_DEMO_SCENARIOS=true` and
+    `AAO_SHADOW_SCORING=true` on `api`; `bank` role and databases in the Postgres init script;
+    `make bank-install`, `make bank-test`, `make bank-up`; CI job `bank`
 
 ### Security
 - `app_signals.source=scenario` is refused with `422 INVALID_APP_SIGNALS` unless the consumer

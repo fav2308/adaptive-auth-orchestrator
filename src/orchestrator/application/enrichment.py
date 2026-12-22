@@ -14,10 +14,11 @@ from typing import TypeVar
 
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.domain.cost import CostEvent
+from orchestrator.domain.demo_directives import DemoDirective
 from orchestrator.domain.enums import CostCategory, ProviderStatus
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.factor_results import FaceEnrollment
-from orchestrator.domain.signals import ProviderOutcome, Signals
+from orchestrator.domain.signals import DeviceSignals, ProviderOutcome, Signals
 from orchestrator.domain.sim_check import SimSignal
 from orchestrator.ports.price_catalog import PriceCatalog
 from orchestrator.ports.providers import (
@@ -26,6 +27,8 @@ from orchestrator.ports.providers import (
     FaceEnrollmentProvider,
     ProviderError,
     SimSwapProvider,
+    SteerableDeviceProvider,
+    SteerableSimSwapProvider,
 )
 
 T = TypeVar("T")
@@ -110,10 +113,14 @@ class Enricher:
             msg = "confidence_weights must sum to 1"
             raise ValueError(msg)
 
-    async def enrich(self, event: AuthEvent) -> EnrichmentResult:
+    async def enrich(
+        self, event: AuthEvent, directive: DemoDirective | None = None
+    ) -> EnrichmentResult:
+        """Device and bureau in parallel. A demo ``directive`` (ADR-0052 §3), already guarded
+        by the caller, reaches only a simulator; a real adapter is called as always."""
         device_call, bureau_call = await asyncio.gather(
             self._call(
-                self.device.name, self.device.lookup(event.device_id), self.device_timeout_ms
+                self.device.name, self._device_lookup(event, directive), self.device_timeout_ms
             ),
             self._call(
                 self.bureau.name, self.bureau.check(event.subject_id), self.bureau_timeout_ms
@@ -141,16 +148,31 @@ class Enricher:
         )
         return EnrichmentResult(signals=signals, cost_events=cost_events)
 
-    async def sim_check(self, event: AuthEvent) -> SimCheckResult:
-        """Ask the carrier about the subject's SIM. Never raises: no answer is ``None``."""
+    def _device_lookup(
+        self, event: AuthEvent, directive: DemoDirective | None
+    ) -> Awaitable[DeviceSignals]:
+        if directive is not None and isinstance(self.device, SteerableDeviceProvider):
+            return self.device.lookup_steered(event.device_id, directive)
+        return self.device.lookup(event.device_id)
+
+    async def sim_check(
+        self, event: AuthEvent, directive: DemoDirective | None = None
+    ) -> SimCheckResult:
+        """Ask the carrier about the subject's SIM. Never raises: no answer is ``None``.
+
+        A demo ``directive`` reaches only a simulator, like in ``enrich``."""
         if self.sim is None:
             outcome = ProviderOutcome(
                 provider="sim-check", status=ProviderStatus.ERROR, latency_ms=0
             )
             return SimCheckResult(signal=None, outcome=outcome, cost_events=())
-        call = await self._call(
-            self.sim.name, self.sim.last_change(event.subject_id), self.sim_timeout_ms
+        sim = self.sim
+        lookup: Awaitable[SimSignal] = (
+            sim.last_change_steered(event.subject_id, directive)
+            if directive is not None and isinstance(sim, SteerableSimSwapProvider)
+            else sim.last_change(event.subject_id)
         )
+        call = await self._call(sim.name, lookup, self.sim_timeout_ms)
         costs = (
             (self._cost_event(event, self.sim.billable_item, call.outcome),)
             if call.outcome.status in BILLABLE_STATUSES

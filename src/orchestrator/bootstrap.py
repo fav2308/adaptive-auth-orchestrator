@@ -25,6 +25,8 @@ from orchestrator.adapters.consumer_registry_postgres import (
 from orchestrator.adapters.cost_ledger_memory import InMemoryCostLedger
 from orchestrator.adapters.decision_journal_memory import InMemoryDecisionJournal
 from orchestrator.adapters.demo_profiles import (
+    BANK_DEVICE_PROFILES,
+    BANK_SIM_PROFILES,
     DEMO_BIOMETRIC_CAPTURES,
     DEMO_BUREAU_CAPTURES,
     DEMO_BUREAU_CHECKED_SUBJECTS,
@@ -226,6 +228,7 @@ def _enricher(
         device=DeviceFingerprintSimulator(
             config=replace(sims, latency_ms=settings.sim_device_latency_ms),
             overrides=DEMO_DEVICES,
+            prefix_profiles=BANK_DEVICE_PROFILES,
             failing_keys=DEMO_FAILING_DEVICES,
         ),
         bureau=BureauSimulator(
@@ -240,6 +243,7 @@ def _enricher(
         sim=SimSwapSimulator(
             config=replace(sims, latency_ms=settings.sim_simswap_latency_ms),
             overrides=DEMO_SIM_SWAPS,
+            prefix_profiles=BANK_SIM_PROFILES,
         ),
         sim_timeout_ms=timeouts.sim_check_ms,
         face=biometrics,

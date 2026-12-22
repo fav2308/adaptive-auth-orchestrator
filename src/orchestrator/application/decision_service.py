@@ -52,7 +52,11 @@ from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
-from orchestrator.domain.demo_directives import check_scenario_allowed
+from orchestrator.domain.demo_directives import (
+    DemoDirective,
+    check_scenario_allowed,
+    directive_for,
+)
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.face_instead_of_review import (
@@ -179,6 +183,13 @@ class DecisionService:
                 enabled=self.demo_scenarios,
                 environment=self.environment,
             )
+        # Guarded like scenario acceptance (ADR-0052 §3): ``None`` unless allowed here.
+        directive = directive_for(
+            event.app_signals,
+            consumer,
+            enabled=self.demo_scenarios,
+            environment=self.environment,
+        )
         started = time.perf_counter()
         # Per-stage wall time for the decision trace (ADR-0045); measured, never decided on.
         clock = _StageClock(started)
@@ -190,7 +201,7 @@ class DecisionService:
             else None
         )
         try:
-            enrichment = await self.enricher.enrich(event)
+            enrichment = await self.enricher.enrich(event, directive)
         except BaseException:
             for task in (features, app_reads):
                 if task is not None:
@@ -218,7 +229,7 @@ class DecisionService:
             else None
         )
         now = self.clock()
-        lookups = _Lookups(self, event, now)
+        lookups = _Lookups(self, event, now, directive)
         active = await self._apply(
             event,
             assessment,
@@ -297,6 +308,7 @@ class DecisionService:
                 "latency_ms": int((time.perf_counter() - started) * 1000),
                 "timings_ms": clock.laps,
                 **_app_signals_section(event),
+                **_directive_section(directive),
             },
             timestamp=now,
             challenge=challenge,
@@ -675,6 +687,14 @@ def _app_signals_section(event: AuthEvent) -> dict[str, JsonValue]:
     return {"app_signals": audit_marker(event.app_signals)}
 
 
+def _directive_section(directive: DemoDirective | None) -> dict[str, JsonValue]:
+    """The ``demo_directive`` audit section, present only when a scenario steered the
+    simulators (ADR-0052 §3), so an analyst sees which signals the demo injected."""
+    if directive is None:
+        return {}
+    return {"demo_directive": directive.model_dump(mode="json")}
+
+
 async def _nothing() -> None:
     return None
 
@@ -745,10 +765,17 @@ class _Lookups:
     live call may ask the carrier (paid): the shadow gets ``None`` when nobody asked.
     """
 
-    def __init__(self, service: DecisionService, event: AuthEvent, now: datetime) -> None:
+    def __init__(
+        self,
+        service: DecisionService,
+        event: AuthEvent,
+        now: datetime,
+        directive: DemoDirective | None = None,
+    ) -> None:
         self.service = service
         self.event = event
         self.now = now
+        self.directive = directive
         self._pix: dict[int, Decimal | None] = {}
         self._suspended: bool | None = None
         self._sim: SimCheckResult | None = None
@@ -782,7 +809,7 @@ class _Lookups:
 
     async def sim_check(self, *, live: bool) -> SimCheckResult | None:
         if self._sim is None and live:
-            self._sim = await self.service.enricher.sim_check(self.event)
+            self._sim = await self.service.enricher.sim_check(self.event, self.directive)
         return self._sim
 
     async def face_enrollment(self) -> FaceEnrollmentResult:

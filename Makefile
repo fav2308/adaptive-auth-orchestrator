@@ -1,5 +1,6 @@
 PHONY_WEB := web-install web-dev web-check web-e2e demo-gif
-.PHONY: $(PHONY_WEB) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
+PHONY_BANK := bank-install bank-test bank-up
+.PHONY: $(PHONY_WEB) $(PHONY_BANK) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -92,6 +93,21 @@ down:
 
 run:
 	uvicorn orchestrator.main:app --reload
+
+# Orla, the simulated bank (bank/, ADR-0052): its own package, tests and database.
+# bank-test needs Postgres for the store tests and the 90% floor (e.g. `make up`, whose init
+# script creates bank_test); BANK_E2E_ORCHESTRATOR_URL=http://localhost:8000 adds the e2e.
+BANK_TEST_DATABASE_URL ?= postgresql://bank:bank@localhost:5432/bank_test
+bank-install:
+	pip install -e "bank[dev]"
+
+bank-test:
+	cd bank && ruff check . && ruff format --check . && mypy src tests \
+	&& BANK_TEST_DATABASE_URL=$(BANK_TEST_DATABASE_URL) pytest
+
+bank-up:
+	cp -n .env.example .env || true
+	docker compose up --build -d api bank
 
 # Operator dashboard (web/, Next.js). web-dev needs the API (make run) and an operator key, e.g.
 # AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 make web-dev

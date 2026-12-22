@@ -301,6 +301,46 @@ around them. Steps 5.2 to 5.9 implement it.
   parallel with enrichment, and counted in the SLA budget. The baseline exists only with
   `AAO_SHADOW_SCORING=true`.
 
+## Implementation notes (5.3, proposed for PM approval)
+- **Device credential.** At binding (and onboarding) the app sends `device_secret` once; at
+  login it sends `device_secret_sha256`, compared in constant time with the stored digest.
+  The raw secret never crosses the wire after binding. Trade-off: if the bank database
+  leaks, the digest is enough to log in from a copy of the install id (pass-the-hash), but
+  the password is still needed. A challenge-response with a hardware-backed key is deferred.
+- **Tokens.** Session and flow tokens are an HMAC of (purpose, scope, idempotency key) under
+  `BANK_SERVER_SECRET`, so a replayed request returns the same token without storing it; only
+  the SHA-256 is stored. A flow token lets a customer without a session (onboarding, binding,
+  login) relay only their own pending challenge.
+- **Idempotency at the bank.** Records keyed by (scope, key); the request fingerprint is an
+  HMAC (a 4-digit password inside cannot be brute-forced back). Only successful answers are
+  recorded, so a 503 can be retried with the same key. A record stuck in progress for more
+  than 30 s is taken over with its original event time, so the orchestrator replays the same
+  decision.
+- **Onboarding selfie.** The bank keeps no selfie and calls no face provider: the face check
+  is the orchestrator's `face_bureau_match` challenge, which `policy-v4`+ asks on a
+  `profile_change` without an enrolled face. Under `policy-v1`..`v3` onboarding has no selfie.
+- **Simulator profiles.** The bank's ids get pinned, deterministic profiles by longest prefix
+  (`bank-dev-*` clean device, `bank-cust-*` no SIM change, `bank-cust-5` a 10-day-old
+  account, onboarding subjects 101–120 without a face). The `travel` and `sim_swap`
+  directives are applied only by simulators that implement the steerable ports; the audit
+  gets a `demo_directive` section when one applies.
+- **`why_category`.** Reason codes map to six categories with this priority:
+  `protection_mode` (degraded, outage, floor, fraud) > `recent_change` > `new_account` >
+  `new_device` > `new_place` > `high_value`; an unknown set falls back to
+  `protection_mode`. A binding is `new_device` unless `protection_mode` or `recent_change`
+  applies.
+- **Pix outcomes at the bank.** A step-up books only after the challenge passes; a failed
+  Pix challenge is a deny (the design showed review). A review holds the amount
+  (`pix_hold`) and the bank polls `/v1/decisions/{event_id}/review`: released books it,
+  denied or expired releases the hold. A held Pix cannot be cancelled yet.
+- **Regions.** The security center shows a state name from the geohash's nearest state
+  capital (within 600 km); the geohash itself is not stored.
+- **Password attempts.** 3 failures lock the password for 15 minutes (`423 PASSWORD_LOCKED`).
+- **Demo event log.** `bank_event_log` is written only in demo mode and shows categories,
+  never reason codes.
+- **Contract.** A committed snapshot of the 5 orchestrator operations the bank calls; the
+  orchestrator suite fails on drift, the bank suite checks its client against it.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.

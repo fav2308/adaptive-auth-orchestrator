@@ -169,7 +169,7 @@ async def test_feature_read_is_cancelled_when_enrichment_fails(
     store = _SlowStore()
     service = _service(feature_store=store, feature_timeout_ms=5_000)
 
-    async def failing(event: Any) -> Any:
+    async def failing(event: Any, directive: Any = None) -> Any:
         await asyncio.sleep(0.01)  # the feature read is in flight
         msg = "enrichment bug"
         raise RuntimeError(msg)

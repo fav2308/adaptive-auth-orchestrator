@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from orchestrator.domain.demo_directives import DemoDirective, steer_device, steer_sim
 from orchestrator.domain.signals import BureauSignals, DeviceSignals, KycStatus
 from orchestrator.domain.sim_check import SimSignal
 from orchestrator.domain.sla import ProviderSla, SlaCatalog, SlaService
@@ -124,12 +125,24 @@ async def simulate_call(
         raise ProviderError(msg)
 
 
+def _by_prefix[V](profiles: Mapping[str, V], key: str) -> V | None:
+    """The profile of the longest prefix of ``key``, or ``None``."""
+    matches = [prefix for prefix in profiles if key.startswith(prefix)]
+    return profiles[max(matches, key=len)] if matches else None
+
+
 @dataclass(frozen=True)
 class DeviceFingerprintSimulator:
-    """Incognia-like device fingerprint simulator. ``overrides`` pin specific devices."""
+    """Incognia-like device fingerprint simulator. ``overrides`` pin specific devices.
+
+    ``prefix_profiles`` pin every device whose id starts with a prefix (the bank app's
+    ``bank-dev-`` devices, ADR-0052): the profile is returned with the device's own id, so a
+    new install never comes out with a random trust score or age. Exact ``overrides`` win.
+    """
 
     config: SimulatorConfig = SimulatorConfig()
     overrides: Mapping[str, DeviceSignals] = field(default_factory=dict)
+    prefix_profiles: Mapping[str, DeviceSignals] = field(default_factory=dict)
     #: Devices for which the provider always fails (demo of fail-safe behavior).
     failing_keys: frozenset[str] = frozenset()
     name: str = "device-sim"
@@ -141,12 +154,19 @@ class DeviceFingerprintSimulator:
         )
         if device_id in self.overrides:
             return self.overrides[device_id]
+        pinned = _by_prefix(self.prefix_profiles, device_id)
+        if pinned is not None:
+            return pinned.model_copy(update={"device_id": device_id})
         u = stable_unit(self.config.seed, self.name, "profile", device_id)
         return DeviceSignals(
             device_id=device_id,
             trust_score=round(0.6 + 0.4 * u, 4),
             device_age_days=30 + int(970 * u),
         )
+
+    async def lookup_steered(self, device_id: str, directive: DemoDirective) -> DeviceSignals:
+        """A demo scenario's directive applied to the answer (ADR-0052 §3): riskier only."""
+        return steer_device(await self.lookup(device_id), directive)
 
 
 @dataclass(frozen=True)
@@ -184,6 +204,8 @@ class SimSwapSimulator:
 
     config: SimulatorConfig = SimulatorConfig()
     overrides: Mapping[str, SimSignal] = field(default_factory=dict)
+    #: Every subject whose id starts with a prefix (the bank app's customers, ADR-0052).
+    prefix_profiles: Mapping[str, SimSignal] = field(default_factory=dict)
     #: Subjects for which the carrier never answers (demo of the fail-safe).
     failing_keys: frozenset[str] = frozenset()
     name: str = "sim-swap-sim"
@@ -195,7 +217,17 @@ class SimSwapSimulator:
         )
         if subject_id in self.overrides:
             return self.overrides[subject_id]
+        pinned = _by_prefix(self.prefix_profiles, subject_id)
+        if pinned is not None:
+            return pinned
         u = stable_unit(self.config.seed, self.name, "profile", subject_id)
         if u < SIM_RECENT_CHANGE_RATE:
             return SimSignal(days_since_change=int(u / SIM_RECENT_CHANGE_RATE * 30))
         return SimSignal()
+
+    async def last_change_steered(self, subject_id: str, directive: DemoDirective) -> SimSignal:
+        """A demo scenario's directive applied to the answer (ADR-0052 §3): a SIM change can
+        only become more recent."""
+        signal = await self.last_change(subject_id)
+        # ``steer_sim`` keeps a present answer present: the fallback is never taken.
+        return steer_sim(signal, directive) or signal

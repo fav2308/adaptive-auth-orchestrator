@@ -37,6 +37,30 @@ DEMO_DEVICES: Mapping[str, DeviceSignals] = MappingProxyType(
     }
 )
 
+#: The bank app's devices (ADR-0052): ``bank-dev-`` + 16 hex of an HMAC of the install id.
+#: Pinned to one clean profile so a demo device never comes out risky by the hash of its id;
+#: only a demo scenario's directive (``travel``) or a real signal changes the decision.
+BANK_DEVICE_PREFIX = "bank-dev-"
+BANK_DEVICE_PROFILES: Mapping[str, DeviceSignals] = MappingProxyType(
+    {
+        BANK_DEVICE_PREFIX: DeviceSignals(
+            device_id=f"{BANK_DEVICE_PREFIX}profile", trust_score=0.92, device_age_days=400
+        )
+    }
+)
+#: The bank app's customers (``bank-cust-<n>``): the carrier reports no recent SIM change
+#: unless the ``sim_swap`` scenario's directive says so.
+BANK_SUBJECT_PREFIX = "bank-cust-"
+BANK_SIM_PROFILES: Mapping[str, SimSignal] = MappingProxyType({BANK_SUBJECT_PREFIX: SimSignal()})
+#: Seeded customer 5 of the bank opened the account 10 days ago (new-account Pix limit,
+#: ADR-0028), with a face checked by the bureau at onboarding (ADR-0032).
+BANK_NEW_ACCOUNT_SUBJECT = "bank-cust-5"
+#: Customers the bank opens through onboarding (its SYNTHETIC identity pool, numbers 101 to
+#: 120): no face is enrolled until their bureau selfie passes (ADR-0031, ADR-0052 §1).
+BANK_ONBOARDING_SUBJECTS: frozenset[str] = frozenset(
+    f"{BANK_SUBJECT_PREFIX}{n}" for n in range(101, 121)
+)
+
 DEMO_SUBJECTS: Mapping[str, BureauSignals] = MappingProxyType(
     {
         "subj-demo-fraud-flag": BureauSignals(
@@ -49,6 +73,9 @@ DEMO_SUBJECTS: Mapping[str, BureauSignals] = MappingProxyType(
         "subj-demo-new-account": BureauSignals(
             kyc_status=KycStatus.VERIFIED, fraud_flags=0, account_age_days=5
         ),
+        BANK_NEW_ACCOUNT_SUBJECT: BureauSignals(
+            kyc_status=KycStatus.VERIFIED, fraud_flags=0, account_age_days=10
+        ),
     }
 )
 
@@ -59,11 +86,15 @@ DEMO_FAILING_SUBJECTS: frozenset[str] = frozenset({"subj-demo-bureau-offline"})
 DEMO_SIM_SWAPS: Mapping[str, SimSignal] = MappingProxyType(
     {"subj-demo-sim-swap": SimSignal(days_since_change=1)}
 )
-#: No face enrolled: a profile change goes to manual review (ADR-0027).
-DEMO_NO_FACE_SUBJECTS: frozenset[str] = frozenset({"subj-demo-no-face"})
+#: No face enrolled: a profile change goes to manual review (ADR-0027), or to the bureau
+#: selfie where the policy offers it (ADR-0031).
+DEMO_NO_FACE_SUBJECTS: frozenset[str] = frozenset({"subj-demo-no-face"}) | BANK_ONBOARDING_SUBJECTS
 #: Onboarded after the face bureau joined: the enrolled face was checked (ADR-0031).
 DEMO_BUREAU_CHECKED_SUBJECTS: Mapping[str, datetime] = MappingProxyType(
-    {"subj-demo-bureau-checked": datetime(2026, 12, 17, 9, 0, tzinfo=UTC)}
+    {
+        "subj-demo-bureau-checked": datetime(2026, 12, 17, 9, 0, tzinfo=UTC),
+        BANK_NEW_ACCOUNT_SUBJECT: datetime(2026, 12, 18, 9, 0, tzinfo=UTC),
+    }
 )
 
 
