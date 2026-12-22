@@ -22,8 +22,9 @@ the challenge it is given and reports the attempt. One decision opens one challe
   (ADR-0031, rule 9).
 - **Idempotency:** every dispatch and attempt call carries an `Idempotency-Key`; a retry after
   a network error reuses it.
-- **Signals while challenged:** `behavior.typing` on the code/PIN field, `session.flow` (time
-  to answer). Nothing else new is collected.
+- **Signals while challenged:** none new. Challenge answers go to `/v1/challenges` through the
+  bank backend; `app_signals` ride only on decisions (ADR-0052 §2).
+- **Why sentence:** the bank backend sends the `why_category` (README; to be specified in 5.3).
 
 ---
 

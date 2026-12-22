@@ -2,8 +2,9 @@
 
 **Status:** Draft for PM review · **Kind:** Working
 **Entry points:** after login/unlock; "Início" tab; close on any final screen.
-**Orchestrator events:** none (reads only). **Signals collected:** `behavior.touch`,
-`session.flow` (kept in memory, sent with the next event). Pull-to-refresh is a read.
+**Orchestrator events:** none (reads only, through the bank backend). **Signals:** `touch.*`
+is counted on the flow's screens only (Pix, credit, login), not on Home. Pull-to-refresh is a
+read. The session ends after **10 minutes idle** (ADR-0052 q4) → LOG-01.
 
 ## HOME-01 Home
 
@@ -16,7 +17,7 @@
  │ │ Ver extrato >                     │ │
  │ └───────────────────────────────────┘ │
  │  (Pix)  (Pagar) (Empréstimo) (Cartão) │  <- quick actions: 4 round 56 pt buttons + label
- │ ┌ status card (only when relevant) ─┐ │  <- held Pix / onboarding review / limited session
+ │ ┌ status card (only when relevant) ─┐ │  <- held Pix / onboarding review
  │ └───────────────────────────────────┘ │
  │ ┌ ProtectedCard ────────────────────┐ │
  │ │ 🛡 Sua conta está protegida        │ │
@@ -54,21 +55,20 @@ the ProtectedCard because a held Pix is time-bound.
 | Loading | Skeleton of balance, 4 action circles, 3 rows; header is real at once |
 | Balance error | Balance area: "Não conseguimos mostrar seu saldo agora" + "Tentar de novo"; rest of Home works |
 | Activity empty (new account) | "Seus Pix e pagamentos aparecem aqui." + "Fazer um Pix" |
-| Offline | `common.offline.banner` top; cached balance with "Atualizado às {time}"; quick actions that move money disabled with "Precisa de conexão" |
+| Offline (with a live session) | `common.offline.banner` top; last balance with "Atualizado às {time}"; quick actions that move money disabled with "Precisa de conexão". Never shown before login (ADR-0052 q1: no read-only session) |
 | Balance hidden | Amounts in Home and activity show "R$ ••••" |
 | Held Pix | Status card warning: "Pix de R$ {amount} para {name} em análise · até {deadline_time}" → PIX-25 |
 | Held Pix released/denied | Card turns ok ("Pix enviado") or neutral ("Pix não enviado. O valor continua no seu saldo.", Q-P2) for 24 h |
 | New account (≤ 30 days) | Info card once, dismissable: first-days rule (Q-P1) |
 | Onboarding in review | Info card: "Cadastro em análise"; Pix/Empréstimo disabled with the reason |
-| Limited session (phone not bound) | Info card: "Este celular ainda não é de confiança" + "Confiar agora" (LOG-14) |
-| Demo scenario active | A demo-styled chip under the header: "DEMO · Viagem para Recife" (demo tokens, mono). Tapping opens DEMO-01 |
+| Demo panel on | The persistent DEMO banner shown on **every** screen (ADR-0052 §3, demo-panel.md): "DEMO · viagem". Tapping opens DEMO-01 |
 
 ### ProtectedCard states
 | State | Condition | Title | Line |
 |---|---|---|---|
 | Protegida | Bound phone, face enrolled, location on | Sua conta está protegida | Celular de confiança, rosto cadastrado e localização ativos. |
 | Proteção básica | Location or rhythm off | Proteção básica ativa | Ative a localização para pedirmos menos confirmações. |
-| Atenção | New trusted device or SIM change in last 7 days (if exposed, Q-S3) | Mudança recente na sua conta | Foi você que trocou de celular? Se não, avise a gente. |
+| Atenção | A new trusted phone bound in the last 7 days (Q-S3) | Mudança recente na sua conta | Foi você que trocou de celular? Se não, avise a gente. |
 
 Never red: even "Atenção" uses warning, with a "Não fui eu" action to SEC-30.
 
@@ -94,7 +94,6 @@ Never red: even "Atenção" uses warning, with a "Não fui eu" action to SEC-30.
 | `home.activity.title` | Atividade recente |
 | `home.activity.empty` | Seus Pix e pagamentos aparecem aqui. |
 | `home.products.title` | Produtos |
-| `home.limited.banner` | Este celular ainda não é de confiança. |
 
 ## HOME-02 Statement (extrato)
 List grouped by day (sticky day headers "Hoje", "Ontem", "18 de dezembro"), filter chips

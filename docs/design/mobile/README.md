@@ -1,10 +1,15 @@
 # Buckyou app: experience design (Phase 5, step 5.4)
 
 **Status:** Draft for PM review · **Owner:** mobile-designer · **Date:** 2026-12-22
-**Platform:** React Native + Expo (iOS and Android), pt-BR first, light and dark.
+**Platform:** React Native + Expo (iOS and Android, Expo Go), pt-BR first, light and dark.
+**Aligned with:** [ADR-0052](../../architecture/adr/0052-simulated-bank-app-and-device-signals.md)
+(simulated bank app, bank backend, signal contract `app-signals-v1`), Accepted 2026-12-22.
 
 Buckyou is a **fictitious** digital bank whose app feeds the adaptive authentication
-orchestrator with real events: login, Pix, credit request and profile change (device binding).
+orchestrator with real events: login, Pix, credit request and profile change (account opening
+and device binding). The app talks only to the **bank backend** (`bank/`, ADR-0052 §1), which
+calls the orchestrator as the registered consumer **`bank-app`** (cost center `CC-5500`, BU
+`digital-bank`). The app never holds an orchestrator key and never receives reason codes.
 The products that matter for the orchestrator work end to end; the rest of the bank is a
 polished showcase that says "em breve". Everything shown is SYNTHETIC.
 
@@ -39,7 +44,7 @@ in login, Pix and credit, so they are specified once and referenced.
 3. **Every stop has a safe next step.** A deny or a hold always says whether the money left
    the account (it did not), what the customer can do now, and how to reach help.
 4. **Honest sensors.** The app says what it reads from the phone, why, and that only derived
-   signals leave it: cadence statistics, a coarse city, a hashed network id, device flags.
+   signals leave it: cadence statistics, a ~5 km geohash cell, a hashed Wi-Fi id, device flags.
    Never raw coordinates, network names or keystrokes. Every permission is optional, asked in
    context, and the app keeps working without it.
 5. **Calm security.** Step-ups use the action colour (cobalt), not alarm colours. Red is for a
@@ -70,14 +75,13 @@ flowchart TD
   Welcome -- "Já tenho conta" --> NewDevice[[LOG-10 Login on a new device]]
   Onboarding --> Home
   HasAccount -- "yes, bound" --> Unlock[LOG-01 Unlock: biometrics or password]
-  Unlock -- login event --> Decision{Orchestrator}
-  NewDevice -- login event --> Decision
+  Unlock -- "login event" --> Decision{Orchestrator via bank backend}
+  NewDevice -- "password OK, profile_change: bind install" --> Decision
   Decision -- allow --> Home
   Decision -- step_up --> Challenge[[challenges.md]]
   Challenge -- passed --> Home
-  Challenge -- "new device passed" --> Bind[LOG-14 Device binding: profile_change]
-  Bind --> Home
   Decision -- deny --> Denied[CHL-20 Access denied]
+  Decision -- "unreachable (503)" --> Down[LOG-05 Can't confirm now]
 
   subgraph Tabs [Tab bar]
     Home[Início HOME-01]
@@ -111,13 +115,13 @@ predictive back gesture. Exceptions, on both: no back from a running challenge i
 
 | Flow | Status | Orchestrator use case | Notes |
 |---|---|---|---|
-| Onboarding | Working | none today (see Q-O1); ends with the first `login` | Face enrolled against the face bureau (ADR-0031, ADR-0032) |
-| Login, unlock, new device | Working | `login`; device binding as `profile_change` (Q-O2) | |
+| Onboarding | Working | `profile_change`: opening the account and binding its first install is one decision, with face (ADR-0052 §1, q18) | Selfie goes to the face simulator; result and reference only |
+| Login, unlock, new device | Working | `login`; binding a new install as `profile_change` (ADR-0052 q2) | Up to 2 bound installs (q3); 10 min idle timeout (q4); orchestrator unreachable → refuse (q1) |
 | Home | Working | none (reads) | Shows the protection state |
-| Pix send | Working | `pix` | Allow, step-up, deny, held with deadline (ADR-0034), new-account limit (ADR-0028) |
+| Pix send | Working | `pix` | Allow, step-up, deny, held with deadline (ADR-0034), new-account limit (ADR-0028); orchestrator unreachable → denied (q1) |
 | Credit request | Working | `credit_request` | Review without deadline |
 | Security center | Working | `profile_change` for removing a device or changing limits (Q-S1) | |
-| Demo scenario panel | Working (demo) | overrides signals of the next events | DEMO badge |
+| Demo scenario panel | Working (demo) | marks the next events `source=scenario` with a scenario id (ADR-0052 §3) | Persistent DEMO banner on every screen while on |
 | Cards, investments, insurance, boletos, profile and settings, inbox | Showcase | none | "Em breve" state, see showcase.md |
 
 ## Orchestrator outcome to screen
@@ -135,9 +139,10 @@ predictive back gesture. Exceptions, on both: no back from a running challenge i
 | `manual_review` | credit (no deadline) | "Pedido em análise" | CRD-08 |
 | challenge exhausted / expired | fail-safe outcome (ADR-0008) | deny (Pix, login) or review (credit) | CHL-21 |
 
-**Customer-facing "why" categories.** Reason codes never reach the screen. The app maps them
-to six plain categories, each with one sentence (copy keys `common.why.*`); the mapping must be
-agreed with ADR-0052 (Q-A1):
+**Customer-facing "why" categories.** Reason codes never reach the app. The **bank backend**
+maps them to six plain categories and sends only the category; the app shows one sentence per
+category (copy keys `common.why.*`). This is the designer's proposal, **to be specified in 5.3
+(bank backend)** (Q-A1):
 
 | Category key | Draft pt-BR | Typical reason codes |
 |---|---|---|
@@ -152,22 +157,48 @@ We deliberately do **not** name strong fraud signals (emulator, root, bureau fla
 customer: it would teach an attacker and accuse a legitimate person. Those fall into
 `protection_mode`.
 
-## Signals vocabulary (generic, to align with ADR-0052)
+## Signals: `app_signals` (`app-signals-v1`, ADR-0052 §2)
 
-Collected on the phone; only the **derived** value leaves it. Each flow spec lists, per screen,
-which of these are collected and which event they ride on.
+The app sends one optional object, `app_signals`, to the bank backend, which forwards it
+unchanged to the orchestrator and never logs or stores it. Field names below are the ADR's,
+exactly. Any other field (`lat`, `ssid`, `keys`, ...) is refused with `422`. A signal the
+customer turned off, or a denied permission, is sent as `null` (unknown, never a failure, and
+no risk points: ADR-0052 q12).
 
-| Signal (generic name) | Read on the phone | What leaves the phone | Permission |
+| Field | What leaves the phone | Read on the phone | Permission / control |
 |---|---|---|---|
-| `device.binding` | Install key pair in the secure enclave / keystore | Binding id + signature, bound yes/no | none |
-| `device.flags` | Emulator, root/jailbreak, debugger, OS and app version | Booleans and versions | none |
-| `location.coarse` | OS location, reduced accuracy | City or geohash (about 11 km, ADR-0023) | Location "while using", approximate is enough |
-| `network.hash` | Current Wi-Fi identifier or carrier network | Salted hash, network type (wifi/cellular) | Location on Android and iOS for Wi-Fi id (Q-A3) |
-| `behavior.typing` | Key-down/up timing on chosen fields (password, amount, key) | Count, mean and spread of intervals, corrections, paste yes/no. **Never which keys.** | none |
-| `behavior.touch` | Tap duration, swipe speed on the session | Mean and spread | none |
-| `behavior.motion` | Accelerometer/gyroscope while a form is open | "Held in hand" vs "resting", motion variance | Motion (iOS shows no prompt; Android none) |
-| `session.flow` | Time from screen open to confirm, screens visited | Durations and counts | none |
-| `sim.change` | **Not read by the app.** The orchestrator asks the carrier (ADR-0026) | n/a | n/a |
+| `schema_version` | `"app-signals-v1"` | constant | none |
+| `source`, `scenario` | `device`, or `scenario` + its id when the demo panel is on | demo panel | demo only |
+| `collected_at` | time of collection (≤ 5 min before the event) | phone clock | none |
+| `typing.field` | `password` or `pix_amount` (**only these two fields are measured**) | which input | switch "Ritmo de digitação e toque" |
+| `typing.sample_size`, `typing.interval_mean_ms`, `typing.interval_stdev_ms` | count, mean and spread of the intervals between text changes | `onChangeText` timestamps only, never content, never single key timings | same switch |
+| `typing.pasted` | a change added more than one character at once | same | same switch |
+| `touch.tap_count`, `touch.interval_mean_ms`, `touch.interval_stdev_ms` | taps on the flow's screens and the spread between them | tap timestamps, never coordinates | same switch |
+| `geo.geohash` | 5-character geohash (about 4.9 × 4.9 km); the orchestrator turns it into a 0.1° cell and drops it | a when-in-use location fix, encoded on the phone | OS location (when in use) + switch |
+| `geo.permission` | `granted` / `denied` / `unavailable` | OS | none |
+| `network.kind` | `wifi` / `cellular` / `offline` / `unknown` | NetInfo | none |
+| `network.wifi_hash` | 16 hex of HMAC-SHA256(install salt, SSID), only on Wi-Fi | SSID, hashed on the phone | Android needs location; **often `null` on iPhone** (Expo Go has no Wi-Fi entitlement) |
+| `device.platform`, `device.os_major`, `device.app_version` | `ios`/`android`, OS major, app semver | OS, manifest | none |
+| `device.physical` | `false` = emulator | `expo-device` | none |
+| `device.rooted` | root check, Android only (`null` on iOS) | `expo-device` | none |
+
+**Never leaves the phone** (ADR-0052 §2): coordinates, an address **or a city name** (reverse
+geocoding would send coordinates to Apple or Google), SSID/BSSID/IP, keystrokes and typed
+content, touch coordinates, the install salt, `install_id` and `device_secret` in clear (except
+the secret once, at binding), camera images, contacts, the phone number.
+
+**Device binding** is not a signal field: on first launch the app creates an `install_id` and a
+32-byte `device_secret` in `expo-secure-store`; the bank binds the install after an `allow` or a
+passed challenge and keeps only the secret's SHA-256. The orchestrator sees a pseudonymous
+`device_id` (`bank-dev-...`).
+
+**Server-side, never from the phone:** SIM swap (carrier check, ADR-0026) and Pix velocity
+(`PixVolumeStore`, ADR-0028). The demo panel steers them through the bank backend (scenario
+directives, ADR-0052 §3).
+
+**Active vs shadow (ADR-0052 q17):** in the demo only existing signals (device, SIM, bureau, the
+Pix limit) change the active decision. The new app signals feed the shadow scorer `rules-v4`
+until the PM promotes it. The screens are designed for both.
 
 ## Copy keys
 
@@ -176,7 +207,7 @@ which of these are collected and which event they ride on.
   `a11y` (labels that are only read by screen readers).
 - Each spec lists the keys with a **draft pt-BR** text so screens read well. The copywriter
   owns the final pt-BR and en-US (`mobile/src/i18n/`), and may rename keys before they ship.
-- Placeholders use `{name}`: `{amount}`, `{deadline_time}`, `{city}`, `{first_name}`.
+- Placeholders use `{name}`: `{amount}`, `{deadline_time}`, `{first_name}`.
 - Money and dates are formatted by `Intl` for the locale, never concatenated in copy.
 
 ## Shared states (apply to every working screen)

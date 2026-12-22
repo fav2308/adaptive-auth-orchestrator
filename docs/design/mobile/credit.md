@@ -1,9 +1,10 @@
 # Credit request (personal loan)
 
-**Status:** Draft for PM review · **Kind:** Working
+**Status:** Draft for PM review, aligned with ADR-0052 · **Kind:** Working
 **Entry points:** Home quick action "Empréstimo"; Home "Produtos > Crédito"; Você > Produtos.
-**Orchestrator event:** one `credit_request` decision when the customer taps "Contratar" on
-CRD-05. The simulation screens are local or reads. Idempotency key generated when CRD-05
+**Orchestrator event:** one `credit_request` decision (consumer `bank-app`, through the bank
+backend) when the customer taps "Contratar" on CRD-05. If the bank cannot reach the
+orchestrator, nothing is contracted: CRD-09 variant "Tente de novo em alguns minutos". The simulation screens are local or reads. Idempotency key generated when CRD-05
 opens.
 
 **Scope note.** The orchestrator decides **authentication** (allow, step-up, review). Whether
@@ -23,9 +24,9 @@ shown is pre-approved up to a SYNTHETIC limit (Q-C2). All rates and amounts are 
 
 | Screen | Signals |
 |---|---|
-| CRD-02 simulation | `behavior.typing` on the amount, `behavior.touch` on the slider, `session.flow` |
-| CRD-05 review | `session.flow` (time reading the terms, scrolled to the end yes/no) |
-| With the event | the above + `device.binding`, `device.flags`, `location.coarse`, `network.hash`; facts: amount, installments |
+| CRD-02 simulation | `touch.*`. The credit amount is **not** a `typing.field` in `app-signals-v1` (only `password`, `pix_amount`; Q-C5) |
+| CRD-05 review | `touch.*` |
+| With the event | `app_signals` (`touch.*`, `geo.*`, `network.*`, `device.*`, `source`/`scenario`); facts from the bank: amount, installments |
 
 ## Flow
 

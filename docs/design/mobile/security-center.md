@@ -1,13 +1,13 @@
 # Security center ("Segurança" tab)
 
-**Status:** Draft for PM review · **Kind:** Working
+**Status:** Draft for PM review, aligned with ADR-0052 · **Kind:** Working
 **Entry points:** "Segurança" tab; Home ProtectedCard; "Não fui eu" links on deny screens,
 transaction details and recent logins; security push notifications.
 **Orchestrator events:** `profile_change` for removing or binding a device, raising a Pix
 limit, changing the password and re-enabling codes (Q-S1). Policy-v4 asks face 1:1 on every
 profile change (ADR-0027). Reads for everything else.
-**Signals collected:** `behavior.touch`, `session.flow`; plus the usual set on each
-`profile_change`.
+**Signals:** `app_signals` (`touch.*`, `geo.*`, `network.*`, `device.*`) on each
+`profile_change`; none on reads.
 
 **Why a tab.** Security is a product feature at Buckyou: one tap from anywhere, readable by
 anyone, and honest about what the phone sends.
@@ -54,12 +54,14 @@ anyone, and honest about what the phone sends.
 "4 proteções": trusted phone, face enrolled, location, typing rhythm. Never a numeric "risk".
 
 ## SEC-10 Trusted phones
-**Layout:** current phone card (model, "Este celular", "Confiável desde {date}", last city
-coarse); "Celulares anteriores" list (model, period, "Não é mais de confiança"); footnote on
-the one-phone rule (Q-L2).
-**Actions:** on a previous phone: none (history). On the current phone: "Deixar de confiar
-neste celular" (destructive, dialog) → `profile_change` → face → the phone goes to limited
-session.
+**Layout:** up to **2 trusted phones** (ADR-0052 q3), each a card: label from `device.platform`
++ OS major ("iPhone · iOS 18", no model name is collected), "Este celular" tag on the current
+one, "Confiável desde {date}", "Último acesso {relative}"; "Celulares anteriores" list (label,
+period, "Não é mais de confiança"); footnote "Você pode ter até 2 celulares de confiança".
+**Actions:** on the **other** trusted phone: "Deixar de confiar" (destructive, dialog) →
+`profile_change` → face → that install loses its binding and its session. On this phone: "Sair
+e desvincular este celular" (same event; then the app returns to ONB-01/LOG-10, since an unbound
+install has no session). Previous phones: history only.
 **States:** loading, error, offline (cached list, actions disabled).
 
 | Key | Draft pt-BR |
@@ -73,12 +75,14 @@ session.
 ## SEC-15 Recent logins
 **Purpose:** let the customer spot an access that was not theirs.
 **Layout:** list of the last 30 days: icon + "Entrada" / "Entrada confirmada com rosto" /
-"Tentativa não autorizada", device model, **city only** (never coordinates, never network
-names), relative time. Row → detail sheet with the same + "Não fui eu" (→ SEC-30, prefilled).
+"Tentativa não autorizada", device label (platform + OS), **approximate region** (never
+coordinates, never network names), relative time. The phone never sends a city (ADR-0052 §2);
+the region name, if any, is derived by the bank backend from the 0.1° cell with an offline
+table (Q-S5); without it the row shows "Região aproximada indisponível". Row → detail sheet with the same + "Não fui eu" (→ SEC-30, prefilled).
 **Data:** login decisions of this subject, customer-safe projection (outcome, factor family,
-city, device label, time). Needs an API (Q-S2).
+region, device label, time). Needs an API in the bank backend (Q-S2).
 **States:** loading skeleton; empty ("Nenhum acesso nos últimos 30 dias além deste");
-location not allowed on that access → "Cidade não disponível"; error; offline cached.
+location not allowed on that access → "Região não disponível"; error; offline cached.
 
 | Key | Draft pt-BR |
 |---|---|
@@ -86,7 +90,7 @@ location not allowed on that access → "Cidade não disponível"; error; offlin
 | `sec.logins.row.ok` | Entrada |
 | `sec.logins.row.confirmed` | Entrada confirmada com {factor} |
 | `sec.logins.row.blocked` | Tentativa não autorizada |
-| `sec.logins.no_city` | Cidade não disponível |
+| `sec.logins.no_region` | Região não disponível |
 | `sec.logins.not_me` | Não fui eu |
 
 ## SEC-20 Pix limits
@@ -158,11 +162,11 @@ Vamos agir agora."
 **Purpose:** the honest sensor page (LGPD transparency). One card per signal, same structure:
 
 ```
- ┌ 📍 Cidade aproximada ──────────────── [ on ] ┐
+ ┌ 📍 Área aproximada ────────────────── [ on ] ┐
  │ O que lemos: sua localização, só com o app   │
  │ aberto.                                      │
- │ O que sai do celular: a cidade (cerca de     │
- │ 11 km). Nunca o endereço.                    │
+ │ O que sai do celular: uma área de cerca de   │
+ │ 5 km. Nunca o endereço nem a cidade.         │
  │ Para quê: reconhecer seus lugares de sempre  │
  │ e pedir menos confirmações.                  │
  │ Se desligar: pode pedir mais confirmações.   │
@@ -171,16 +175,17 @@ Vamos agir agora."
 
 | Signal | Control | Draft title |
 |---|---|---|
-| `device.binding`, `device.flags` | none (required for the account) | O aparelho |
-| `location.coarse` | switch → OS settings if revoked there | Cidade aproximada |
-| `network.hash` | follows location (OS requirement, Q-A3) | Rede Wi-Fi |
-| `behavior.typing`, `behavior.touch` | in-app switch (Q-O7) | Ritmo de digitação e toque |
-| `behavior.motion` | in-app switch | Como você segura o celular |
+| `device.*` + the install binding | none (required for the account) | O aparelho |
+| `geo.geohash` (5 chars), `geo.permission` | switch (sends `null`) → OS settings if revoked there | Área aproximada |
+| `network.kind`, `network.wifi_hash` | switch for the hash; on Android it also needs location; usually unavailable on iPhone | Rede Wi-Fi |
+| `typing.*` (password, Pix amount), `touch.*` | in-app switch (sends `null`) | Ritmo de digitação e toque |
 | SIM change (carrier) | none, read by the bank from the carrier, not from the phone | Troca de chip |
 
 **"Ver o que foi enviado no último acesso"** (transparency panel, a Buckyou signature): a
-sheet showing the exact derived values of the last event, e.g. "Cidade: Recife · Rede:
-código a3f9…e21 · Ritmo médio: 182 ms · Celular de confiança: sim · Emulador: não". Mono for
+sheet showing the exact `app_signals` of the last event, as the app built them, e.g. "Área:
+7nqhr (cerca de 5 km) · Rede: Wi-Fi, código a3f9…e21 · Senha: 6 mudanças, ritmo médio 182 ms ·
+Toques: 14 · Aparelho: Android 15, físico, sem root · Origem: celular". The app keeps a copy of
+only the last payload, on the phone, to show here; the bank never stores it. Mono for
 values. This turns "we only send derived signals" into something the customer can verify.
 
 **"Como decidimos"** box: "Cada acesso e cada Pix passam por uma checagem automática em
@@ -206,6 +211,6 @@ no event); "Usar biometria para confirmar Pix" switch (local convenience, Q-A5).
 
 ## Accessibility notes
 - Each signal card is one group with the switch as its control; the switch label includes the
-  signal name ("Cidade aproximada, ativado").
+  signal name ("Área aproximada, ativado").
 - The report flow has no time limit and can be completed with the screen reader in under 6
   focus stops per step.

@@ -1,9 +1,10 @@
 # Pix send
 
-**Status:** Draft for PM review · **Kind:** Working
+**Status:** Draft for PM review, aligned with ADR-0052 · **Kind:** Working
 **Entry points:** Home quick action "Pix"; "Pix" tab; "Fazer de novo" on a transaction;
 a contact in recents.
-**Orchestrator event:** one `pix` decision when the customer taps "Enviar Pix" on PIX-12.
+**Orchestrator event:** one `pix` decision (consumer `bank-app`, through the bank backend) when
+the customer taps "Enviar Pix" on PIX-12.
 Everything before it is local or a read (key lookup). The decision carries an
 `Idempotency-Key` generated when PIX-12 opens and reused on every retry of the same send.
 
@@ -15,6 +16,7 @@ Everything before it is local or a read (key lookup). The decision carries an
 | `step_up` | password / OTP / face / selfie | PIX-22 (challenges.md) → PIX-21 or PIX-24 |
 | `step_up` two factors | only if the PM approves Q-P3 | PIX-23 |
 | `deny` | score band, security floor, degraded high-value, challenge failed | PIX-24 (variants A-D) |
+| orchestrator unreachable at the bank | the bank denies, never queues (ADR-0052 q1) | PIX-24 B |
 | `manual_review` | new-account limit (ADR-0028) or volume unavailable | PIX-25 Held, deadline (ADR-0034) |
 | review result | `released` / `denied` / `expired` | PIX-21 (released note) / PIX-24 C / PIX-24 D |
 
@@ -22,10 +24,10 @@ Everything before it is local or a read (key lookup). The decision carries an
 
 | Screen | Signals (derived only) |
 |---|---|
-| PIX-02 key | `behavior.typing` on the key field (cadence, paste yes/no), `session.flow` |
-| PIX-10 amount | `behavior.typing` on the pad (cadence, corrections), `behavior.motion` |
-| PIX-12 review | `session.flow` (time on review, back-and-forth edits), `behavior.touch` |
-| Sent with the event | all of the above + `device.binding`, `device.flags`, `location.coarse`, `network.hash`; transaction facts: amount (`Decimal` string), recipient key type, first payment to this recipient yes/no, recipient account age bucket if the simulated DICT gives it (Q-A1) |
+| PIX-02 key | `touch.*` (taps). The key field is **not** measured: `typing.field` allows only `password` and `pix_amount` |
+| PIX-10 amount | `typing.*` with `typing.field = "pix_amount"` (sample size, interval mean and spread, `pasted`), `touch.*` |
+| PIX-12 review | `touch.*` |
+| Sent with the event | `app_signals`: the above + `geo.*`, `network.*`, `device.*`, `source`/`scenario`. Transaction facts from the bank: amount (`Decimal` string) and the recipient key; other facts are Q-A7. **Pix velocity is server-side** (`PixVolumeStore`), never from the phone |
 
 ## Flow
 
@@ -187,7 +189,7 @@ Built on CHL-20. Always: "Seu dinheiro continua na sua conta." Variants:
 | Variant | Cause | Title | Body | Next steps |
 |---|---|---|---|---|
 | A | Deny by score or security floor | Não conseguimos enviar este Pix | Por segurança, ele não foi feito. Seu dinheiro continua na sua conta. | Falar com a gente; "Não fui eu" (SEC-30); Voltar ao início |
-| B | High-value Pix with signals unavailable (protection mode) | Não conseguimos enviar agora | Estamos com uma checagem a mais por precaução. Tente de novo em alguns minutos. | Tentar de novo (new decision); Voltar |
+| B | High-value Pix with signals unavailable (protection mode), or the bank could not reach the orchestrator (ADR-0052 q1) | Não conseguimos enviar agora | Estamos com uma checagem a mais por precaução. Tente de novo em alguns minutos. | Tentar de novo (new decision); Voltar |
 | C | Challenge failed / expired, or review verdict denied | Este Pix não foi enviado | Não foi possível confirmar a operação. O valor continua no seu saldo. | Tentar de novo; Falar com a gente |
 | D | Held Pix expired (`PIX_REVIEW_EXPIRED`) | O tempo da análise acabou | Por segurança, o Pix não foi enviado. O valor voltou para o seu saldo e você pode tentar de novo. | Tentar de novo; Falar com a gente |
 

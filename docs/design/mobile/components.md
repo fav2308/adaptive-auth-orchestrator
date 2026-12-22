@@ -47,9 +47,10 @@ Variants: `cpf` (mask 000.000.000-00, numeric keyboard), `phone` (+55 (00) 00000
 (email keyboard, `autoComplete="email"`), `password` (secure, show/hide toggle with label
 "Mostrar senha"), `search`.
 
-**Typing signal capture** (`behavior.typing`) is attached by a prop `captureCadence` on the
-fields listed in each spec. The capture never reads the characters; it records only key event
-times and corrections. Paste sets `paste: true`.
+**Typing signal capture** (`typing.*`, ADR-0052 §2) is attached by a prop `captureCadence` on
+exactly two fields: the password (`typing.field = "password"`) and the Pix amount
+(`"pix_amount"`). It records only the time of each text-length change (`onChangeText`), never
+the content or a single key timing; a change that adds more than one character sets `pasted`.
 
 ### 2.2 `AmountInput`
 ```
@@ -93,7 +94,7 @@ motion, `error` haptic, message with attempts left), expired, locked. a11y: one 
 ### 2.5 `PinPad` (transactional password)
 4 dots + numeric pad (same pad as AmountInput, fixed layout: shuffled digits hurt
 accessibility and add little protection on a personal phone). Dots never reveal digits.
-`behavior.typing` captured (timing only).
+Captures `typing.*` with `field = "password"` when used for login (timing only).
 
 ## 3. Cards
 
