@@ -27,3 +27,6 @@ evals/runs/*-fake.json
 
 # Redis snapshot written by a local redis-server
 dump.rdb
+
+# Worktrees of parallel role agents (Phase 5)
+.claude/worktrees/

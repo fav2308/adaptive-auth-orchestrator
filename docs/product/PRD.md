@@ -1,6 +1,6 @@
 # PRD — Adaptive Auth Orchestrator
 
-**Status:** Draft v0.1 · **Owner:** Product (you) · **Last update:** 2026-12-15
+**Status:** Draft v0.2 · **Owner:** Product (you) · **Last update:** 2026-12-22
 
 ## 1. Problem
 Static authentication policies force a trade-off between friction, cost and fraud. Today every
@@ -58,6 +58,42 @@ Factors: transactional password, OTP (SMS / WhatsApp), facial biometrics, passiv
   (ADR-0051).
 - Reproducibility: any decision can be re-evaluated with its stored inputs + policy version.
 - Test suite fully deterministic (mocks); AI quality in separate evals.
+
+## 7a. Phase 5: simulated bank app (v0.2)
+Decisions by the PM on 2026-12-22; architecture in
+[ADR-0052](../architecture/adr/0052-simulated-bank-app-and-device-signals.md) (Proposed).
+
+**Goal.** Show the orchestrator working as if it were integrated into a real Brazilian bank
+app: real phone sensors feed derived signals, and every login, device binding and Pix gets a
+decision that the analyst can follow in the dashboard.
+
+**Users.**
+| User | Need |
+|---|---|
+| The PM, demoing | Run a believable bank app on a phone and trigger attack scenarios on demand |
+| Fraud/risk analyst | See the app's signals, the scenario flag and the shadow score in the case and the trace |
+| End user (synthetic customer) | Log in, see the balance, send a Pix, and be challenged only when it makes sense |
+
+**Scope (v0.2).**
+- React Native + Expo app for iOS and Android, run through Expo Go.
+- 5 SYNTHETIC customers with password and device binding; balance and Pix.
+- Hybrid sensors: only derived signals leave the phone (typing and touch cadence statistics,
+  a coarse geohash, a salted Wi-Fi hash, device flags). Never raw coordinates, SSID/BSSID,
+  keystrokes or typed content.
+- A demo scenario panel (travel, new Wi-Fi, SIM swap, Pix burst, new device), visibly marked;
+  scenario events are never used to train or tune rules.
+- A simulated bank backend between the app and the orchestrator, calling it as consumer
+  `bank-app` with its own synthetic cost center. The orchestrator key never ships in the app.
+- New rules for the app signals run in shadow (scorer `rules-v4`) and decide only after a
+  backtest and PM approval. Behavioral biometrics = a per-customer statistical baseline.
+
+**Non-goals (v0.2).**
+- Store publishing (App Store, Play Store) or standalone builds.
+- Real onboarding or KYC (account opening is simulated, with SYNTHETIC identities only),
+  real accounts or real money movement.
+- ML models for behavioral biometrics.
+- The new app signals changing the active decision before the PM approves the backtest.
+- Any real personal data: everything in the repository stays synthetic.
 
 ## 8. Success metrics
 See [metrics.md](metrics.md). North Star: **secured authentications per BRL spent at constant fraud loss**.
