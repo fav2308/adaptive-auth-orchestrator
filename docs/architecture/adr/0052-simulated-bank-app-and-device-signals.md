@@ -1,0 +1,280 @@
+# ADR-0052: Simulated bank app, bank backend and derived device signals
+**Status:** Accepted · **Date:** 2026-12-22 (PM approved all open questions with their defaults)
+
+## Context
+Phase 5 builds a simulated Brazilian bank app. It runs on iOS and Android, and it feeds the
+orchestrator as if the orchestrator were integrated into a real bank app. The PM approved the
+plan and decisions A–F on 2026-12-22 (`docs/team/README.md`):
+- React Native + Expo, run through Expo Go only (E).
+- Hybrid sensors: real sensors run on the phone, and only derived signals leave it. A demo
+  panel overrides them with SYNTHETIC situations.
+- A bank backend sits between the app and the orchestrator (A).
+- New rules start in shadow (B). Consumer `bank-app` pays (C). 5 synthetic customers (D).
+- Behavioral biometrics are a per-customer statistical baseline, with ML later (F).
+
+Today a decision already accepts `network_id` and a `location` rounded to 0.1° (ADR-0023).
+The active scorer is `rules-v1`, and `rules-v3` runs in shadow over the feature store
+(ADR-0015, ADR-0016). This ADR fixes the components, the signal contract and the rules
+around them. Steps 5.2 to 5.9 implement it.
+
+## Decision
+1. **Three components, two trust boundaries.**
+
+   | Component | Where | Holds | Talks to |
+   |---|---|---|---|
+   | App | `mobile/` (Expo, TypeScript) | session token, device credential, install salt | bank backend only |
+   | Bank backend | `bank/`, its own FastAPI app | customers, accounts, sessions, ledger, the `bank-app` API key | orchestrator `/v1/decisions`, `/v1/challenges` |
+   | Orchestrator | `src/orchestrator/` | as today | providers (simulators) |
+
+   - **`bank/` is its own service**, with its own `pyproject.toml`, package `bank_sim`,
+     Dockerfile, tests and database (`bank`, in the same Postgres server, with its own
+     user). It shares only the HTTP contract with the orchestrator. A test fails if
+     `bank_sim` imports `orchestrator`. Why not a package inside the orchestrator: a real bank
+     is a separate system, and coupling them would let bank logic leak into the domain.
+   - **Keys.** The orchestrator key (`aao_...` of `bank-app`) lives only in the bank
+     backend's environment (`BANK_AAO_API_KEY`). The app never sees it or any operator key.
+     Locally a public SYNTHETIC demo key is used, as for the other consumers (ADR-0010).
+   - **Customers (D).** 5 SYNTHETIC customers, each with a handle, a password (argon2id hash;
+     the plain passwords are public and documented, since they are synthetic), an account, a
+     balance and a synthetic CPF, ready for the demo.
+   - **Onboarding, simulated (PM, 2026-12-22).** The app also opens new accounts, the
+     "Orla" flow (the bank's name, chosen by the PM): consent, identity, selfie, device binding, password.
+     - The identity is never typed in: the person picks a SYNTHETIC identity the bank
+       generates (name, `synthetic_cpf`, phone, email). The bank refuses a CPF outside that
+       set, so no real CPF can enter.
+     - The selfie goes to the face simulator. Only its result and a reference are kept
+       (rule 9).
+     - Opening the account and binding its first install is one `profile_change` decision,
+       with the same floor as any binding. A dedicated `onboarding` use case is open
+       question 18.
+     - There is no real KYC and no bureau call beyond the simulators.
+   - **Device binding.** On first launch the app creates an `install_id` (UUIDv4) and a
+     32-byte `device_secret`, and keeps both in `expo-secure-store`. A login from an unbound
+     install asks the orchestrator first. The bank binds the install only after an `allow`
+     or a passed challenge, and stores the secret's SHA-256 only.
+   - **Session.** An opaque 32-byte token, sent as `Authorization: Bearer`, stored as its
+     SHA-256, bound to one customer and one install, with an idle timeout (open question 4).
+   - **Ids sent to the orchestrator.** `subject_id` is `bank-cust-<n>`. `device_id` is
+     `bank-dev-` plus 16 hex characters of an HMAC of the `install_id` under a bank key, so
+     the orchestrator never sees the install id. `customer_document` is the synthetic CPF
+     (ADR-0051), so analysts can find the customer by CPF.
+
+2. **Signal contract: one optional nested object, `app_signals`.**
+   - It is added to `POST /v1/decisions`. Existing consumers send nothing and see no change.
+     Every level is `extra="forbid"`, so an unknown field such as `lat`, `ssid` or `keys`
+     answers `422 INVALID_APP_SIGNALS`. The 422 never echoes values.
+   - The app sends the same object to the bank backend. The bank validates it, adds nothing,
+     forwards it, and never logs or stores it.
+
+   | Field | Type and range | Derived on the phone |
+   |---|---|---|
+   | `schema_version` | `"app-signals-v1"` | constant |
+   | `source` | `device` \| `scenario` | `scenario` when the demo panel is on |
+   | `scenario` | enum (§3), required iff `source=scenario` | panel choice |
+   | `collected_at` | aware datetime, at most 5 min before the event | phone clock |
+   | `typing.field` | `password` \| `pix_amount` | which input was measured |
+   | `typing.sample_size` | int 2..256 | count of intervals between text changes |
+   | `typing.interval_mean_ms` | int 0..5000 | mean of those intervals |
+   | `typing.interval_stdev_ms` | int 0..5000 | their standard deviation |
+   | `typing.pasted` | bool | a change added more than one character at once |
+   | `touch.tap_count` | int 0..1000 | taps on the screen of the flow |
+   | `touch.interval_mean_ms`, `touch.interval_stdev_ms` | int 0..10000 | between taps |
+   | `geo.geohash` | base32 string, exactly 5 chars (about 4.9 × 4.9 km) | encoded on the phone from a when-in-use fix |
+   | `geo.permission` | `granted` \| `denied` \| `unavailable` | OS permission |
+   | `network.kind` | `wifi` \| `cellular` \| `offline` \| `unknown` | `@react-native-community/netinfo` |
+   | `network.wifi_hash` | 16 lowercase hex, only when `kind=wifi` | first 16 hex of HMAC-SHA256(install salt, SSID) |
+   | `device.platform` | `ios` \| `android` | `Platform.OS` |
+   | `device.os_major` | int 7..99 | OS version |
+   | `device.physical` | bool \| null | `expo-device` `isDevice` (false = emulator) |
+   | `device.rooted` | bool \| null | `expo-device` root check, Android only; iOS null |
+   | `device.app_version` | semver | app manifest |
+
+   - **Cadence is measured from timestamps only.** The app records when the text length
+     changes (`onChangeText`), never what changed. Key-hold time is not measured: React
+     Native does not expose it reliably on soft keyboards.
+   - **Never leaves the phone:**
+     - raw coordinates, a reverse-geocoded address or city (reverse geocoding would send
+       coordinates to Apple or Google);
+     - SSID, BSSID or IP addresses;
+     - keystrokes, typed content, single key timings, touch coordinates;
+     - the install salt, `install_id` or `device_secret` in clear (except the secret once,
+       at binding);
+     - camera images, contacts, the phone number.
+   - **Mapping into the event, in the orchestrator.** A pure domain function maps:
+     - `geo.geohash` to the cell center, which becomes the existing `location` (rounded to
+       0.1°), and the geohash is then dropped;
+     - `network.wifi_hash` to the existing `network_id` as `wifi:<hash>`.
+
+     So `rules-v3`'s habitual context works unchanged. A request that sends both `location`
+     and `geo`, or both `network_id` and `wifi_hash`, answers `422 CONFLICTING_CONTEXT`.
+   - **Server-side signals are not trusted from the phone.** Pix velocity comes from the
+     orchestrator's own `PixVolumeStore` (ADR-0028), and SIM swap from the carrier check
+     (ADR-0026). App device flags are self-reported: they get their own reason codes and
+     never replace the device provider's `DEVICE_EMULATOR` or `DEVICE_ROOTED`.
+
+3. **Demo scenarios are marked and never learned from.**
+
+   | Scenario id | The app overrides | Server-side simulators (demo only) |
+   |---|---|---|
+   | `travel` | `geo` to a synthetic far cell | device sim: `location_mismatch` |
+   | `new_wifi` | a fresh random `wifi_hash` | none |
+   | `sim_swap` | nothing | SIM sim: changed 1 day ago |
+   | `pix_burst` | nothing; the app sends several real Pix fast | none |
+   | `new_device` | a fresh `install_id` (forces binding) | none |
+
+   - Every scenario event carries `source=scenario` and its id. The decision's audit entry
+     keeps them in its `app_signals` section. The lake gets an `app_scenario` column, and
+     the dashboard shows a "DEMO" badge on the case and the trace (5.8).
+   - **Excluded from learning (tested):** feature materialization, backtests, the cadence
+     baseline, the pattern investigator and the policy optimizer skip scenario events. A
+     verdict on a scenario case is not a label.
+   - **Simulator directives.** Only simulators read a scenario, and real adapters ignore
+     it. Three guards:
+     - `AAO_DEMO_SCENARIOS=true`, which the API refuses to start with when
+       `AAO_ENVIRONMENT=production`;
+     - only for a consumer with `demo = true` in the registry (`bank-app`);
+     - a directive may only make a signal riskier, never safer.
+
+     With directives off, a scenario event is still marked, but simulators behave normally.
+   - The app shows a persistent "DEMO" banner on every screen while the panel is on (5.4).
+
+4. **Scoring: a new shadow scorer, a per-customer baseline (B, F).**
+   - The active scorer (`rules-v1`) and every policy stay unchanged. `rules-v4` =
+     `rules-v3` plus the app-signal rules, and replaces v3 as the shadow scorer. v3 stays in
+     the backtest. Promotion needs a backtest and the PM's approval.
+   - **Cadence baseline: a new port, `BehaviorBaselineStore`.** The lake feature store is
+     batch, so it would not see a customer's last logins in a live demo.
+     - Redis adapter (memory for tests), like `PixVolumeStore`: one sorted set per customer
+       and field, `aao:baseline:cadence-v1:<subject_id>:<field>`.
+     - Each member is `<event_id>|<interval_mean_ms>`, so a retry adds nothing. It keeps the
+       last N samples, and the key expires when idle.
+     - It is read concurrently with enrichment under `AAO_BASELINE_TIMEOUT_MS` (20 ms), so
+       it adds no latency in the normal case.
+     - It is written after the decision is recorded, only from `source=device` events with
+       the outcomes in open question 6. A failed write is logged and never fails the
+       decision.
+   - **Comparison.** The z-score of the event's `interval_mean_ms` against the baseline's
+     mean and standard deviation, when the baseline has at least K samples.
+   - **Cold start and unknown.** Fewer than K samples is `BEHAVIOR_NO_BASELINE`. A store
+     error or timeout is `BEHAVIOR_BASELINE_UNAVAILABLE`. Unknown is never safe
+     (ADR-0015 §6): neither can enable a trust rule.
+   - **Reason codes for 5.2** (names only; points and thresholds are open questions):
+     `TYPING_CADENCE_ANOMALY`, `TYPING_PASTED_CREDENTIAL`, `BEHAVIOR_NO_BASELINE`,
+     `BEHAVIOR_BASELINE_UNAVAILABLE`, `WIFI_NEW_NETWORK`, `APP_DEVICE_EMULATOR`,
+     `APP_DEVICE_ROOTED`, `PIX_VELOCITY_1H`.
+   - The shadow section of the audit entry records the inputs as results: `cadence_z`
+     (rounded to 0.1), `sample_size`, `baseline_count`. It never records the cadence means
+     (rule 9, see §7).
+
+5. **Failure and safety.**
+   - **Idempotency end to end.** The app sends `Idempotency-Key` (UUIDv4) on every
+     state-changing call. The bank derives `event_id` = UUIDv5(bank namespace, key) and
+     forwards the same key, so a retry at any hop replays the same decision.
+   - **Orchestrator unreachable or 5xx at the bank:** nothing is allowed. Login answers
+     `503 ORCHESTRATOR_UNAVAILABLE` (open question 1), and a Pix is denied, never queued.
+     The bank never fails open.
+   - **Inside the orchestrator** the fail-safe matrix is unchanged: login degrades with
+     friction, a high-value Pix denies, and a bureau-only outage on login adds points
+     (ADR-0024).
+   - **Missing app signals** (permission denied, offline) are `null` = unknown. They never
+     fail a request.
+   - **The security floor per event type is unchanged.** No app signal and no scenario can
+     lower it.
+
+6. **Cost (C).**
+   - New registry entry `bank-app` with its own SYNTHETIC cost center (open question 13),
+     `demo = true`, and use cases `login`, `pix`, `credit_request` and `profile_change`.
+   - Every enrichment, factor and SIM check of the app's events is a `cost_event` of
+     `bank-app` (ADR-0003). The bank backend pays nothing else.
+   - App signals are input from the consumer, like `network_id`, and the baseline read is
+     internal. The proposal is no `cost_event` for them (open question 14).
+
+7. **LGPD.**
+   - **Personal data here:** location (the geohash, then the 0.1° cell), the Wi-Fi hash and
+     the device ids (pseudonymous).
+   - **Sensitive data:** typing cadence is behavioral biometrics. The legal basis is LGPD
+     art. 11, II, g (fraud prevention in authentication).
+   - **What is kept, and where:**
+     - The cadence means live only in the baseline store, with an idle TTL (open
+       question 15).
+     - The audit trail and the lake keep results only (§4) and the 0.1° cell, as today.
+     - The geohash and the salt are never stored by any server.
+   - **Consent.** One in-app screen explains each signal before the OS prompts. Each signal
+     can be turned off, which sends `null`. Location is when-in-use only.
+   - **LLMs.** `app_signals` never enters the explainer's, the case reviewer's or the
+     investigator's facts. They see reason codes and the scenario flag only (ADR-0018).
+   - **Erasure:** deleting a baseline key is possible. For audit rows, the open item of
+     ADR-0051 (crypto-shredding) still applies.
+
+8. **Testing, with everything mocked.**
+
+   | Where | What is tested |
+   |---|---|
+   | Orchestrator (5.2) | `AppSignals` ranges and each forbidden field; the mapping and `CONFLICTING_CONTEXT`; `rules-v4` as pure functions; the baseline store (memory, and Redis in integration tests), idempotent writes, scenario exclusion; the directive guards; LLM facts without `app_signals`; the lake column; p95 with the baseline read on |
+   | Bank (5.3) | unit tests against a fake orchestrator (`httpx.MockTransport`); a contract test against a committed snapshot of the orchestrator's OpenAPI; an end-to-end compose test |
+   | App (5.5–5.7) | Jest tests of the derivations (cadence from synthetic timestamps, geohash, HMAC); sensors behind an interface with simulated implementations; a privacy test that the outgoing keys match the allowlist above |
+   | Synthetic lake | a new generator version with app signals and a history for the 5 customers, so `rules-v4` can be backtested |
+
+   **QA checks:** no forbidden field in a captured payload; no API key in the app bundle;
+   scenario marking in the audit and the dashboard; fail-safe with the orchestrator down;
+   retries replay; pt-BR and en-US copy; accessibility on both platforms.
+
+## Consequences
+- The orchestrator gains one optional request object, one port and one shadow scorer. It
+  knows nothing about the bank.
+- **In the demo, only existing signals change the active decision:** device, SIM, bureau
+  and the Pix limit, driven by the directives. The new app signals show up as shadow
+  divergence until the PM promotes `rules-v4` (open question 17).
+- **The shadow scorer needs Redis and `AAO_SHADOW_SCORING=true`**, which the demo compose
+  must set.
+- **Habitual context needs features-v2 history.** The 5 customers need a seeded history in
+  the lake, and app events reach the features only after export and `make features`.
+- **Promoting any v2-type scorer to active is not built.** The decision path takes a
+  v1-shaped `ScoringRules`. Promotion needs its own step and ADR.
+- **Expo Go limits:**
+  - iOS does not give the SSID without an entitlement that Expo Go lacks, so `wifi_hash` is
+    often `null` on iPhone;
+  - root detection is Android-only;
+  - there is no hardware-backed key, so the device secret lives in `expo-secure-store`.
+- **Simulators answer by hash of the id.** New bank device ids can come out as emulator or
+  new at random. 5.3 adds demo profiles for the bank's devices.
+- Behavioral biometrics are now processed. The risk is bounded: aggregates only, results
+  only in the audit, a TTL on the baseline.
+
+## Open questions for the PM (answered 2026-12-22: all defaults approved)
+| # | Question | Proposed default |
+|---|---|---|
+| 1 | Bank cannot reach the orchestrator on login | refuse (503), no read-only session |
+| 2 | What binding a new install is | a `profile_change` decision (floor substantial, face per ADR-0027) |
+| 3 | Bound installs per customer | 2 |
+| 4 | Session idle timeout | 10 minutes |
+| 5 | Baseline size N, minimum K, scope | N = 20, K = 5, per customer and field |
+| 6 | Which events feed the baseline | `allow`, and a step-up whose challenge passed |
+| 7 | `BEHAVIOR_NO_BASELINE` adds points? | yes, weight from the backtest |
+| 8 | Anomaly threshold; pasted password | z ≥ 3; `TYPING_PASTED_CREDENTIAL` scored |
+| 9 | App-reported emulator or root | scored, blocks `HABITUAL_CONTEXT`, never a hard block |
+| 10 | Wi-Fi salt scope | per install |
+| 11 | Pix velocity | count in 1 h from `PixVolumeStore`, threshold from the backtest |
+| 12 | A denied permission is risk? | no points; it only keeps trust rules off |
+| 13 | `bank-app` registry entry | `CC-5500`, BU `digital-bank`, R$ 2,000/month |
+| 14 | Price for app signals | none, no `cost_event` |
+| 15 | Baseline retention | 90 days idle TTL |
+| 16 | Where directives may run | any environment except `production` |
+| 17 | Active decision in the demo | existing signals only; new ones in shadow |
+| 18 | Account opening as its own use case | no: `profile_change`; an `onboarding` use case needs its own policy step |
+
+## Alternatives
+- **The app calls the orchestrator directly:** the API key would ship in the app, and the
+  orchestrator would need customer auth. Rejected by decision A.
+- **Raw sensor data to the server:** richer models, but it moves raw biometrics and precise
+  location off the phone (rules 9 and 10). Rejected.
+- **The bank backend as a package inside the orchestrator:** less to run, but it couples a
+  consumer to the core and blurs the trust boundary.
+- **New top-level event fields instead of `app_signals`:** flatter, but it mixes one
+  consumer's SDK with the generic contract, and it cannot be versioned as one unit.
+- **Native apps (Swift, Kotlin):** better sensor access, but two codebases and store builds.
+  Rejected by decisions E and the stack choice.
+- **ML from day one:** no labeled app data yet, and it is not explainable at the start.
+  Rejected by decision F, with ML later.
+- **Baseline in the lake feature store:** reuses ADR-0015, but it is batch and would miss the
+  live demo. Kept for the backtest side only.

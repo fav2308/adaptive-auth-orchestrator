@@ -55,3 +55,4 @@ Template: Context · Decision · Consequences · Alternatives.
 | 0049 | Tour v2 for the redesigned screens, and an accessibility gate in CI | Accepted |
 | 0050 | Publish images to GHCR on a tag, and a self-hosted compose | Accepted |
 | 0051 | CPF sealed with a blind index, to find a customer's cases | Accepted |
+| 0052 | Simulated bank app, bank backend and derived device signals | Accepted |
