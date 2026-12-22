@@ -21,6 +21,30 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - Consumer registry `demo` flag (migration 0020, default false) and the SYNTHETIC consumer
     `bank-app` (`CC-5500`, `digital-bank`, R$ 2,000/month, `login`, `pix`, `credit_request`,
     `profile_change`, `demo = true`) with a public demo API key
+  - Scorer `rules-v4` in shadow (ADR-0052, step 5.2b): `rules-v3` plus the app-signal rules
+    `TYPING_CADENCE_ANOMALY` (|z| >= 3 against the customer's baseline, K = 5),
+    `TYPING_PASTED_CREDENTIAL`, `BEHAVIOR_NO_BASELINE`, `BEHAVIOR_BASELINE_UNAVAILABLE`,
+    `WIFI_NEW_NETWORK`, `APP_DEVICE_EMULATOR`, `APP_DEVICE_ROOTED` (both also switch
+    `HABITUAL_CONTEXT` off, never a hard block) and `PIX_VELOCITY_1H`; weights PROVISIONAL
+    until the backtest; replaces v3 as the shadow scorer; the active scorer and every policy
+    are unchanged (tested); `shadow_score.app_rules` keeps results only; `rules-v4` in the
+    backtest CLI (scores like v3 until the lake has app signals)
+  - Port `BehaviorBaselineStore` with Redis (layout `cadence-v2`) and in-memory adapters: last
+    20 typing samples per customer and field, one sample per event, 90-day idle TTL; read
+    alongside enrichment under `AAO_BASELINE_TIMEOUT_MS` (20 ms, in the SLA budget); fed in the
+    background after the decision by an `allow`, or by a step-up once its challenge passes
+    (held under the challenge id, refused after its expiry); erasure also deletes held
+    samples; never fed by deny, review, pasted or scenario events
+  - `PixVolumeStore.count` (Pix in a window) for `PIX_VELOCITY_1H`
+  - Demo scenario guard (ADR-0052 §3): `AAO_DEMO_SCENARIOS` (refused at startup with
+    `AAO_ENVIRONMENT=production`), a `demo` consumer, and directives that can only add risk
+    (`steer_device`, `steer_sim`; wiring into the simulators is step 5.3)
+  - LLM decision facts carry `app_scenario` so agents can tell demo cases apart
+
+### Security
+- `app_signals.source=scenario` is refused with `422 INVALID_APP_SIGNALS` unless the consumer
+  has `demo = true`, `AAO_DEMO_SCENARIOS=true` and the environment is not production (QA
+  finding M1 on 5.2a: an end user could otherwise opt their events out of learning)
 
 ## [0.1.0] - 2026-12-21
 First release. Release notes: [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).

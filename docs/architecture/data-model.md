@@ -62,10 +62,11 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only), `app_signals` (ADR-0052, only when the request sent them: `schema_version`, `source` = `device`/`scenario`, `scenario`; never the cadence, the geohash or the Wi-Fi hash) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016; `rules-v4` since ADR-0052 step 5.2b, with an `app_rules` part: `weights` = `provisional`/`approved`, `cadence_z` rounded to 0.1, the event's typing `sample_size`, `baseline_count`, `baseline_available`, `pix_count_1h`, `reason_codes`; never the cadence means), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only), `app_signals` (ADR-0052, only when the request sent them: `schema_version`, `source` = `device`/`scenario`, `scenario`; never the cadence, the geohash or the Wi-Fi hash) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
-| rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit` |
+| rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit`. Scorer v4 also reads its count in the last hour (`PIX_VELOCITY_1H`, ADR-0052) |
+| typing cadence baseline | Redis, layout `cadence-v2`, per customer and field: sorted set `aao:baseline:cadence-v2:<subject_id>:<field>` of event ids (one event = one sample) and hash `...:means` (event id → `interval_mean_ms`); newest 20 kept, both keys expire after 90 days idle. A step-up's sample waits in `aao:baseline:cadence-v2:held:<challenge_id>` until that challenge passes (refused after its expiry) and is listed in `aao:baseline:cadence-v2:held-index:<subject_id>`, both expiring with the challenge (ADR-0052 §4). Written in the background after the decision is recorded, under `AAO_BASELINE_TIMEOUT_MS`. Behavioral biometrics (LGPD art. 11): the only place the means live; only with `AAO_SHADOW_SCORING=true`. Fed by `source=device`, not pasted, `allow` or passed step-up; never by a deny, a review or a scenario event. Erasure: `BehaviorBaselineStore.erase(subject_id)` |
 
 Every table above is **append-only**: triggers reject `UPDATE`, `DELETE` and `TRUNCATE`. Reference
 data (prices, consumers, keys, policies) is read from in-memory snapshots refreshed every
@@ -110,13 +111,15 @@ phone. It is never stored as sent: it is mapped into the event, then only a mark
 | `source` | `device` (sensors) or `scenario` (demo panel, SYNTHETIC) | audit `app_signals` |
 | `scenario` | `travel`, `new_wifi`, `sim_swap`, `pix_burst`, `new_device`; iff `source=scenario` | audit `app_signals`, lake `decisions.app_scenario`, trace `app_scenario` |
 | `collected_at` | phone clock; at most 5 min before the event time and the server clock, at most 30 s after | no |
-| `typing` | `field` (`password`/`pix_amount`), `sample_size` 2..256, `interval_mean_ms` and `interval_stdev_ms` 0..5000, `pasted` | no (behavioral biometrics; results only from 5.2b) |
+| `typing` | `field` (`password`/`pix_amount`), `sample_size` 2..256, `interval_mean_ms` and `interval_stdev_ms` 0..5000, `pasted` | `interval_mean_ms` only in the cadence baseline (Redis, 90-day idle TTL); the audit keeps results in `shadow_score.app_rules` |
 | `touch` | `tap_count` 0..1000, `interval_mean_ms` and `interval_stdev_ms` 0..10000 | no |
 | `geo` | `geohash` (5 base32 chars, only when `permission=granted`), `permission` (`granted`/`denied`/`unavailable`) | the cell center becomes `location` (0.1°); the geohash is dropped |
 | `network` | `kind` (`wifi`/`cellular`/`offline`/`unknown`), `wifi_hash` (16 lowercase hex, only on Wi-Fi) | becomes `network_id` = `wifi:<hash>` |
 | `device` | `platform` (`ios`/`android`), `os_major` 7..99, `physical`, `rooted` (Android only), `app_version` (`X.Y.Z`) | no |
 
 Every level rejects unknown fields. The idempotency fingerprint (a hash) covers the signals.
+`source=scenario` is accepted only from a `demo` consumer with `AAO_DEMO_SCENARIOS=true` outside
+production (`422 INVALID_APP_SIGNALS` otherwise), so no end user can opt events out of learning.
 
 ## LLM calls (Phase 3, ADR-0018)
 No new tables. An LLM call writes, in one journal unit:

@@ -263,6 +263,44 @@ around them. Steps 5.2 to 5.9 implement it.
 | 17 | Active decision in the demo | existing signals only; new ones in shadow |
 | 18 | Account opening as its own use case | no: `profile_change`; an `onboarding` use case needs its own policy step |
 
+## Implementation notes (5.2a, PM-approved 2026-12-22)
+- `collected_at` may run at most 30 s ahead of the event time or the server clock (clock skew).
+- Freshness is checked against both the event time and the server clock; stale signals are
+  refused with `422 INVALID_APP_SIGNALS`, inside the idempotent run (a retry replays).
+- The audit `app_signals` marker keeps only `schema_version`, `source` and `scenario`.
+- `device.app_version` is plain `X.Y.Z`.
+- `geo.geohash` requires `permission=granted`; `device.rooted` is always `null` on iOS.
+
+## Implementation notes (5.2b, PM-approved 2026-12-22)
+- **Scenario acceptance guard (QA finding M1).** `source=scenario` is accepted only when the
+  consumer has `demo = true`, `AAO_DEMO_SCENARIOS=true` and the environment is not
+  `production`; otherwise `422 INVALID_APP_SIGNALS`. This tightens §3 ("with directives off,
+  a scenario event is still marked"): with the flag off a scenario event is refused, so no end
+  user can opt their events out of learning. One function (`scenarios_allowed`) serves both
+  this guard and the simulator directives.
+- **Directives.** The guard functions (`directive_for`, `steer_device`, `steer_sim`) are in
+  place and tested; making the simulators read them is part of 5.3 (bank demo profiles).
+- **Cadence.** z = (mean − baseline mean) / max(sample stdev, 20 ms), rounded to 0.1; it fires
+  in either direction (|z| ≥ 3). A pasted input does not feed the baseline.
+- **Step-up samples.** The decision holds the sample in the store under the challenge's id
+  until that challenge passes (it expires with the challenge, and a late release is refused),
+  so the cadence mean never has to be kept anywhere else. Keyed by challenge, a second
+  decision of the same event cannot slip its sample in through the first challenge. A
+  per-customer index lets erasure delete held samples too. One event is one sample
+  (Redis layout `cadence-v2`).
+- **Write path.** The sample is written in the background after the decision is recorded,
+  under its own timeout, so it adds nothing to the answer and the SLA budget is unchanged
+  (a sequential stage would have taken the default shadow budget over 300 ms).
+- **`WIFI_NEW_NETWORK`** fires only when the customer has history and the network is not in
+  `networks_90d`; without history the existing no-history/unavailable points apply.
+- **`PIX_VELOCITY_1H`** is server-side, so it applies to every Pix in the shadow, not only the
+  app's. A counter that does not answer adds nothing (shadow only).
+- **Weights are provisional** (`APP_RULES_V1.provisional`, audit `weights = provisional`)
+  until the lake has app signals and the backtest runs.
+- **Reads.** Baseline and Pix count are read together under `AAO_BASELINE_TIMEOUT_MS`, in
+  parallel with enrichment, and counted in the SLA budget. The baseline exists only with
+  `AAO_SHADOW_SCORING=true`.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.

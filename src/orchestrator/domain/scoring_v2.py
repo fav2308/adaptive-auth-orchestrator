@@ -14,6 +14,11 @@ device bound to the subject for a while, on a network already seen with the subj
 habitual place *subtracts* points (product decisions: the three conditions, option (i) "reduce,
 never guarantee allow"). Strong risk signals switch the reduction off. The score never goes
 below 0.
+
+Scorer v4 (ADR-0052) is v3 plus the app-signal rules (``app_rules``): typing cadence against a
+per-customer baseline, a pasted password, a new Wi-Fi, the app's own emulator/root flags and
+the Pix count in the last hour. The app's emulator/root flags also switch the trust rule off.
+Its weights are provisional until the backtest; it replaces v3 as the shadow scorer.
 """
 
 from dataclasses import dataclass
@@ -22,6 +27,15 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
+from orchestrator.domain.app_rules import (
+    APP_DEVICE_EMULATOR,
+    APP_DEVICE_ROOTED,
+    APP_RULES_V1,
+    AppResult,
+    AppSignalRules,
+    AppView,
+    app_points,
+)
 from orchestrator.domain.enums import UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.features import (
@@ -89,7 +103,7 @@ class HabitualContextRules(BaseModel):
 
 class ScoringRulesV2(BaseModel):
     """v1 rules (unchanged) plus behavioral rules, under one version label; v3 adds the
-    habitual-context trust rule."""
+    habitual-context trust rule, v4 the app-signal rules."""
 
     model_config = FROZEN
 
@@ -97,6 +111,7 @@ class ScoringRulesV2(BaseModel):
     base: ScoringRules
     behavior: BehaviorRules
     habitual: HabitualContextRules | None = None
+    app: AppSignalRules | None = None
 
 
 RULES_V2 = ScoringRulesV2(
@@ -247,11 +262,36 @@ def score_v2(
     signals: Signals,
     features: FeatureView,
     rules: ScoringRulesV2 = RULES_V2,
+    app: AppView | None = None,
 ) -> RiskAssessment:
     """v1 score plus behavioral points (minus the trust rule in v3), capped to 0..100.
     Pure and deterministic."""
+    return score_with_app(event, signals, features, rules, app)[0]
+
+
+def score_with_app(
+    event: AuthEvent,
+    signals: Signals,
+    features: FeatureView,
+    rules: ScoringRulesV2,
+    app: AppView | None = None,
+) -> tuple[RiskAssessment, AppResult | None]:
+    """``score_v2`` and, when the rules have app rules (v4), what they read and fired.
+
+    Without ``app`` the app rules see nothing read: no baseline (unavailable) and no Pix
+    count. Pure and deterministic.
+    """
     base = score(event, signals, rules.base)
     fired = behavior_points(event, features, rules.behavior)
+    app_result = (
+        app_points(
+            event, features.subject if features.available else None, app or AppView(), rules.app
+        )
+        if rules.app is not None
+        else None
+    )
+    if app_result is not None:
+        fired = [*fired, *app_result.fired]
     codes = [*base.reason_codes, *(code for code, points in fired if points > 0)]
     total = base.score + sum(points for _, points in fired)
     habitual = rules.habitual
@@ -262,29 +302,44 @@ def score_v2(
     ):
         codes.append(HABITUAL_CONTEXT)
         total -= habitual.points
-    return RiskAssessment(
+    assessment = RiskAssessment(
         score=min(max(total, 0), MAX_SCORE),
         confidence=base.confidence,
         reason_codes=tuple(codes),
         signals_snapshot=signals,
         scorer_version=rules.version,
     )
+    return assessment, app_result
 
 
 #: v2 plus the habitual-context trust rule (ADR-0023). Values approved by the product owner:
 #: device bound for 30+ days, network seen in 90 days, within 50 km of a habitual place;
 #: login only; -20 points, off with device tampering or a rejected KYC.
+HABITUAL_V3 = HabitualContextRules(
+    points=20,
+    bound_device_min_days=30,
+    max_distance_km=50.0,
+    use_cases=frozenset({UseCase.LOGIN}),
+    # Product decision: a bureau fraud flag does not cancel the reduction (it still adds
+    # its own points); device tampering and a rejected KYC do.
+    blocked_by=frozenset({"DEVICE_EMULATOR", "DEVICE_ROOTED", "KYC_REJECTED"}),
+)
 RULES_V3 = ScoringRulesV2(
     version="rules-v3",
     base=RULES_V2.base,
     behavior=RULES_V2.behavior,
-    habitual=HabitualContextRules(
-        points=20,
-        bound_device_min_days=30,
-        max_distance_km=50.0,
-        use_cases=frozenset({UseCase.LOGIN}),
-        # Product decision: a bureau fraud flag does not cancel the reduction (it still adds
-        # its own points); device tampering and a rejected KYC do.
-        blocked_by=frozenset({"DEVICE_EMULATOR", "DEVICE_ROOTED", "KYC_REJECTED"}),
+    habitual=HABITUAL_V3,
+)
+
+#: v3 plus the app-signal rules (ADR-0052 §4). Shadow only; weights PROVISIONAL pending the
+#: backtest (``APP_RULES_V1.provisional``). The app's own emulator/root flags also switch the
+#: habitual-context reduction off (PM, open question 9), but never block on their own.
+RULES_V4 = ScoringRulesV2(
+    version="rules-v4",
+    base=RULES_V3.base,
+    behavior=RULES_V3.behavior,
+    habitual=HABITUAL_V3.model_copy(
+        update={"blocked_by": HABITUAL_V3.blocked_by | {APP_DEVICE_EMULATOR, APP_DEVICE_ROOTED}}
     ),
+    app=APP_RULES_V1,
 )

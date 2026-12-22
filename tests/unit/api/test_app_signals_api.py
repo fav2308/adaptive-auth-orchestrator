@@ -26,7 +26,9 @@ SECRET_LIKE = ("MyHomeWiFi-synthetic", "-23.55123", "4242")
 
 @pytest.fixture
 def runtime() -> Runtime:
-    built = build_runtime(Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0))
+    built = build_runtime(
+        Settings(sim_device_latency_ms=0, sim_bureau_latency_ms=0, demo_scenarios=True)
+    )
     built.decisions.clock = lambda: FIXED_NOW
     return built
 

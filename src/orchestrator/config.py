@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     # result to the audit trail only. The read runs alongside enrichment, under this timeout.
     shadow_scoring: bool = False
     feature_timeout_ms: int = 20
+    # Scorer v4 in shadow (ADR-0052): the typing cadence baseline (Redis, redis_url) and the
+    # Pix count of the last hour are read alongside enrichment, under this timeout.
+    baseline_timeout_ms: int = Field(default=20, ge=1)
+    # Demo scenario directives for the simulators (ADR-0052 §3): only for a consumer with
+    # demo=true, and never with environment=production (the process refuses to start).
+    demo_scenarios: bool = False
 
     # LLM for the out-of-band agents (ADR-0018, ADR-0020). "off" disables the explanation
     # endpoint; "fake" answers from a deterministic template (demos, CI); "anthropic" calls

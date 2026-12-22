@@ -20,14 +20,24 @@ stepped up are counted after the decision is recorded.
 Scorer v2 (ADR-0016) runs the same way when a feature store is configured: features are read
 concurrently with enrichment under a short timeout, v2 is scored and evaluated against the
 active policy, and the result goes to the audit entry only (``shadow_score``).
+
+Scorer v4 (ADR-0052 §4) is that shadow scorer since 5.2b. Alongside the features it reads, under
+``baseline_timeout_ms``, the customer's typing cadence baseline and their Pix count in the last
+hour; a store that fails or is too slow is unknown (``BEHAVIOR_BASELINE_UNAVAILABLE``), never
+safe, and the decision proceeds as without it. After the decision is recorded, a measured
+(``source=device``) typing sample feeds the baseline: at once for an ``allow``, and held until
+the challenge passes for a ``step_up`` (``ChallengeService`` releases it). A deny, a review or a
+demo scenario event never feeds it.
 """
 
 import asyncio
 import logging
 import time
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from pydantic import JsonValue
 
@@ -35,11 +45,14 @@ from orchestrator.application.budgets import budgets_for
 from orchestrator.application.clock import Clock, IdFactory, new_id, utc_now
 from orchestrator.application.enrichment import Enricher, FaceEnrollmentResult, SimCheckResult
 from orchestrator.application.idempotency import IdempotentResult, run_idempotent
-from orchestrator.domain.app_signals import audit_marker, check_freshness
+from orchestrator.domain.app_rules import PIX_VELOCITY_WINDOW_HOURS, AppView
+from orchestrator.domain.app_signals import TypedField, audit_marker, check_freshness
+from orchestrator.domain.behavior_baseline import BaselineWrite, CadenceView, baseline_write
 from orchestrator.domain.challenge import DEFAULT_TTL, Challenge
 from orchestrator.domain.consumer import Consumer, ConsumerPolicyOverride, validate_context
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.decision import Decision
+from orchestrator.domain.demo_directives import check_scenario_allowed
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.face_instead_of_review import (
@@ -80,9 +93,10 @@ from orchestrator.domain.policy_lifecycle import PolicySet
 from orchestrator.domain.pricing import UnknownPriceError
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, ScoringRules, score
-from orchestrator.domain.scoring_v2 import RULES_V3, FeatureView, ScoringRulesV2, score_v2
+from orchestrator.domain.scoring_v2 import RULES_V4, FeatureView, ScoringRulesV2, score_with_app
 from orchestrator.domain.signals import Signals
 from orchestrator.domain.sim_check import OTP_FACTORS, sim_check_exclusions
+from orchestrator.ports.behavior_baseline import BehaviorBaselineStore
 from orchestrator.ports.challenge_store import OtpSuspensionStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
@@ -108,10 +122,20 @@ class DecisionService:
     challenge_ttl: timedelta = DEFAULT_TTL
     clock: Clock = utc_now
     id_factory: IdFactory = new_id
-    #: Scorer in shadow (v3 since ADR-0023; ADR-0016): off when no feature store is configured.
+    #: Scorer in shadow (v4 since ADR-0052, v3 before; ADR-0016): off when no feature store
+    #: is configured.
     feature_store: FeatureStore | None = None
-    shadow_scoring_rules: ScoringRulesV2 = RULES_V3
+    shadow_scoring_rules: ScoringRulesV2 = RULES_V4
     feature_timeout_ms: int = 20
+    #: Typing cadence baseline of scorer v4 (ADR-0052 §4); ``None``: v4 sees it unavailable,
+    #: and nothing is written. The baseline and the Pix count of v4 are read under
+    #: ``baseline_timeout_ms``, alongside enrichment.
+    baseline: BehaviorBaselineStore | None = None
+    baseline_timeout_ms: int = 20
+    #: Demo scenarios (ADR-0052 §3): a ``source=scenario`` event is accepted only with these
+    #: on, outside production, from a ``demo`` consumer (422 otherwise).
+    demo_scenarios: bool = False
+    environment: str = "local"
     #: OTP suspension log (ADR-0027); ``None``: no subject is ever suspended.
     suspensions: OtpSuspensionStore | None = None
     #: Rolling Pix volume per subject (ADR-0028); ``None``: a new account's window is unknown.
@@ -127,6 +151,8 @@ class DecisionService:
     face_onboarding_since: datetime | None = None
     #: Deadline of a Pix held for manual review (ADR-0034); ``None``: no deadline.
     pix_review_deadline: PixReviewDeadline | None = None
+    #: Background writes in flight (the baseline sample): kept so they are not collected.
+    _background: set["asyncio.Task[None]"] = field(default_factory=set, init=False, repr=False)
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -147,16 +173,28 @@ class DecisionService:
             # old its signals are now; a new request with stale signals is refused before
             # anything is called, billed or written (ADR-0052 §2).
             check_freshness(event.app_signals, event.timestamp, self.clock())
+            check_scenario_allowed(
+                event.app_signals,
+                consumer,
+                enabled=self.demo_scenarios,
+                environment=self.environment,
+            )
         started = time.perf_counter()
         # Per-stage wall time for the decision trace (ADR-0045); measured, never decided on.
         clock = _StageClock(started)
         store = self.feature_store
         features = asyncio.create_task(self._features(store, event)) if store is not None else None
+        app_reads = (
+            asyncio.create_task(self._app_view(event))
+            if store is not None and self.shadow_scoring_rules.app is not None
+            else None
+        )
         try:
             enrichment = await self.enricher.enrich(event)
         except BaseException:
-            if features is not None:
-                features.cancel()
+            for task in (features, app_reads):
+                if task is not None:
+                    task.cancel()
             raise
         clock.lap("enrichment")
         assessment = score(event, enrichment.signals, self.scoring_rules)
@@ -170,6 +208,7 @@ class DecisionService:
                 event,
                 enrichment.signals,
                 await features,
+                await app_reads if app_reads is not None else None,
                 self.shadow_scoring_rules,
                 policies,
                 override,
@@ -264,6 +303,7 @@ class DecisionService:
             budgets=await budgets_for(self.consumers, cost_events),
         )
         await self._count_pix(event, decision, now)
+        await self._in_background(self._feed_baseline(event, decision, challenge, now))
         return response
 
     async def _apply(
@@ -452,6 +492,55 @@ class DecisionService:
             # Recorded already; an uncounted Pix only understates the window (logged for ops).
             logger.exception("could not count Pix %s toward the rolling volume", event.event_id)
 
+    async def _in_background(self, work: Coroutine[Any, Any, None]) -> None:
+        """Run ``work`` off the answer's path, under its own timeout (it never raises).
+
+        The task gets one loop turn now: a store that answers without I/O is done before the
+        answer, and a real one adds no latency to it (the 300 ms budget is unchanged).
+        """
+        task = asyncio.ensure_future(work)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        await asyncio.sleep(0)
+
+    async def settle(self) -> None:
+        """Wait for the background writes in flight (tests, graceful shutdown)."""
+        if self._background:
+            await asyncio.gather(*self._background)
+
+    async def _feed_baseline(
+        self, event: AuthEvent, decision: Decision, challenge: Challenge | None, now: datetime
+    ) -> None:
+        """Feed the typing baseline after the decision is recorded; never fails the decision.
+
+        An ``allow`` adds the sample; a ``step_up`` holds it until its challenge passes.
+        """
+        store, signals = self.baseline, event.app_signals
+        write = baseline_write(signals, decision.outcome)
+        if store is None or write is None or signals is None or signals.typing is None:
+            return
+        typing = signals.typing
+        try:
+            async with asyncio.timeout(self.baseline_timeout_ms / 1000):
+                if write is BaselineWrite.ADD:
+                    await store.add(
+                        event.subject_id, typing.field, event.event_id, typing.interval_mean_ms, now
+                    )
+                elif challenge is not None:
+                    # Under the challenge's id: another decision of the same event (a new
+                    # idempotency key) has its own challenge and its own held sample.
+                    await store.hold(
+                        challenge.challenge_id,
+                        event.subject_id,
+                        typing.field,
+                        typing.interval_mean_ms,
+                        challenge.expires_at,
+                        event_id=event.event_id,
+                    )
+        except Exception:
+            # Recorded already; a missing sample only delays the baseline (logged for ops).
+            logger.exception("could not feed the behavior baseline for %s", event.event_id)
+
     def _finalize(
         self,
         event: AuthEvent,
@@ -497,6 +586,42 @@ class DecisionService:
             logger.warning("feature store unavailable; scorer v2 sees unknown features")
             return FeatureView.unavailable()
         return FeatureView(available=True, subject=subject, device=device)
+
+    async def _app_view(self, event: AuthEvent) -> AppView:
+        """The baseline and the Pix count scorer v4 reads; never raises (unknown on failure)."""
+        typing = event.app_signals.typing if event.app_signals is not None else None
+        pix = event.context.use_case is UseCase.PIX
+        cadence, count = await asyncio.gather(
+            self._cadence(event.subject_id, typing.field) if typing is not None else _nothing(),
+            self._pix_count(event.subject_id) if pix else _nothing(),
+        )
+        return AppView(cadence=cadence, pix_count_1h=count)
+
+    async def _cadence(self, subject_id: str, field: TypedField) -> CadenceView:
+        store = self.baseline
+        if store is None:
+            return CadenceView.unavailable()
+        try:
+            async with asyncio.timeout(self.baseline_timeout_ms / 1000):
+                samples = await store.samples(subject_id, field)
+        except Exception:
+            logger.warning("behavior baseline unavailable; scorer v4 sees it as unknown")
+            return CadenceView.unavailable()
+        return CadenceView(available=True, samples=samples)
+
+    async def _pix_count(self, subject_id: str) -> int | None:
+        store = self.pix_volume
+        if store is None:
+            return None
+        now = self.clock()
+        try:
+            async with asyncio.timeout(self.baseline_timeout_ms / 1000):
+                return await store.count(
+                    subject_id, now - timedelta(hours=PIX_VELOCITY_WINDOW_HOURS), now
+                )
+        except Exception:
+            logger.warning("pix volume unavailable; scorer v4 sees no Pix count")
+            return None
 
     def _onboarding_section(self, lookup: FaceEnrollmentResult, new_account: bool) -> JsonValue:
         """The ADR-0032 check of the lookup; ``None`` when no go-live is configured."""
@@ -550,18 +675,26 @@ def _app_signals_section(event: AuthEvent) -> dict[str, JsonValue]:
     return {"app_signals": audit_marker(event.app_signals)}
 
 
+async def _nothing() -> None:
+    return None
+
+
 def _shadow_score(
     event: AuthEvent,
     signals: Signals,
     features: FeatureView,
+    app: AppView | None,
     rules: ScoringRulesV2,
     policies: PolicySet,
     override: ConsumerPolicyOverride | None,
     active: PolicyResult,
 ) -> dict[str, JsonValue]:
-    """Score v2 and evaluate the active policy with it, for the audit trail; never raises."""
+    """Score v2+ and evaluate the active policy with it, for the audit trail; never raises.
+
+    ``app_rules`` (v4) keeps results only: never the cadence means (ADR-0052 §4, §7).
+    """
     try:
-        assessment = score_v2(event, signals, features, rules)
+        assessment, app_result = score_with_app(event, signals, features, rules, app)
         result = evaluate(event, assessment, policies.active, override=override)
     except Exception as exc:
         logger.exception("scorer %s failed; the decision is unaffected", rules.version)
@@ -581,6 +714,11 @@ def _shadow_score(
         "required_assurance": result.required_assurance.name.lower(),
         "diverges": (result.outcome, result.required_assurance)
         != (active.outcome, active.required_assurance),
+        "app_rules": (
+            app_result.section(rules.app)
+            if app_result is not None and rules.app is not None
+            else None
+        ),
     }
 
 

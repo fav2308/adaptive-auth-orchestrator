@@ -56,6 +56,7 @@ def _service(clock: _Clock) -> tuple[DecisionService, InMemoryAuditLog, InMemory
         idempotency=InMemoryIdempotencyStore(),
         policies=InMemoryPolicyRegistry(),
         clock=clock,
+        demo_scenarios=True,
     )
     return service, audit, costs
 
