@@ -271,7 +271,7 @@ around them. Steps 5.2 to 5.9 implement it.
 - `device.app_version` is plain `X.Y.Z`.
 - `geo.geohash` requires `permission=granted`; `device.rooted` is always `null` on iOS.
 
-## Implementation notes (5.2b, for PM approval)
+## Implementation notes (5.2b, PM-approved 2026-12-22)
 - **Scenario acceptance guard (QA finding M1).** `source=scenario` is accepted only when the
   consumer has `demo = true`, `AAO_DEMO_SCENARIOS=true` and the environment is not
   `production`; otherwise `422 INVALID_APP_SIGNALS`. This tightens §3 ("with directives off,
