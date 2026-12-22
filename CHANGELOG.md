@@ -29,10 +29,12 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     until the backtest; replaces v3 as the shadow scorer; the active scorer and every policy
     are unchanged (tested); `shadow_score.app_rules` keeps results only; `rules-v4` in the
     backtest CLI (scores like v3 until the lake has app signals)
-  - Port `BehaviorBaselineStore` with Redis and in-memory adapters: last 20 typing samples per
-    customer and field, 90-day idle TTL, idempotent by event; read alongside enrichment under
-    `AAO_BASELINE_TIMEOUT_MS` (20 ms, in the SLA budget); fed after the decision by an `allow`,
-    or by a step-up once its challenge passes; never by deny, review, pasted or scenario events
+  - Port `BehaviorBaselineStore` with Redis (layout `cadence-v2`) and in-memory adapters: last
+    20 typing samples per customer and field, one sample per event, 90-day idle TTL; read
+    alongside enrichment under `AAO_BASELINE_TIMEOUT_MS` (20 ms, in the SLA budget); fed in the
+    background after the decision by an `allow`, or by a step-up once its challenge passes
+    (held under the challenge id, refused after its expiry); erasure also deletes held
+    samples; never fed by deny, review, pasted or scenario events
   - `PixVolumeStore.count` (Pix in a window) for `PIX_VELOCITY_1H`
   - Demo scenario guard (ADR-0052 §3): `AAO_DEMO_SCENARIOS` (refused at startup with
     `AAO_ENVIRONMENT=production`), a `demo` consumer, and directives that can only add risk

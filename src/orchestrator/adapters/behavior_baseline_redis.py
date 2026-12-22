@@ -1,12 +1,19 @@
-"""Redis cadence baseline (ADR-0052 §4): one sorted set per customer and field.
+"""Redis cadence baseline (ADR-0052 §4), layout ``cadence-v2``.
 
-Key ``<prefix>:<subject_id>:<field>``; member ``<event_id>|<interval_mean_ms>`` (the same
-event is added once); score: epoch seconds of the write. Each add keeps the newest N members
-and sets the key to expire after the idle TTL, so an inactive customer's baseline disappears.
+Per customer and field, under ``<prefix>:<subject_id>:<field>``:
 
-A step-up's sample waits under ``<prefix>:held:<event_id>`` until its challenge passes, and
-expires with the challenge. Only the means of these keys are behavioral biometrics; nothing
-else is stored.
+- a sorted set of event ids, scored by the epoch seconds of the write (``ZADD NX``: one event
+  is one sample, whatever its mean);
+- a hash ``...:means`` from event id to ``interval_mean_ms``.
+
+Each add keeps the newest N events (dropping the rest from both) and sets both keys to expire
+after the idle TTL, so an inactive customer's baseline disappears.
+
+A step-up's sample waits under ``<prefix>:held:<hold_id>`` (the challenge id) until that
+challenge passes, and expires with it; ``release`` takes it with ``GETDEL``, so it is added at
+most once. The customer's index ``<prefix>:held-index:<subject_id>`` lists their held samples,
+so ``erase`` deletes those too (LGPD). Only the means are behavioral biometrics; nothing else
+is stored.
 """
 
 import json
@@ -16,13 +23,11 @@ from uuid import UUID
 from redis.asyncio import Redis
 
 from orchestrator.domain.app_signals import TypedField
-from orchestrator.domain.behavior_baseline import (
-    BASELINE_IDLE_TTL,
-    BASELINE_SIZE,
-    BASELINE_VERSION,
-)
+from orchestrator.domain.behavior_baseline import BASELINE_IDLE_TTL, BASELINE_SIZE
 
-DEFAULT_PREFIX = f"aao:baseline:{BASELINE_VERSION}"
+#: Key layout version (v2: one event is one sample, held samples indexed per customer).
+LAYOUT = "cadence-v2"
+DEFAULT_PREFIX = f"aao:baseline:{LAYOUT}"
 
 
 class RedisBehaviorBaselineStore:
@@ -44,12 +49,19 @@ class RedisBehaviorBaselineStore:
     def _key(self, subject_id: str, field: TypedField) -> str:
         return f"{self._prefix}:{subject_id}:{field.value}"
 
-    def _held_key(self, event_id: UUID) -> str:
-        return f"{self._prefix}:held:{event_id}"
+    def _held_key(self, hold_id: UUID | str) -> str:
+        return f"{self._prefix}:held:{hold_id}"
+
+    def _index_key(self, subject_id: str) -> str:
+        return f"{self._prefix}:held-index:{subject_id}"
 
     async def samples(self, subject_id: str, field: TypedField) -> tuple[int, ...]:
-        members = await self._client.zrange(self._key(subject_id, field), 0, -1)
-        return tuple(_mean(m) for m in members)
+        key = self._key(subject_id, field)
+        events = [_text(e) for e in await self._client.zrange(key, 0, -1)]
+        if not events:
+            return ()
+        means = await self._client.hmget(f"{key}:means", events)
+        return tuple(int(m) for m in means if m is not None)
 
     async def add(
         self,
@@ -60,39 +72,77 @@ class RedisBehaviorBaselineStore:
         at: datetime,
     ) -> None:
         key = self._key(subject_id, field)
+        means = f"{key}:means"
+        ttl = int(self._idle_ttl.total_seconds())
         async with self._client.pipeline(transaction=True) as pipe:
-            pipe.zadd(key, {f"{event_id}|{interval_mean_ms}": at.timestamp()}, nx=True)
-            pipe.zremrangebyrank(key, 0, -(self._size + 1))
-            pipe.expire(key, int(self._idle_ttl.total_seconds()))
+            pipe.zadd(key, {str(event_id): at.timestamp()}, nx=True)
+            pipe.hsetnx(means, str(event_id), interval_mean_ms)
+            pipe.expire(key, ttl)
+            pipe.expire(means, ttl)
             await pipe.execute()
+        dropped = await self._client.zrange(key, 0, -(self._size + 1))
+        if dropped:
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.zrem(key, *dropped)
+                pipe.hdel(means, *dropped)
+                await pipe.execute()
 
     async def hold(
         self,
-        event_id: UUID,
+        hold_id: UUID,
         subject_id: str,
         field: TypedField,
         interval_mean_ms: int,
         until: datetime,
+        *,
+        event_id: UUID | None = None,
     ) -> None:
-        value = json.dumps({"s": subject_id, "f": field.value, "m": interval_mean_ms})
-        await self._client.set(self._held_key(event_id), value, pxat=_ms(until))
+        value = json.dumps(
+            {
+                "e": str(event_id or hold_id),
+                "s": subject_id,
+                "f": field.value,
+                "m": interval_mean_ms,
+                "u": until.timestamp(),
+            }
+        )
+        index = self._index_key(subject_id)
+        expires = _ms(until)
+        current = await self._client.pexpiretime(index)
+        async with self._client.pipeline(transaction=True) as pipe:
+            pipe.set(self._held_key(hold_id), value, pxat=expires)
+            pipe.sadd(index, str(hold_id))
+            if current < expires:  # -1 (no expiry) or -2 (new key) included
+                pipe.pexpireat(index, expires)
+            await pipe.execute()
 
-    async def release(self, event_id: UUID, at: datetime) -> bool:
-        raw = await self._client.getdel(self._held_key(event_id))
+    async def release(self, hold_id: UUID, at: datetime) -> bool:
+        raw = await self._client.getdel(self._held_key(hold_id))
         if raw is None:
             return False
         held = json.loads(raw)
-        await self.add(held["s"], TypedField(held["f"]), event_id, int(held["m"]), at)
+        await self._client.srem(self._index_key(held["s"]), str(hold_id))
+        if at.timestamp() > float(held["u"]):
+            return False
+        field = TypedField(held["f"])
+        await self.add(held["s"], field, UUID(held["e"]), int(held["m"]), at)
         return True
 
     async def erase(self, subject_id: str) -> None:
-        await self._client.delete(*(self._key(subject_id, f) for f in TypedField))
+        index = self._index_key(subject_id)
+        held = await self._client.smembers(index)
+        keys = [self._key(subject_id, f) for f in TypedField]
+        await self._client.delete(
+            *keys,
+            *(f"{k}:means" for k in keys),
+            *(self._held_key(_text(h)) for h in held),
+            index,
+        )
 
 
 def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
 
 
-def _mean(member: object) -> int:
-    text = member.decode() if isinstance(member, bytes) else str(member)
-    return int(text.rsplit("|", 1)[1])
+def _text(value: object) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)

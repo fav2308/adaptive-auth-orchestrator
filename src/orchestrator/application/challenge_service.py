@@ -533,9 +533,11 @@ class ChallengeService:
             return
         try:
             async with asyncio.timeout(self.baseline_timeout_ms / 1000):
-                await self.baseline.release(challenge.event_id, now)
+                await self.baseline.release(challenge.challenge_id, now)
         except Exception:
-            logger.exception("could not release the baseline sample of %s", challenge.event_id)
+            logger.exception(
+                "could not release the baseline sample of challenge %s", challenge.challenge_id
+            )
 
     async def _otp_suspended(self, subject_id: str) -> bool:
         if self.suspensions is None:

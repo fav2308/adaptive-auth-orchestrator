@@ -25,6 +25,9 @@ async def test_last_n_idempotence_ttl_hold_and_erase(redis_client: Redis) -> Non
     await store.add("c1", PASSWORD, UUID(int=5), 104, now + timedelta(seconds=9))  # again
     assert await store.samples("c1", PASSWORD) == (102, 103, 104)
     assert 0 < await redis_client.ttl(f"{prefix}:c1:password") <= 90 * 86400
+    assert 0 < await redis_client.ttl(f"{prefix}:c1:password:means") <= 90 * 86400
+    await store.add("c1", PASSWORD, UUID(int=5), 999, now + timedelta(seconds=10))  # new mean
+    assert await store.samples("c1", PASSWORD) == (102, 103, 104)
 
     held = uuid4()
     await store.hold(held, "c1", PASSWORD, 150, now + timedelta(minutes=5))
@@ -32,7 +35,11 @@ async def test_last_n_idempotence_ttl_hold_and_erase(redis_client: Redis) -> Non
     assert await store.release(held, now + timedelta(seconds=21)) is False
     assert await store.samples("c1", PASSWORD) == (103, 104, 150)
 
+    late = uuid4()
+    await store.hold(late, "c1", PASSWORD, 160, now + timedelta(minutes=5))
     await store.erase("c1")
+    assert await store.samples("c1", PASSWORD) == ()
+    assert await store.release(late, now + timedelta(seconds=30)) is False
     assert await store.samples("c1", PASSWORD) == ()
 
 

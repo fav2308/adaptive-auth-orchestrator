@@ -33,9 +33,11 @@ demo scenario event never feeds it.
 import asyncio
 import logging
 import time
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from pydantic import JsonValue
 
@@ -149,6 +151,8 @@ class DecisionService:
     face_onboarding_since: datetime | None = None
     #: Deadline of a Pix held for manual review (ADR-0034); ``None``: no deadline.
     pix_review_deadline: PixReviewDeadline | None = None
+    #: Background writes in flight (the baseline sample): kept so they are not collected.
+    _background: set["asyncio.Task[None]"] = field(default_factory=set, init=False, repr=False)
 
     async def decide(self, event: AuthEvent) -> IdempotentResult:
         """Decide on an event. Raises ``ConsumerRejectedError`` / ``IdempotencyConflictError``."""
@@ -299,7 +303,7 @@ class DecisionService:
             budgets=await budgets_for(self.consumers, cost_events),
         )
         await self._count_pix(event, decision, now)
-        await self._feed_baseline(event, decision, challenge, now)
+        await self._in_background(self._feed_baseline(event, decision, challenge, now))
         return response
 
     async def _apply(
@@ -488,6 +492,22 @@ class DecisionService:
             # Recorded already; an uncounted Pix only understates the window (logged for ops).
             logger.exception("could not count Pix %s toward the rolling volume", event.event_id)
 
+    async def _in_background(self, work: Coroutine[Any, Any, None]) -> None:
+        """Run ``work`` off the answer's path, under its own timeout (it never raises).
+
+        The task gets one loop turn now: a store that answers without I/O is done before the
+        answer, and a real one adds no latency to it (the 300 ms budget is unchanged).
+        """
+        task = asyncio.ensure_future(work)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        await asyncio.sleep(0)
+
+    async def settle(self) -> None:
+        """Wait for the background writes in flight (tests, graceful shutdown)."""
+        if self._background:
+            await asyncio.gather(*self._background)
+
     async def _feed_baseline(
         self, event: AuthEvent, decision: Decision, challenge: Challenge | None, now: datetime
     ) -> None:
@@ -507,12 +527,15 @@ class DecisionService:
                         event.subject_id, typing.field, event.event_id, typing.interval_mean_ms, now
                     )
                 elif challenge is not None:
+                    # Under the challenge's id: another decision of the same event (a new
+                    # idempotency key) has its own challenge and its own held sample.
                     await store.hold(
-                        event.event_id,
+                        challenge.challenge_id,
                         event.subject_id,
                         typing.field,
                         typing.interval_mean_ms,
                         challenge.expires_at,
+                        event_id=event.event_id,
                     )
         except Exception:
             # Recorded already; a missing sample only delays the baseline (logged for ops).

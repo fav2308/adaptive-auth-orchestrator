@@ -73,9 +73,9 @@ async def test_a_held_sample_joins_only_when_released_before_expiry(make: Factor
     # Released once: a second release (a replayed verification) adds nothing.
     assert await store.release(passed, now + timedelta(minutes=2)) is False
     assert await store.release(never, now) is False
-    if isinstance(store, InMemoryBehaviorBaselineStore):
-        await store.hold(expired, "c1", PASSWORD, 999, until)
-        assert await store.release(expired, until + timedelta(seconds=1)) is False
+    # Released after its challenge's expiry (clock skew): refused by both adapters.
+    await store.hold(expired, "c1", PASSWORD, 999, until)
+    assert await store.release(expired, until + timedelta(seconds=1)) is False
     assert await store.samples("c1", PASSWORD) == (210,)
 
 
@@ -91,8 +91,7 @@ async def test_erase_deletes_every_field_of_the_customer(make: Factory) -> None:
     assert await store.samples("c1", PASSWORD) == ()
     assert await store.samples("c1", AMOUNT) == ()
     assert await store.samples("c2", PASSWORD) == (150,)
-    if isinstance(store, InMemoryBehaviorBaselineStore):
-        assert await store.release(held, FIXED_NOW) is False
+    assert await store.release(held, FIXED_NOW) is False
 
 
 async def test_redis_layout_ttl_and_held_expiry() -> None:
@@ -101,13 +100,40 @@ async def test_redis_layout_ttl_and_held_expiry() -> None:
     event_id = uuid4()
     await store.add("bank-cust-1", PASSWORD, event_id, 180, FIXED_NOW)
     key = f"{DEFAULT_PREFIX}:bank-cust-1:password"
-    assert DEFAULT_PREFIX == "aao:baseline:cadence-v1"
-    assert await client.zrange(key, 0, -1) == [f"{event_id}|180".encode()]
-    assert 89 * 86400 < await client.ttl(key) <= 90 * 86400
-    held = uuid4()
+    assert DEFAULT_PREFIX == "aao:baseline:cadence-v2"
+    assert await client.zrange(key, 0, -1) == [str(event_id).encode()]
+    assert await client.hgetall(f"{key}:means") == {str(event_id).encode(): b"180"}
+    for k in (key, f"{key}:means"):
+        assert 89 * 86400 < await client.ttl(k) <= 90 * 86400
     # A hold already past its challenge's expiry is gone at once.
+    held = uuid4()
     await store.hold(held, "bank-cust-1", PASSWORD, 200, FIXED_NOW - timedelta(minutes=1))
     assert await store.release(held, FIXED_NOW) is False
+
+
+async def test_redis_held_index_expires_with_the_latest_hold() -> None:
+    client = FakeAsyncRedis()
+    store = RedisBehaviorBaselineStore(client)
+    now = datetime.now(UTC)
+    first, second = uuid4(), uuid4()
+    await store.hold(second, "c1", PASSWORD, 200, now + timedelta(minutes=10))
+    await store.hold(first, "c1", PASSWORD, 210, now + timedelta(minutes=5))
+    index = f"{DEFAULT_PREFIX}:held-index:c1"
+    assert 9 * 60_000 < await client.pttl(index) <= 10 * 60_000
+    assert await store.release(first, now) is True
+    assert await client.smembers(index) == {str(second).encode()}
+
+
+async def test_a_held_sample_keeps_its_event_so_the_event_counts_once() -> None:
+    for store in (InMemoryBehaviorBaselineStore(), RedisBehaviorBaselineStore(FakeAsyncRedis())):
+        now = datetime.now(UTC)
+        event_id, challenge = uuid4(), uuid4()
+        await store.add("c1", PASSWORD, event_id, 200, now)
+        await store.hold(
+            challenge, "c1", PASSWORD, 900, now + timedelta(minutes=5), event_id=event_id
+        )
+        assert await store.release(challenge, now) is True
+        assert await store.samples("c1", PASSWORD) == (200,)
 
 
 async def test_memory_baseline_expires_when_idle() -> None:

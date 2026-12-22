@@ -282,8 +282,15 @@ around them. Steps 5.2 to 5.9 implement it.
   place and tested; making the simulators read them is part of 5.3 (bank demo profiles).
 - **Cadence.** z = (mean − baseline mean) / max(sample stdev, 20 ms), rounded to 0.1; it fires
   in either direction (|z| ≥ 3). A pasted input does not feed the baseline.
-- **Step-up samples.** The decision holds the sample in the store until the challenge passes
-  (it expires with the challenge), so the cadence mean never has to be kept anywhere else.
+- **Step-up samples.** The decision holds the sample in the store under the challenge's id
+  until that challenge passes (it expires with the challenge, and a late release is refused),
+  so the cadence mean never has to be kept anywhere else. Keyed by challenge, a second
+  decision of the same event cannot slip its sample in through the first challenge. A
+  per-customer index lets erasure delete held samples too. One event is one sample
+  (Redis layout `cadence-v2`).
+- **Write path.** The sample is written in the background after the decision is recorded,
+  under its own timeout, so it adds nothing to the answer and the SLA budget is unchanged
+  (a sequential stage would have taken the default shadow budget over 300 ms).
 - **`WIFI_NEW_NETWORK`** fires only when the customer has history and the network is not in
   `networks_90d`; without history the existing no-history/unavailable points apply.
 - **`PIX_VELOCITY_1H`** is server-side, so it applies to every Pix in the shadow, not only the

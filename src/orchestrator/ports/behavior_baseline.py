@@ -30,21 +30,25 @@ class BehaviorBaselineStore(Protocol):
 
     async def hold(
         self,
-        event_id: UUID,
+        hold_id: UUID,
         subject_id: str,
         field: TypedField,
         interval_mean_ms: int,
         until: datetime,
+        *,
+        event_id: UUID | None = None,
     ) -> None:
-        """Keep a step-up's sample aside until its challenge passes; gone after ``until``
-        (the challenge's expiry). Errors propagate."""
+        """Keep a step-up's sample aside, under its challenge's id, until that challenge
+        passes; gone after ``until`` (the challenge's expiry). ``event_id`` is the sample's
+        event (default ``hold_id``), so the event still counts once. Errors propagate."""
         ...
 
-    async def release(self, event_id: UUID, at: datetime) -> bool:
-        """Add the sample held for ``event_id`` to its baseline; ``False`` when none is held
-        (never held, expired or already released). Errors propagate."""
+    async def release(self, hold_id: UUID, at: datetime) -> bool:
+        """Add the sample held under ``hold_id`` to its baseline, once; ``False`` when none is
+        held (never held, expired at ``at``, erased or already released). Errors propagate."""
         ...
 
     async def erase(self, subject_id: str) -> None:
-        """Delete every baseline of the customer (LGPD erasure). Errors propagate."""
+        """Delete every baseline and held sample of the customer (LGPD erasure). Errors
+        propagate."""
         ...

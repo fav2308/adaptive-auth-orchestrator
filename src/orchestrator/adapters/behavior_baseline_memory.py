@@ -16,6 +16,7 @@ from orchestrator.domain.behavior_baseline import BASELINE_IDLE_TTL, BASELINE_SI
 
 @dataclass(frozen=True)
 class _Held:
+    event_id: UUID
     subject_id: str
     field: TypedField
     interval_mean_ms: int
@@ -67,23 +68,26 @@ class InMemoryBehaviorBaselineStore:
 
     async def hold(
         self,
-        event_id: UUID,
+        hold_id: UUID,
         subject_id: str,
         field: TypedField,
         interval_mean_ms: int,
         until: datetime,
+        *,
+        event_id: UUID | None = None,
     ) -> None:
-        self._held[event_id] = _Held(subject_id, field, interval_mean_ms, until)
+        held = _Held(event_id or hold_id, subject_id, field, interval_mean_ms, until)
+        self._held[hold_id] = held
 
-    async def release(self, event_id: UUID, at: datetime) -> bool:
-        held = self._held.pop(event_id, None)
+    async def release(self, hold_id: UUID, at: datetime) -> bool:
+        held = self._held.pop(hold_id, None)
         if held is None or at > held.until:
             return False
-        await self.add(held.subject_id, held.field, event_id, held.interval_mean_ms, at)
+        await self.add(held.subject_id, held.field, held.event_id, held.interval_mean_ms, at)
         return True
 
     async def erase(self, subject_id: str) -> None:
         for key in [k for k in self._sets if k[0] == subject_id]:
             del self._sets[key]
-        for event_id in [e for e, h in self._held.items() if h.subject_id == subject_id]:
-            del self._held[event_id]
+        for hold_id in [k for k, h in self._held.items() if h.subject_id == subject_id]:
+            del self._held[hold_id]

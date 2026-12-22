@@ -462,3 +462,25 @@ async def test_p95_stays_in_budget_with_the_baseline_read_on() -> None:
     result = await run_load_check(runtime.decisions, events, concurrency=20, budget_ms=300)
     assert result.passed
     assert result.errors == 0
+
+
+async def test_the_write_runs_after_the_answer_and_settle_waits_for_it() -> None:
+    """QA m3: the sample is written off the answer's path, so the budget is unchanged."""
+    runtime = _runtime()
+    store = _baseline(runtime)
+    gate = asyncio.Event()
+
+    class _Gated(InMemoryBehaviorBaselineStore):
+        async def add(self, *args: Any) -> None:
+            await gate.wait()
+            await store.add(*args)
+
+    runtime.decisions.baseline = _Gated()
+    runtime.decisions.baseline_timeout_ms = 5_000
+    event = _event(with_section("typing", interval_mean_ms=190))
+    assert (await runtime.decisions.decide(event)).response["outcome"] == "allow"
+    assert await store.samples(SUBJECT, PASSWORD) == ()
+    gate.set()
+    await runtime.decisions.settle()
+    assert await store.samples(SUBJECT, PASSWORD) == (190,)
+    await runtime.decisions.settle()  # nothing in flight

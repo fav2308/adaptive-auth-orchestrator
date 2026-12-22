@@ -50,16 +50,7 @@ def _redis() -> BehaviorBaselineStore:
 
 @pytest.mark.parametrize(
     "make",
-    [
-        _memory,
-        pytest.param(
-            _redis,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="QA-M1: Redis erase() leaves held samples, a later pass restores them",
-            ),
-        ),
-    ],
+    [_memory, _redis],
     ids=["memory", "redis"],
 )
 async def test_erase_also_forgets_held_samples(make: Any) -> None:
@@ -76,16 +67,7 @@ async def test_erase_also_forgets_held_samples(make: Any) -> None:
 
 @pytest.mark.parametrize(
     "make",
-    [
-        _memory,
-        pytest.param(
-            _redis,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="QA-m2: Redis member is event_id|mean, so one event adds two samples",
-            ),
-        ),
-    ],
+    [_memory, _redis],
     ids=["memory", "redis"],
 )
 async def test_one_event_is_one_sample_whatever_the_mean(make: Any) -> None:
@@ -161,11 +143,6 @@ async def test_an_expired_challenge_never_feeds_the_baseline() -> None:
     assert await _baseline(runtime).release(event.event_id, later) is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA-M2: the held sample is keyed by event_id; a second decision of the same event "
-    "overwrites it, so the first challenge releases a sample whose challenge never passed",
-)
 async def test_a_second_decision_of_one_event_cannot_slip_its_sample_through() -> None:
     """Migration 0008: one event may be decided again with a new key, each with a challenge."""
     runtime = _runtime()
