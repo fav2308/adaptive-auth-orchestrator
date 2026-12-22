@@ -8,6 +8,7 @@ How this project is built with AI agents under human product ownership. Updated 
 | **Human (product owner)** | Problem framing, PRD, business rules, trade-offs, ADR approval, review of every PR |
 | **Claude (chat)** | Architecture exploration, drafting PRD/ADRs, scaffolding |
 | **Coding agent** (Claude Code / Cursor) | Implementation from specs, tests, refactors guided by `CLAUDE.md` |
+| **Role agents** (from Phase 5; `.claude/agents/`) | Mobile design, copy, backend, mobile, QA, social media and LinkedIn, each in its own role, coordinated by the main session ([team](team/README.md)) |
 
 ## Workflow
 1. Write the spec (PRD item / issue with acceptance criteria) **before** prompting for code.
@@ -30,6 +31,8 @@ How this project is built with AI agents under human product ownership. Updated 
 | 2026-12-16 | 3 | Agent proposed a 13-step Phase 3 plan with 10 business questions (model, credentials, who pays for LLM calls, budget behavior, audience of explanations, shadow scorer, lake size, labels, approval UI, tracing/retention). The PO approved all defaults | Same format as Phase 2: a default per question keeps approval to one message |
 | 2026-12-16 | 3 | Materializing features on the default synthetic lake showed a "legitimate" subject with 15,000 events and 286 devices: the step 1 generator used an uncapped Pareto activity weight. Fixed as `synthetic-lake-v2` | Synthetic data needs its own sanity checks; computing real aggregates over it (not just row-level tests) is what exposes unrealistic tails |
 | 2026-12-16 | 3 | The feature test recomputes every feature in plain Python. Its first run failed on the 95th percentile: DuckDB's `quantile_disc` uses nearest rank, not `floor((n-1)q)` | An independent reference implementation catches definition mismatches that example-based tests would encode wrongly |
+| 2026-12-22 | 4→5 | v0.1.0 released after 26 stacked PRs. This session could merge PRs but not create tags, so the PO published the release from github.com. The workflow then had to update an existing release instead of creating it, and the first image build hit a registry rate limit (429), fixed by re-running the job | Know which steps only a human can do and design the release for them. A failed external download is retried, not "fixed" |
+| 2026-12-22 | 5 | The PO turned the single coding agent into a team of role agents (design, copy, backend, mobile, QA, social media, LinkedIn) for the simulated bank app | Roles with written boundaries (what each may write, what it must never do: invent rules, post, merge) keep a multi-agent setup reviewable |
 
 ## Where the AI got it wrong (fill as it happens)
 - _example: agent proposed float for money → rule 'Decimal only' added to CLAUDE.md_
