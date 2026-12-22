@@ -5,7 +5,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ### Added
 - Phase 5 (in progress):
-  - ADR-0052 (Proposed): simulated bank app, bank backend and derived device signals;
+  - ADR-0052 (Accepted, open questions 1–18 at their defaults): simulated bank app, bank backend and derived device signals;
     Phase 5 section in the PRD; roadmap marks Phase 4 done and adds Phase 5
 
 ## [0.1.0] - 2026-12-21

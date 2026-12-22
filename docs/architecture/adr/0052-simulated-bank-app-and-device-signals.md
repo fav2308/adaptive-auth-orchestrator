@@ -1,5 +1,5 @@
 # ADR-0052: Simulated bank app, bank backend and derived device signals
-**Status:** Proposed · **Date:** 2026-12-22
+**Status:** Accepted · **Date:** 2026-12-22 (PM approved all open questions with their defaults)
 
 ## Context
 Phase 5 builds a simulated Brazilian bank app. It runs on iOS and Android, and it feeds the
@@ -241,7 +241,7 @@ around them. Steps 5.2 to 5.9 implement it.
 - Behavioral biometrics are now processed. The risk is bounded: aggregates only, results
   only in the audit, a TTL on the baseline.
 
-## Open questions for the PM
+## Open questions for the PM (answered 2026-12-22: all defaults approved)
 | # | Question | Proposed default |
 |---|---|---|
 | 1 | Bank cannot reach the orchestrator on login | refuse (503), no read-only session |
