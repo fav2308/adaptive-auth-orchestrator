@@ -2,7 +2,7 @@
 
 **Status:** Draft for PM review · **Kind:** Showcase
 
-These screens make Buckyou feel like a whole bank. They are fully drawn with SYNTHETIC data,
+These screens make Orla feel like a whole bank. They are fully drawn with SYNTHETIC data,
 use the same components and tokens, and trigger **no orchestrator event**. Every action that
 would do something opens the `ComingSoon` sheet (components.md §11): title "Isso ainda está
 chegando", body "Este produto é só uma vitrine neste app de demonstração.", button "Entendi".
@@ -87,7 +87,7 @@ Header: initials avatar, name, "Conta {agency}-{account}" (synthetic), SIMULADO 
 | `show.you.theme.dark` | Escuro |
 | `show.you.language` | Idioma |
 | `show.you.about` | Sobre |
-| `show.you.about.synthetic` | Buckyou é um banco fictício, criado para demonstrar um orquestrador de autenticação. Nenhum dado, nome ou valor é real. |
+| `show.you.about.synthetic` | Orla é um banco fictício, criado para demonstrar um orquestrador de autenticação. Nenhum dado, nome ou valor é real. |
 
 ## SHW-60 Inbox / notifications
 Bell in the Home header. List of synthetic messages grouped "Novas" / "Anteriores": Pix

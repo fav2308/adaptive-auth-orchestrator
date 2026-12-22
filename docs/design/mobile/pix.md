@@ -135,7 +135,7 @@ to show it depends on Q-P1 (default: show).
  │ Tarifa  Grátis               │
  └──────────────────────────────┘
  Mensagem: "almoço"
- 🛡 Antes de enviar: a Buckyou nunca pede
+ 🛡 Antes de enviar: a Orla nunca pede
     para você fazer um Pix "de teste" ou
     "para proteger sua conta".            <- anti-scam line, InfoCard, neutral
  [          Enviar Pix          ]
@@ -152,7 +152,7 @@ and the status moves to the statement as "Confirmando"); offline (button disable
 |---|---|
 | `pix.review.title` | Revise o Pix |
 | `pix.review.edit` | Alterar |
-| `pix.review.scam_note` | A Buckyou nunca pede para você fazer um Pix "de teste" ou "para proteger sua conta". |
+| `pix.review.scam_note` | A Orla nunca pede para você fazer um Pix "de teste" ou "para proteger sua conta". |
 | `pix.review.cta` | Enviar Pix |
 | `pix.review.still_confirming` | Ainda estamos confirmando. Seu Pix não será enviado duas vezes. |
 

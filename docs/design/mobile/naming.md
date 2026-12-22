@@ -1,9 +1,16 @@
-# Naming: alternatives to "Buckyou"
+# Naming: from "Buckyou" to Orla
 
-**Status:** Proposal for the PM · **Owner:** mobile-designer · **Date:** 2026-12-22
+**Status:** Decided · **Owner:** mobile-designer · **Date:** 2026-12-22
+
+## Decision
+**The PM chose Orla on 2026-12-22** (option 1 of the ranking below). The specs, copy drafts and
+brand files now say Orla; the mark is `brand/orla-mark.svg` (`brand.md` §2). **A trademark
+(INPI, class 36 and 9/42), WIPO/EUIPO/USPTO, domain and app-store search is the PM's
+responsibility before any public use** of the name or the mark. The rest of this page is the
+proposal as it was presented, kept for the record.
+
 **Context:** Q-B1. Read aloud in English, "Buckyou" can sound like an insult, and the PM agreed
-it is a risk. This page proposes replacements. **The brand files are not changed yet**
-(`brand.md`, `brand/buckyou-mark.svg` and the copy still say Buckyou) until the PM picks a name.
+it was a risk. This page proposed replacements.
 
 ## What a name must do
 - Read well **and** sound clean in pt-BR and in English: no awkward, rude or comic reading in
@@ -57,10 +64,10 @@ finance and 9/42 for software), WIPO/EUIPO/USPTO, domains and app stores.
    as a common finance word it is weaker as a trademark. A good fallback if the PM wants
    solidity over warmth.
 
-## If the PM picks a name, what changes next
-- `brand.md`: name, logo concept, wordmark; `brand/` gets a new SVG (the old one is kept in git
-  history only).
-- Copy: every "Buckyou" in draft copy keys (e.g. `chal.otp.never_share`, `onb.bio.body`). The
-  copywriter updates pt-BR and en-US together.
+## What changed after the choice (done)
+- `brand.md`: name, story, logo concept, wordmark; `brand/buckyou-mark.svg` replaced by
+  `brand/orla-mark.svg` (the old one is in git history only).
+- Copy: every "Buckyou" in the draft copy keys now reads "Orla" (e.g. `chal.otp.never_share`,
+  `onb.bio.body`). The copywriter writes the final pt-BR and en-US together.
 - The `SIMULADO` statement in "Sobre" names the new bank as fictitious.
 - No token, flow or component changes.

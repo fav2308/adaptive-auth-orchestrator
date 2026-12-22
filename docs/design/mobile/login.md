@@ -55,7 +55,7 @@ automatically on appear (once); PinPad only after "Usar senha" or a failed promp
 é você? Trocar de conta" (signs out after a confirmation), "Esqueci minha senha".
 
 ```
-            [b]  buckyou
+            [o]  orla
           Olá, Marina
      ┌───────────────────────┐
      │  (Face ID prompt,     │   <- native, system UI

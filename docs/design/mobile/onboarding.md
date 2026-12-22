@@ -68,7 +68,7 @@ footnote link "Este é um banco fictício" (sheet explaining the demo).
 **States:** default; offline (primary still works: onboarding starts offline-tolerant, a
 banner says the data will be sent when connected); reduced motion (spark does not pulse).
 **Signals:** `device.*` read (sent with the onboarding decision at ONB-06). No permission.
-**a11y:** illustration decorative; logo label "Buckyou"; SIMULADO pill reads `a11y.synthetic`.
+**a11y:** illustration decorative; logo label "Orla"; SIMULADO pill reads `a11y.synthetic`.
 
 | Key | Draft pt-BR |
 |---|---|
@@ -79,7 +79,7 @@ banner says the data will be sent when connected); reduced motion (spark does no
 | `onb.welcome.demo_link` | Este é um banco fictício |
 
 ## ONB-02 Privacy and consent
-**Purpose:** say, before any data, what Buckyou reads and why, in the LGPD way: purpose,
+**Purpose:** say, before any data, what Orla reads and why, in the LGPD way: purpose,
 what leaves the phone, retention, rights.
 **Layout:** title; 3 "what we read" rows (icon + one line each); a "Só sai do celular" box;
 links "Aviso de privacidade" and "Termos de uso" (in-app pages, synthetic); one checkbox
@@ -239,7 +239,7 @@ no seu celular em Ajustes" + skip), cancelled (stays, no error).
 | Key | Draft pt-BR |
 |---|---|
 | `onb.bio.title` | Entre mais rápido com {biometric_name} |
-| `onb.bio.body` | A biometria fica no seu celular. A Buckyou só recebe um "deu certo". |
+| `onb.bio.body` | A biometria fica no seu celular. A Orla só recebe um "deu certo". |
 | `onb.bio.cta` | Usar {biometric_name} |
 
 ## ONB-11 Location and network (permission in context)

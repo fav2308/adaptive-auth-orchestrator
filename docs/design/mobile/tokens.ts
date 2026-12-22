@@ -1,5 +1,5 @@
 /**
- * Buckyou design tokens for the simulated bank app (React Native + Expo).
+ * Orla design tokens for the simulated bank app (React Native + Expo).
  *
  * Source of truth for the mobile engineer: import this file (copy it to `mobile/src/theme/`),
  * never hard-code a colour, size or duration in a screen. Spec: docs/design/mobile/README.md,

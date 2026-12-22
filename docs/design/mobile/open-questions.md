@@ -26,9 +26,10 @@ are business rules the designer must not decide.
 
 | ID | Question | Proposed default |
 |---|---|---|
-| Q-B1 | "Buckyou" read aloud in English can sound like an insult. | Open. The PM agreed it is a risk; alternatives are ranked in [naming.md](naming.md) (top 3: Orla, Ampara, Lastro). Brand files unchanged until the PM picks. |
+| Q-B1 | "Buckyou" read aloud in English can sound like an insult. | **Resolved (PM, 2026-12-22):** the bank is renamed **Orla** ([naming.md](naming.md)). Trademark, INPI and domain search before public use is the PM's responsibility. |
 | Q-B2 | May we use the official Pix symbol in a simulated app? | No by default: use our own "arrows exchange" glyph and the word "Pix". Use the official symbol only if its usage guide clearly allows it. |
 | Q-B3 | Brand line "Seguro sem drama." for splash and store-like screens? | Yes, as a draft for the copywriter. |
+| Q-B4 | pt-BR article: "a Orla" (feminine, as the word) in copy? | Yes: "a Orla nunca pede códigos por telefone". |
 
 ## O. Onboarding
 
@@ -58,7 +59,7 @@ are business rules the designer must not decide.
 | Q-P2 **[rule]** | During a held Pix, is the amount reserved from the available balance? | Yes: "reservado do seu saldo", released at once if the Pix is not sent. Prevents double spending and is honest about where the money is. |
 | Q-P3 **[rule] [ADR-0052]** | The brief asks for a "both OTP and face" step-up. The orchestrator opens one factor per challenge. | Not in this phase. The shell supports a "1 de 2" stepper (CHL-06) if the PM wants a two-factor rule; it needs a policy change and an ADR. |
 | Q-P4 **[rule]** | Can the customer cancel a held Pix while it is pending? | Yes (it is the safe direction). The case is closed as cancelled by the customer; the analyst sees it. Needs a backend endpoint. |
-| Q-P5 | Contacts: read the phone's address book? | No. Only Buckyou's synthetic contacts and recents. Avoids a sensitive permission and real people's data. |
+| Q-P5 | Contacts: read the phone's address book? | No. Only Orla's synthetic contacts and recents. Avoids a sensitive permission and real people's data. |
 | Q-P6 | What does a denied Pix say during an outage? | Partly **resolved (ADR-0052 q1):** if the bank cannot reach the orchestrator the Pix is denied, never queued (PIX-24 B). Open: the copy keeps "Tente de novo em alguns minutos" and does not suggest a smaller amount. |
 | Q-P7 **[rule]** | Night Pix limit (20h to 6h) shown in SEC-20. | Show day and night limits with SYNTHETIC defaults (night lower). Values to be set by the PM. |
 

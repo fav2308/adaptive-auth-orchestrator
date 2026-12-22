@@ -8,9 +8,9 @@ same path as in real use, is marked as demo everywhere (audit, lake `app_scenari
 "DEMO" badge) and is **never learned from** (features, baseline, backtests, agents skip it).
 
 ## Non-negotiables
-- **It must look like a developer tool, never like Buckyou.** Own tokens (`demo.*` in
+- **It must look like a developer tool, never like Orla.** Own tokens (`demo.*` in
   `tokens.ts`): near-black background, hazard-yellow accent, JetBrains Mono, a striped header.
-  Same in light and dark. No Buckyou logo inside the panel.
+  Same in light and dark. No Orla logo inside the panel.
 - **A persistent DEMO banner on every screen while a scenario is on** (ADR-0052 §3): a 28 pt
   hazard-striped strip under the status bar, "DEMO · {scenario}" in mono. Tapping it opens the
   panel. It is part of the screen layout (content moves down), never a floating overlay that
@@ -24,7 +24,7 @@ same path as in real use, is marked as demo everywhere (audit, lake `app_scenari
   panel shows the outcome and links to the operator dashboard for the trace.
 
 ## Entry points
-- Long-press 2 s on the Buckyou mark on ONB-01, LOG-01, the pull-to-refresh header of Home and
+- Long-press 2 s on the Orla mark on ONB-01, LOG-01, the pull-to-refresh header of Home and
   Você > Sobre. A `warning` haptic at 2 s, then the panel slides up (cross-fade with reduced
   motion).
 - Você > Sobre > tap the version number 7 times.

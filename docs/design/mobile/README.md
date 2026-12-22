@@ -1,11 +1,11 @@
-# Buckyou app: experience design (Phase 5, step 5.4)
+# Orla app: experience design (Phase 5, step 5.4)
 
 **Status:** Draft for PM review · **Owner:** mobile-designer · **Date:** 2026-12-22
 **Platform:** React Native + Expo (iOS and Android, Expo Go), pt-BR first, light and dark.
 **Aligned with:** [ADR-0052](../../architecture/adr/0052-simulated-bank-app-and-device-signals.md)
 (simulated bank app, bank backend, signal contract `app-signals-v1`), Accepted 2026-12-22.
 
-Buckyou is a **fictitious** digital bank whose app feeds the adaptive authentication
+Orla is a **fictitious** digital bank whose app feeds the adaptive authentication
 orchestrator with real events: login, Pix, credit request and profile change (account opening
 and device binding). The app talks only to the **bank backend** (`bank/`, ADR-0052 §1), which
 calls the orchestrator as the registered consumer **`bank-app`** (cost center `CC-5500`, BU
@@ -17,7 +17,7 @@ polished showcase that says "em breve". Everything shown is SYNTHETIC.
 
 | File | What it covers | Kind |
 |---|---|---|
-| [brand.md](brand.md) + [brand/buckyou-mark.svg](brand/buckyou-mark.svg) | Personality, logo, colour, type, icons, illustration, motion | Foundation |
+| [brand.md](brand.md) + [brand/orla-mark.svg](brand/orla-mark.svg) | Personality, logo, colour, type, icons, illustration, motion | Foundation |
 | [tokens.ts](tokens.ts) | Colour (light/dark, contrast table), type, space, radius, elevation, motion, haptics | Foundation |
 | [components.md](components.md) | Component library and shared states | Foundation |
 | [onboarding.md](onboarding.md) | Account opening: consent, data, selfie, device binding, password, permissions | **Working** |
@@ -30,7 +30,7 @@ polished showcase that says "em breve". Everything shown is SYNTHETIC.
 | [demo-panel.md](demo-panel.md) | Hidden scenario panel (travel, Wi-Fi, SIM swap, burst, new device, typing) | **Working** (demo tool) |
 | [showcase.md](showcase.md) | Cards, investments, insurance, payments, profile/settings, inbox | Showcase |
 | [open-questions.md](open-questions.md) | Decisions for the PM, each with a proposed default | Decisions |
-| [naming.md](naming.md) | Alternatives to the name "Buckyou" (Q-B1), ranked | Decision |
+| [naming.md](naming.md) | How the name Orla was chosen (Q-B1) | Decision |
 
 `challenges.md` is an addition to the brief: OTP, face and the deny/held screens are the same
 in login, Pix and credit, so they are specified once and referenced.

@@ -41,7 +41,7 @@ the ProtectedCard because a held Pix is time-bound.
 ### Regions and components
 | Region | Component | Notes |
 |---|---|---|
-| Header | Avatar, greeting, `StatusPill` SIMULADO, `Button.icon` inbox and eye | The demo panel opens with a 2 s long-press on the Buckyou mark that appears in the pull-to-refresh header, or from "Você > Sobre" (demo-panel.md, Q-D1). The header itself has no hidden gesture. |
+| Header | Avatar, greeting, `StatusPill` SIMULADO, `Button.icon` inbox and eye | The demo panel opens with a 2 s long-press on the Orla mark that appears in the pull-to-refresh header, or from "Você > Sobre" (demo-panel.md, Q-D1). The header itself has no hidden gesture. |
 | Balance | `BalanceCard` | Hide state persisted on the phone; a11y "Saldo: quatro mil trezentos e vinte reais e dezoito centavos" or "Saldo oculto" |
 | Quick actions | 4 `Button.icon` with labels | Pix → PIX-01; Pagar → showcase boletos; Empréstimo → CRD-01; Cartão → showcase card |
 | Status card | `Banner` warning/info | Variants below |

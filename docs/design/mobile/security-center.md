@@ -9,7 +9,7 @@ profile change (ADR-0027). Reads for everything else.
 **Signals:** `app_signals` (`touch.*`, `geo.*`, `network.*`, `device.*`) on each
 `profile_change`; none on reads.
 
-**Why a tab.** Security is a product feature at Buckyou: one tap from anywhere, readable by
+**Why a tab.** Security is a product feature at Orla: one tap from anywhere, readable by
 anyone, and honest about what the phone sends.
 
 ## SEC-01 Hub
@@ -181,7 +181,7 @@ Vamos agir agora."
 | `typing.*` (password, Pix amount), `touch.*` | in-app switch (sends `null`) | Ritmo de digitação e toque |
 | SIM change (carrier) | none, read by the bank from the carrier, not from the phone | Troca de chip |
 
-**"Ver o que foi enviado no último acesso"** (transparency panel, a Buckyou signature): a
+**"Ver o que foi enviado no último acesso"** (transparency panel, a Orla signature): a
 sheet showing the exact `app_signals` of the last event, as the app built them, e.g. "Área:
 7nqhr (cerca de 5 km) · Rede: Wi-Fi, código a3f9…e21 · Senha: 6 mudanças, ritmo médio 182 ms ·
 Toques: 14 · Aparelho: Android 15, físico, sem root · Origem: celular". The app keeps a copy of

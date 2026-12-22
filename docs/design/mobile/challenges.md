@@ -87,7 +87,7 @@ factor `face_biometrics` (see Q-A5).
 | `chal.otp.title` | Enviamos um código para você |
 | `chal.otp.channel.sms` | Por SMS para {masked_phone} |
 | `chal.otp.channel.whatsapp` | Por WhatsApp para {masked_phone} |
-| `chal.otp.never_share` | Nunca compartilhe este código. A Buckyou nunca pede códigos por telefone. |
+| `chal.otp.never_share` | Nunca compartilhe este código. A Orla nunca pede códigos por telefone. |
 | `a11y.chal.otp.field` | Código de 6 dígitos |
 
 The "never share" line is fixed on this screen: the attack matrix (ADR-0025) shows OTP is
@@ -230,7 +230,7 @@ iOS swipe-back open it too.
 
 ## CHL-30 "Por que estou vendo isso?" sheet
 
-Body (draft): "A Buckyou confere cada acesso e cada Pix em segundos, olhando sinais do seu
+Body (draft): "A Orla confere cada acesso e cada Pix em segundos, olhando sinais do seu
 celular, como o aparelho, a cidade aproximada e o ritmo de digitação. Quando algo foge do seu
 padrão, pedimos uma confirmação. Não quer dizer que você fez algo errado." + the specific why +
 link "Ver o que protegemos" (SEC-40). Key prefix `chal.why_sheet.*`.
