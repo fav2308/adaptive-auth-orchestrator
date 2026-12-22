@@ -118,7 +118,12 @@ _MAX_FACTORS = 32
 
 
 class DecisionFacts(BaseModel):
-    """What the explainer may know about one recorded decision. No subject or device id."""
+    """What the explainer may know about one recorded decision. No subject or device id.
+
+    ``app_scenario`` is the demo scenario id when the event came from the bank app's demo
+    panel (ADR-0052 §3): a SYNTHETIC situation, so agents can say so and never treat it as a
+    real case. The app signals themselves never enter the facts (ADR-0052 §7).
+    """
 
     model_config = FROZEN
 
@@ -140,6 +145,7 @@ class DecisionFacts(BaseModel):
     scorer_version: str
     device: dict[str, JsonValue] | None
     bureau: dict[str, JsonValue] | None
+    app_scenario: str | None = None
 
     @classmethod
     def from_audit(
@@ -176,7 +182,16 @@ class DecisionFacts(BaseModel):
                 else None
             ),
             bureau=signals.bureau.model_dump(mode="json") if signals.bureau else None,
+            app_scenario=_app_scenario(payload.get("app_signals")),
         )
+
+
+def _app_scenario(marker: object) -> str | None:
+    """The scenario id of the decision's ``app_signals`` marker; ``None`` for a real event."""
+    if not isinstance(marker, dict) or marker.get("source") != "scenario":
+        return None
+    scenario = marker.get("scenario")
+    return scenario if isinstance(scenario, str) else None
 
 
 class FactorExplanation(BaseModel):

@@ -36,6 +36,13 @@ class RedisPixVolumeStore:
         )
         return sum((_value(m) for m in members), Decimal(0))
 
+    async def count(self, subject_id: str, since: datetime, until: datetime) -> int:
+        return int(
+            await self._client.zcount(
+                self._key(subject_id), f"({since.timestamp()}", until.timestamp()
+            )
+        )
+
     async def add(self, subject_id: str, event_id: UUID, value_brl: Decimal, at: datetime) -> None:
         key = self._key(subject_id)
         oldest = (at - self._retention).timestamp()

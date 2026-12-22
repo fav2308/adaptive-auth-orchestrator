@@ -22,9 +22,14 @@ asks for the selfie again.
 Only one dispatch or verification runs per challenge at a time (``locks``, shared across
 processes when Redis is configured). Without it, two concurrent requests would both call the
 provider, which bills both, while only one attempt and cost event could be recorded.
+
+A challenge that passes releases the typing sample its decision held for the customer's cadence
+baseline (ADR-0052 §4, open question 6), after the attempt is recorded. A failure there is
+logged and never fails the verification.
 """
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -78,6 +83,7 @@ from orchestrator.domain.otp_suspension import (
     suspension_change,
 )
 from orchestrator.domain.sim_check import OTP_FACTORS
+from orchestrator.ports.behavior_baseline import BehaviorBaselineStore
 from orchestrator.ports.challenge_store import ChallengeStore, OtpSuspensionStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.decision_journal import DecisionJournal
@@ -94,6 +100,7 @@ from orchestrator.ports.price_catalog import PriceCatalog
 from orchestrator.ports.providers import ProviderError
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 _ZERO = Decimal("0.0000")
 #: Lock scope in the lock store; ``:`` cannot appear in a consumer_id (Identifier).
 _LOCK_SCOPE = "challenge:lock"
@@ -139,6 +146,9 @@ class ChallengeService:
     face_enroller: FaceEnroller | None = None
     bureau_spec: FactorSpec = field(default=FACE_BUREAU_SPEC)
     face_bureau_timeout_ms: int = 2000
+    #: Typing cadence baseline (ADR-0052 §4): a passed challenge releases its held sample.
+    baseline: BehaviorBaselineStore | None = None
+    baseline_timeout_ms: int = 20
 
     # --- use cases ------------------------------------------------------------------------
 
@@ -513,7 +523,19 @@ class ChallengeService:
         except DuplicateEntryError as exc:
             msg = "another attempt was recorded concurrently; retry with a new key"
             raise ChallengeError("CHALLENGE_CONCURRENT_ATTEMPT", msg) from exc
+        if before.status is ChallengeStatus.PENDING and after.status is ChallengeStatus.PASSED:
+            await self._release_baseline(challenge, now)
         return _view(challenge, after, last=new[-1], attempt_cost=cost, reasons=reasons)
+
+    async def _release_baseline(self, challenge: Challenge, now: datetime) -> None:
+        """Add the decision's held typing sample to the baseline; never raises."""
+        if self.baseline is None:
+            return
+        try:
+            async with asyncio.timeout(self.baseline_timeout_ms / 1000):
+                await self.baseline.release(challenge.event_id, now)
+        except Exception:
+            logger.exception("could not release the baseline sample of %s", challenge.event_id)
 
     async def _otp_suspended(self, subject_id: str) -> bool:
         if self.suspensions is None:

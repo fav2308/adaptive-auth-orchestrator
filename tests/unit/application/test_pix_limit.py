@@ -219,6 +219,9 @@ class _Broken:
     async def total(self, *_: Any) -> Decimal:
         raise ConnectionError("redis down")
 
+    async def count(self, *_: Any) -> int:
+        raise ConnectionError("redis down")
+
     async def add(self, *_: Any) -> None:
         raise ConnectionError("redis down")
 

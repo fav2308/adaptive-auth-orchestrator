@@ -178,15 +178,17 @@ def budget_stages(
     pix_volume_ms: int,
     shadow_ms: int,
     reserve_ms: int,
+    baseline_ms: int = 0,
 ) -> dict[str, int]:
     """Worst case of each stage of a decision, in the order they run.
 
-    Device, bureau and the feature read run in parallel; then the Pix window, the SIM check
+    Device, bureau, the feature read and the reads of scorer v4 (baseline and Pix count,
+    ADR-0052) run in parallel; then the Pix window, the SIM check
     (before an OTP), the face enrollment (before a face, possibly after the SIM check ruled
     the OTP out), the shadow policy, and a reserve for the decision's own computation.
     """
     return {
-        "enrichment": max(timeouts.device_ms, timeouts.bureau_ms, feature_ms),
+        "enrichment": max(timeouts.device_ms, timeouts.bureau_ms, feature_ms, baseline_ms),
         "pix_volume": pix_volume_ms,
         "sim_check": timeouts.sim_check_ms,
         "face_enrollment": timeouts.face_enrollment_ms,

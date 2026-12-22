@@ -14,6 +14,8 @@ from orchestrator.adapters.agent_store_postgres import PostgresAgentStore
 from orchestrator.adapters.api_keys_memory import demo_api_key_store
 from orchestrator.adapters.api_keys_postgres import PostgresApiKeyRepository, PostgresApiKeyStore
 from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
+from orchestrator.adapters.behavior_baseline_memory import InMemoryBehaviorBaselineStore
+from orchestrator.adapters.behavior_baseline_redis import RedisBehaviorBaselineStore
 from orchestrator.adapters.challenge_store_memory import InMemoryChallengeStore
 from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.consumer_registry_postgres import (
@@ -105,6 +107,7 @@ from orchestrator.application.overview import OverviewService
 from orchestrator.application.review_status import ReviewStatusService
 from orchestrator.application.showback import ShowbackService
 from orchestrator.config import Settings
+from orchestrator.domain.demo_directives import check_demo_scenarios
 from orchestrator.domain.factors import FACE_BUREAU_SPEC
 from orchestrator.domain.llm import LlmRequest
 from orchestrator.domain.pix_review import PixReviewDeadline
@@ -119,6 +122,7 @@ from orchestrator.infra.db import create_engine
 from orchestrator.ports.agent_store import AgentStore
 from orchestrator.ports.api_keys import ApiKeyStore
 from orchestrator.ports.audit_log import AuditLog
+from orchestrator.ports.behavior_baseline import BehaviorBaselineStore
 from orchestrator.ports.challenge_store import ChallengeStore
 from orchestrator.ports.consumer_registry import ConsumerRegistry
 from orchestrator.ports.cost_ledger import CostLedger
@@ -202,6 +206,7 @@ def resolve_timeouts(settings: Settings) -> Timeouts:
     stages = budget_stages(
         timeouts,
         feature_ms=settings.feature_timeout_ms if settings.shadow_scoring else 0,
+        baseline_ms=settings.baseline_timeout_ms if settings.shadow_scoring else 0,
         pix_volume_ms=settings.pix_volume_timeout_ms,
         shadow_ms=settings.shadow_timeout_ms,
         reserve_ms=settings.decision_compute_reserve_ms,
@@ -262,6 +267,8 @@ def _challenge_service(
     prices: PriceCatalog,
     consumers: ConsumerRegistry,
     policies: PolicyRegistry,
+    baseline: BehaviorBaselineStore | None = None,
+    baseline_timeout_ms: int = 20,
 ) -> ChallengeService:
     return ChallengeService(
         challenges=store,
@@ -280,6 +287,8 @@ def _challenge_service(
         face_enroller=biometrics,
         bureau_spec=FACE_BUREAU_SPEC,
         face_bureau_timeout_ms=timeouts.face_bureau_ms,
+        baseline=baseline,
+        baseline_timeout_ms=baseline_timeout_ms,
     )
 
 
@@ -307,12 +316,18 @@ def build_runtime(
     pix_volume: PixVolumeStore | None = None,
     reviews: ReviewStore | None = None,
     identities: IdentityVault | None = None,
+    baseline: BehaviorBaselineStore | None = None,
 ) -> Runtime:
     """Build the runtime; storage defaults to in-memory adapters shared by all services.
 
     With ``shadow_scoring`` on and no feature store given, an empty in-memory store is used:
-    scorer v2 then sees every subject and device as having no history.
+    scorer v2 then sees every subject and device as having no history. Likewise an empty
+    in-memory cadence baseline (scorer v4, ADR-0052); without ``shadow_scoring`` no baseline is
+    read or written (no behavioral biometrics are kept for nothing).
+
+    Raises ``DemoDirectivesForbiddenError`` with ``demo_scenarios`` in production.
     """
+    check_demo_scenarios(settings.environment, settings.demo_scenarios)
     if stores is None:
         audit, costs, challenges = (
             InMemoryAuditLog(),
@@ -332,6 +347,7 @@ def build_runtime(
     policies = policies or InMemoryPolicyRegistry()
     # One provider store: a face enrolled by a bureau selfie is what later lookups see.
     biometrics = _biometrics(sims)
+    cadence = (baseline or InMemoryBehaviorBaselineStore()) if settings.shadow_scoring else None
     decisions = DecisionService(
         consumers=consumers,
         enricher=_enricher(settings, prices, timeouts, sims, biometrics),
@@ -345,6 +361,10 @@ def build_runtime(
         shadow_timeout_ms=settings.shadow_timeout_ms,
         feature_store=(features or InMemoryFeatureStore()) if settings.shadow_scoring else None,
         feature_timeout_ms=settings.feature_timeout_ms,
+        baseline=cadence,
+        baseline_timeout_ms=settings.baseline_timeout_ms,
+        demo_scenarios=settings.demo_scenarios,
+        environment=settings.environment,
         bureau_selfie=FACE_BUREAU_SPEC,
         face_onboarding_since=settings.face_onboarding_since,
         pix_review_deadline=PixReviewDeadline(
@@ -377,6 +397,8 @@ def build_runtime(
             prices,
             consumers,
             policies,
+            cadence,
+            settings.baseline_timeout_ms,
         ),
         inspection=InspectionService(
             audit=audit_log,
@@ -521,6 +543,10 @@ def build_decision_service(
         policies=runtime.decisions.policies,
         feature_store=runtime.decisions.feature_store,
         feature_timeout_ms=runtime.decisions.feature_timeout_ms,
+        baseline=runtime.decisions.baseline,
+        baseline_timeout_ms=runtime.decisions.baseline_timeout_ms,
+        demo_scenarios=runtime.decisions.demo_scenarios,
+        environment=runtime.decisions.environment,
         bureau_selfie=runtime.decisions.bureau_selfie,
         face_onboarding_since=runtime.decisions.face_onboarding_since,
         pix_review_deadline=runtime.decisions.pix_review_deadline,
@@ -544,6 +570,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
         pix_volume: PixVolumeStore | None = None
         reviews: ReviewStore | None = None
         identities: IdentityVault | None = None
+        baseline: BehaviorBaselineStore | None = None
         if settings.storage_backend == "postgres":
             engine = create_engine(settings.database_url)
             stack.push_async_callback(engine.dispose)
@@ -586,6 +613,8 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             features = RedisFeatureStore(
                 feature_client, ttl=timedelta(hours=settings.feature_ttl_hours)
             )
+            # Scorer v4's cadence baseline (ADR-0052 §4): shared, with its idle TTL.
+            baseline = RedisBehaviorBaselineStore(feature_client)
         yield build_runtime(
             settings,
             stores=stores,
@@ -601,6 +630,7 @@ async def app_runtime(settings: Settings) -> AsyncIterator[Runtime]:
             pix_volume=pix_volume,
             reviews=reviews,
             identities=identities,
+            baseline=baseline,
         )
 
 

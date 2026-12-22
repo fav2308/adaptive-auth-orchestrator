@@ -56,7 +56,7 @@ from orchestrator.domain.pricing import UnknownPriceError
 from orchestrator.domain.primitives import FROZEN
 from orchestrator.domain.risk import RiskAssessment
 from orchestrator.domain.scoring import RULES_V1, score
-from orchestrator.domain.scoring_v2 import RULES_V2, RULES_V3, FeatureView, score_v2
+from orchestrator.domain.scoring_v2 import RULES_V2, RULES_V3, RULES_V4, FeatureView, score_v2
 from orchestrator.domain.signals import Signals
 from orchestrator.domain.sim_check import OTP_FACTORS, sim_check_exclusions
 from orchestrator.ports.backtest import BacktestSource, LabeledEvent
@@ -80,6 +80,9 @@ SCORERS: Mapping[str, Scorer] = {
     "rules-v1": Scorer("rules-v1", False, lambda e, s, _f: score(e, s, RULES_V1)),
     "rules-v2": Scorer("rules-v2", True, lambda e, s, f: score_v2(e, s, f, RULES_V2)),
     "rules-v3": Scorer("rules-v3", True, lambda e, s, f: score_v2(e, s, f, RULES_V3)),
+    # ADR-0052: the lake has no app signals, baseline or live Pix count yet, so v4's app rules
+    # see nothing and v4 scores like v3 here until the generator gets app signals.
+    "rules-v4": Scorer("rules-v4", True, lambda e, s, f: score_v2(e, s, f, RULES_V4)),
 }
 
 

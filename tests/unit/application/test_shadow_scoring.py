@@ -15,7 +15,7 @@ from orchestrator.domain.features import (
     FeatureSnapshot,
     SubjectFeatures,
 )
-from orchestrator.domain.scoring_v2 import RULES_V3
+from orchestrator.domain.scoring_v2 import RULES_V4
 from tests.factories import make_event
 from tests.unit.application.test_decision_service import _Service, _service
 from tests.unit.domain.test_features import AS_OF, device, subject
@@ -69,7 +69,7 @@ def test_v2_goes_to_audit_only_and_records_what_it_read() -> None:
 
         payload = await _payload(service)
         v2 = payload["shadow_score"]
-        assert v2["scorer_version"] == "rules-v3"
+        assert v2["scorer_version"] == "rules-v4"
         assert v2["feature_set_version"] == "features-v2"
         assert v2["features_available"] is True
         assert v2["subject_features"]["new_devices_7d"] == 3
@@ -88,7 +88,7 @@ def test_v2_goes_to_audit_only_and_records_what_it_read() -> None:
 
         (entry,) = await service.audit.for_event(EVENT.event_id)
         row = decision_row(entry)
-        assert row["shadow_scorer_version"] == "rules-v3"
+        assert row["shadow_scorer_version"] == "rules-v4"
         assert row["shadow_score"] == v2["score"]
         assert row["shadow_score_diverges"] is True
         assert row["shadow_features_available"] is True
@@ -153,12 +153,12 @@ async def test_scorer_error_is_recorded_and_the_decision_stands(
         msg = "boom"
         raise ValueError(msg)
 
-    monkeypatch.setattr(decision_service, "score_v2", broken)
+    monkeypatch.setattr(decision_service, "score_with_app", broken)
     service = _service(feature_store=InMemoryFeatureStore())
     result = await service.decide(EVENT)
     assert result.response["outcome"] == "allow"
     assert (await _payload(service))["shadow_score"] == {
-        "scorer_version": RULES_V3.version,
+        "scorer_version": RULES_V4.version,
         "error": "ValueError",
     }
 
