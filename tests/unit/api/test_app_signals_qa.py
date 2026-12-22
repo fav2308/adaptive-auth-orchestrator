@@ -1,7 +1,6 @@
 """QA of ``app-signals-v1`` (ADR-0052, step 5.2a): privacy and abuse edge cases.
 
-Strict ``xfail`` marks a bug found in QA: it turns into a failure once fixed, so the mark
-is removed with the fix. SYNTHETIC data only.
+The two echo bugs QA found are fixed; their tests stay as regressions. SYNTHETIC data only.
 """
 
 import asyncio
@@ -66,11 +65,6 @@ def _assert_no_raw_signal(text: str) -> None:
         assert value not in text, value
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA bug: a missing top-level field answers FastAPI's 422 with `input` = the whole "
-    "body, so app_signals (geohash, wifi_hash, cadence) are echoed (ADR-0052 §2)",
-)
 def test_a_missing_top_level_field_does_not_echo_the_signals(client: TestClient) -> None:
     body = _body()
     del body["subject_id"]
@@ -79,10 +73,6 @@ def test_a_missing_top_level_field_does_not_echo_the_signals(client: TestClient)
     _assert_no_raw_signal(response.text)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA bug: a body that is not an object is echoed whole in the 422 `input`",
-)
 def test_a_body_that_is_not_an_object_does_not_echo_the_signals(client: TestClient) -> None:
     response = _post(client, [_body()])
     assert response.status_code == 422
@@ -162,3 +152,20 @@ def test_a_scenario_event_keeps_the_active_decision_of_the_same_request(
     ).json()
     keep = ("outcome", "required_assurance", "selected_factor", "score", "reason_codes")
     assert {k: scenario[k] for k in keep} == {k: device[k] for k in keep}
+
+
+def test_an_unknown_key_name_inside_app_signals_is_not_echoed(client: TestClient) -> None:
+    body = _body()
+    body["app_signals"]["network"]["MyHomeWiFi-synthetic"] = "x"
+    response = _post(client, body)
+    assert response.status_code == 422
+    assert "MyHomeWiFi-synthetic" not in response.text
+    assert response.json()["detail"][0]["loc"][-1] == "<unknown>"
+
+
+def test_a_missing_top_level_field_does_not_echo_the_cpf(client: TestClient) -> None:
+    body = _body(customer_document="10005543339")
+    del body["subject_id"]
+    response = _post(client, body)
+    assert response.status_code == 422
+    assert "10005543339" not in response.text

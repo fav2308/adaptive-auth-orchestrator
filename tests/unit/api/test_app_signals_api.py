@@ -134,14 +134,14 @@ def _assert_no_echo(response: Any) -> None:
 @pytest.mark.parametrize(
     ("app_signals", "loc"),
     [
-        ({**signals(), "lat": -23.55123}, ["body", "app_signals", "lat"]),
+        ({**signals(), "lat": -23.55123}, ["body", "app_signals", "<unknown>"]),
         (
             {**signals(), "network": {"kind": "wifi", "ssid": "MyHomeWiFi-synthetic"}},
-            ["body", "app_signals", "network", "ssid"],
+            ["body", "app_signals", "network", "<unknown>"],
         ),
         (
             {**signals(), "typing": {**signals()["typing"], "keys": "4242"}},
-            ["body", "app_signals", "typing", "keys"],
+            ["body", "app_signals", "typing", "<unknown>"],
         ),
         (
             {**signals(), "geo": {"geohash": "MyHomeWiFi-synthetic", "permission": "granted"}},
@@ -189,7 +189,7 @@ def test_errors_in_signals_and_elsewhere_still_answer_invalid_app_signals(
     assert response.json()["error"] == "INVALID_APP_SIGNALS"
     assert {tuple(e["loc"]) for e in response.json()["detail"]} >= {
         ("body", "cost_center"),
-        ("body", "app_signals", "lat"),
+        ("body", "app_signals", "<unknown>"),
     }
     _assert_no_echo(response)
 
