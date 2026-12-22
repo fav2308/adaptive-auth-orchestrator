@@ -26,7 +26,7 @@ are business rules the designer must not decide.
 
 | ID | Question | Proposed default |
 |---|---|---|
-| Q-B1 | "Buckyou" read aloud in English can sound like an insult. Intended? | Keep the name (PM's choice) and always write it lowercase in the wordmark ("buckyou"); en-US copy avoids puns on it. Confirm. |
+| Q-B1 | "Buckyou" read aloud in English can sound like an insult. | Open. The PM agreed it is a risk; alternatives are ranked in [naming.md](naming.md) (top 3: Orla, Ampara, Lastro). Brand files unchanged until the PM picks. |
 | Q-B2 | May we use the official Pix symbol in a simulated app? | No by default: use our own "arrows exchange" glyph and the word "Pix". Use the official symbol only if its usage guide clearly allows it. |
 | Q-B3 | Brand line "Seguro sem drama." for splash and store-like screens? | Yes, as a draft for the copywriter. |
 

@@ -30,6 +30,7 @@ polished showcase that says "em breve". Everything shown is SYNTHETIC.
 | [demo-panel.md](demo-panel.md) | Hidden scenario panel (travel, Wi-Fi, SIM swap, burst, new device, typing) | **Working** (demo tool) |
 | [showcase.md](showcase.md) | Cards, investments, insurance, payments, profile/settings, inbox | Showcase |
 | [open-questions.md](open-questions.md) | Decisions for the PM, each with a proposed default | Decisions |
+| [naming.md](naming.md) | Alternatives to the name "Buckyou" (Q-B1), ranked | Decision |
 
 `challenges.md` is an addition to the brief: OTP, face and the deny/held screens are the same
 in login, Pix and credit, so they are specified once and referenced.
