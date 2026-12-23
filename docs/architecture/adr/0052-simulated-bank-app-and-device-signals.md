@@ -391,7 +391,7 @@ around them. Steps 5.2 to 5.9 implement it.
 - **Contract.** A committed snapshot of the 5 orchestrator operations the bank calls; the
   orchestrator suite fails on drift, the bank suite checks its client against it.
 
-## Implementation notes (5.5, proposed for PM approval)
+## Implementation notes (5.5, PM-approved 2026-12-23)
 - **Expo SDK 58, Expo Go only.** React Native 0.88, TypeScript strict. Only modules bundled in
   Expo Go: `expo-font`, `expo-secure-store`, `expo-crypto`, `expo-localization`,
   `expo-constants`, `react-native-svg`, `react-native-screens`, `react-native-safe-area-context`.
@@ -417,7 +417,7 @@ around them. Steps 5.2 to 5.9 implement it.
 - **Quality gate.** ESLint, Prettier, `tsc --noEmit` and Jest with a 90% coverage floor on
   statements, branches, functions and lines (CLAUDE.md). CI also scans `src/` and the
   offline `expo export` bundle for `aao_`/`aaop_` keys.
-- **Pending PM decisions (defaults built):**
+- **PM decisions (2026-12-23: all four defaults approved):**
   1. Login outside demo mode: `/v1/customers` is demo-only, so the picker shows "no customers".
      Default: login is demo-only in 5.5 (a handle field would need copy).
   2. Copy for the synthetic face captures: default, raw capture ids in the demo-styled block,
