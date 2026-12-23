@@ -77,6 +77,35 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     hidden-balance toggle; no `app_signals` sent yet (typed builder ready for 5.6); Jest +
     Testing Library (213 tests, 90% coverage floor on statements, branches, functions and lines; CI also scans the exported bundle for API keys); `make mobile-install`, `make mobile-check`,
     `make mobile-start`; CI job `mobile`
+  - feat(mobile): on-device sensors and `app-signals-v1` (ADR-0052, step 5.6, notes proposed
+    for PM approval): typing cadence on the login PIN pad (timestamps of length changes only;
+    the hook is ready for the Pix amount pad), touch cadence (tap timestamps, never
+    coordinates), a 5-character geohash encoded on the phone from one when-in-use fix,
+    `wifi_hash` = HMAC-SHA256(per-install salt, SSID)[:16] (salt in expo-secure-store, never
+    sent), device flags from expo-device and the manifest; a client allowlist that mirrors the
+    server model (keys, ranges, cross-field rules, freshness) and drops a bad section to `null`;
+    `app_signals` on login, binding and account opening (`AuthFlow.openAccount`, ready for the
+    onboarding screens) and on the Pix call
+  - feat(mobile): consent and permissions: ONB-02 privacy (with `onb.privacy.retention`) once per
+    install, ONB-11 location and ONB-12 rhythm explainers before any OS dialog, after the first
+    login or binding; SEC-40 "O que lemos do seu celular" with the location, Wi-Fi and rhythm
+    switches and "what was sent on the last access" (the exact derived values, in memory only);
+    a denied permission sends `null`/`denied` and never blocks
+  - feat(mobile): the demo scenario panel DEMO-01 (only when the bank reports demo mode; long-press
+    on the mark, 7 taps on the version, an accessibility action): `travel` (fixed far cells),
+    `new_wifi`, `sim_swap`, `pix_burst` (5 real Pix to a SYNTHETIC key) and `new_device`, every
+    event tagged `source: "scenario"`; a persistent DEMO banner above every screen; the event
+    log from `/v1/demo/events` with "efeito no shadow" and links to the dashboard's decision
+    explorer; switch customer and a typed-RESET wipe
+  - feat(mobile): haptics (pad keys, bound phone, panel) and one 4 pt shake with an error haptic
+    on a wrong password or code, skipped with reduced motion
+  - fix(mobile): `EXPO_PUBLIC_BANK_URL` was never read on a phone (Expo inlines only literal
+    `process.env.EXPO_PUBLIC_*` reads); new `EXPO_PUBLIC_DASHBOARD_URL` and
+    `EXPO_PUBLIC_DEMO_PANEL`
+  - test(mobile): geohash and HMAC known vectors, cadence statistics, the allowlist, the builder
+    (permissions, switches, scenarios, salt), the Expo adapters, the new screens, and end-to-end
+    flows including a privacy test that no coordinate, SSID or keystroke reaches a request
+    body or a log (411 tests, coverage 97% statements, 94% branches)
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device

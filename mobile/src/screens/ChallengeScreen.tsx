@@ -7,7 +7,18 @@ import type { Origin } from '../flow/authFlow';
 import { useI18n } from '../i18n/I18nProvider';
 import { whyKey, type CopyKey } from '../i18n';
 import { demo as demoTokens, layout, radius, space } from '../theme';
-import { Banner, Button, DemoNote, DemoText, Icon, OtpInput, PinPad, Screen, Text } from '../ui';
+import {
+  Banner,
+  Button,
+  DemoNote,
+  DemoText,
+  Icon,
+  OtpInput,
+  PinPad,
+  Screen,
+  Shake,
+  Text,
+} from '../ui';
 
 export const RESEND_COOLDOWN_S = 30;
 
@@ -191,15 +202,17 @@ function OtpArea({
           <DemoText>{t('onb.phone.demo_banner', { code: challenge.demo_otp_code })}</DemoText>
         </DemoNote>
       ) : null}
-      <OtpInput
-        value={code}
-        onChange={(value) => {
-          setCode(value);
-          submit(value);
-        }}
-        disabled={busy}
-        error={wrong}
-      />
+      <Shake trigger={wrongTrigger(wrong, challenge)}>
+        <OtpInput
+          value={code}
+          onChange={(value) => {
+            setCode(value);
+            submit(value);
+          }}
+          disabled={busy}
+          error={wrong}
+        />
+      </Shake>
       {wrong && challenge.remaining_attempts !== null ? (
         <Text color="danger" accessibilityLiveRegion="assertive">
           {t('chal.otp.wrong', { n: challenge.remaining_attempts })}
@@ -222,6 +235,14 @@ function OtpArea({
       </Text>
     </View>
   );
+}
+
+/**
+ * A value that changes with each wrong answer (the attempts left go down), so the shake and the
+ * error haptic run once per wrong answer; 0 when the last answer was not wrong.
+ */
+export function wrongTrigger(wrong: boolean, challenge: Challenge): number {
+  return wrong ? 1000 - (challenge.remaining_attempts ?? 0) : 0;
 }
 
 /**
@@ -307,7 +328,13 @@ function PasswordArea({ challenge, busy, wrong, onSubmit }: ChallengeScreenProps
           {t('chal.password.wrong', { n: challenge.remaining_attempts })}
         </Text>
       ) : null}
-      <PinPad key={challenge.remaining_attempts ?? 'first'} onComplete={onSubmit} disabled={busy} />
+      <Shake trigger={wrongTrigger(wrong, challenge)}>
+        <PinPad
+          key={challenge.remaining_attempts ?? 'first'}
+          onComplete={onSubmit}
+          disabled={busy}
+        />
+      </Shake>
       {busy ? (
         <Text variant="footnote" color="muted" accessibilityLiveRegion="polite">
           {t('chal.password.verifying')}

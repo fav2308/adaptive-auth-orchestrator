@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { describeError, type ErrorContext, type ErrorCopy } from '../api/errors';
 import type { FlowOutcome } from '../flow/authFlow';
 import { useServices } from '../flow/AppServices';
+import { afterLoginRoute } from './afterLogin';
 import type { RootStackParamList } from './types';
 
 /**
@@ -12,7 +13,7 @@ import type { RootStackParamList } from './types';
  */
 export function useOutcome(context: ErrorContext = 'login') {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
-  const { pending } = useServices();
+  const { pending, signals } = useServices();
   return useCallback(
     (outcome: FlowOutcome): ErrorCopy | null => {
       switch (outcome.kind) {
@@ -21,7 +22,9 @@ export function useOutcome(context: ErrorContext = 'login') {
           pending.start(outcome.session);
           navigation.reset({
             index: 0,
-            routes: [{ name: outcome.origin === 'binding' ? 'Bound' : 'Home' }],
+            routes: [
+              { name: outcome.origin === 'binding' ? 'Bound' : afterLoginRoute(signals.settings) },
+            ],
           });
           return null;
         case 'challenge':
@@ -52,6 +55,6 @@ export function useOutcome(context: ErrorContext = 'login') {
           return describeError(outcome.error, context);
       }
     },
-    [navigation, pending, context],
+    [navigation, pending, signals, context],
   );
 }

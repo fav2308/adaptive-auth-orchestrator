@@ -426,6 +426,63 @@ around them. Steps 5.2 to 5.9 implement it.
      expo-secure-store to offer the unlock screen; "Não é você?" and "Sair" forget them.
   4. Sign-out on Home: default, a tertiary "Sair" with the switch-account confirmation.
 
+## Implementation notes (5.6, proposed for PM approval)
+- **Expo Go modules added:** `expo-location`, `@react-native-community/netinfo`, `expo-device`,
+  `expo-application`, `expo-haptics`, `expo-clipboard` (all bundled in Expo Go SDK 58). Still no
+  native module of our own and no third-party SDK that sends data out.
+- **Sensors behind ports** (`mobile/src/signals/sensors.ts`). The ports hand raw readings to
+  `DeviceSignalsBuilder` only; it turns the fix into a 5-character geohash and the SSID into
+  HMAC-SHA256(install salt, SSID)[:16] at once and drops both. Nothing raw is returned, stored,
+  logged or sent; a test drives the whole app with a precise coordinate and an SSID and checks
+  every request body and console call.
+- **Client allowlist** (`schema.ts`): a mirror of the bank's and the orchestrator's model, same
+  keys, types, ranges and cross-field rules, plus freshness (5 min, 30 s skew). A section that
+  breaks it is sent as `null`; an invalid envelope sends no `app_signals` at all.
+- **Cadence:** intervals between text-length changes, each capped at the contract maximum
+  (5000 ms typing, 10000 ms touch) before the statistics, so the values always fit the range;
+  the latest 256 intervals; population standard deviation; fewer than 2 intervals (typing) or
+  2 taps (touch) is `null`. The password entry rides on the login and on the binding that
+  follows it (kept in memory up to 5 minutes). Touch counts every touch start on the app's
+  screens (timestamps only) since the last decision; the demo panel's own taps are dropped.
+- **Location:** when-in-use only, one fix per action (a last-known fix up to 2 minutes old,
+  else one low-accuracy fix with a 3 s timeout). Never asked before ONB-11, so until then `geo`
+  is `{geohash: null, permission: "unavailable"}`. Services off with permission granted is also
+  `unavailable`; a failed fix is `granted` with `geohash: null`.
+- **Consent order:** ONB-02 once per install before anything is read (installs from 5.5 see it
+  at their next launch). ONB-11 and ONB-12 come after the first login or binding on the
+  install (LOG-15). The switches (location, Wi-Fi hash, rhythm; on by default) live in
+  secure-store as booleans; SEC-40 changes them. The last payload is kept in memory only.
+- **Demo panel:** reachable (long-press 2 s on the mark, 7 taps on the version, an
+  accessibility action) only when the bank's `GET /v1/demo` answers and the build flag
+  `EXPO_PUBLIC_DEMO_PANEL` is not `0`. A stored scenario is never sent outside demo mode.
+  `travel` and `new_wifi` override `geo`/`network` with SYNTHETIC values; `sim_swap` only tags
+  (the orchestrator's directive does the rest, no bank endpoint is needed); `pix_burst` sends 5
+  real Pix of R$ 700.00 to a SYNTHETIC random key, 20 s apart, behind a `PixSender` interface;
+  `new_device` wipes the install id and secret and restarts at the picker. The persistent
+  banner is part of the layout above every screen.
+- **Haptics and motion:** `selection` on each pad key, `success` on a bound phone, `warning` on
+  opening the panel, `error` plus one 4 pt shake on a wrong password or code; the shake is
+  skipped with reduced motion.
+- **Fix found on the way:** Expo inlines only literal `process.env.EXPO_PUBLIC_*` reads, so
+  5.5's `bankUrl(process.env)` never saw `EXPO_PUBLIC_BANK_URL` on a phone. `config.ts` now
+  reads each variable by name (checked in an exported bundle).
+- **Open questions (defaults proposed):**
+  1. A 503 retried after more than 5 minutes resends the frozen body, whose `collected_at` is
+     then stale: the bank answers 422 and the person taps again (new key). Default: keep the
+     frozen body (idempotency first).
+  2. The demo panel build flag: default on unless `EXPO_PUBLIC_DEMO_PANEL=0` (the bank's demo
+     mode is the real gate), instead of off unless `=1` (Q-D1).
+  3. Closing the panel stops a running `pix_burst`; a step-up inside the burst is left to
+     expire. Default: as built.
+  4. Typing and touch are measured from ONB-02 on, before ONB-12 is shown (legal basis art. 11,
+     II, g; on by default). Alternative: nothing until ONB-12.
+  5. SEC-40 and the version line sit on Home until the Security and "Você" tabs exist (5.7).
+  6. Missing copy, rendered without new keys for now: the notice and terms pages (they open
+     "Em breve"), "physical unknown" and "Wi-Fi without code" in SEC-40 (shown as "—").
+  7. Bank change requested: `GET /v1/demo` should say whether the orchestrator accepts
+     scenarios (`directives: bool`); today the panel hides that line, and with the
+     orchestrator's flag off a scenario event answers 422.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.

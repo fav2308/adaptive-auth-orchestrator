@@ -2,8 +2,11 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import type { BankClient } from '../api/client';
 import type { DemoStatus } from '../api/types';
+import type { ScenarioStore } from '../demo/scenarios';
 import type { DeviceCredential, RememberedAccount } from '../device/credential';
 import type { SecureStorePort } from '../device/ports';
+import type { StartRoute } from '../navigation/types';
+import { SignalsProvider, type SignalServices } from '../signals/SignalsContext';
 import type { ActionKind, AuthFlow, FlowOutcome } from './authFlow';
 import { PendingStore, RetryMailbox } from './pending';
 
@@ -15,6 +18,17 @@ export interface AppServices {
   /** Demo mode status from the bank (null outside demo mode or offline at start). */
   demo: DemoStatus | null;
   account: RememberedAccount | null;
+  signals: SignalServices;
+  scenarios: ScenarioStore;
+  /** The demo panel is reachable: the bank reports demo mode and the build flag is on. */
+  demoEnabled: boolean;
+  baseUrl: string;
+  dashboardUrl: string;
+  uuid: () => string;
+  /** Where the navigator starts after a restart (new_device, reset). */
+  startAt?: StartRoute;
+  /** Builds the services again from the secure store (a new install id, a reset). */
+  restart?: (startAt?: StartRoute) => void;
 }
 
 export interface RetriedOutcome {
@@ -45,7 +59,7 @@ export function AppServicesProvider({
   const [retried] = useState(() => new RetryMailbox<RetriedOutcome>());
   return (
     <ServicesContext.Provider value={{ ...value, pending, retried }}>
-      {children}
+      <SignalsProvider value={value.signals}>{children}</SignalsProvider>
     </ServicesContext.Provider>
   );
 }

@@ -58,3 +58,13 @@ export function scriptedFetch(replies: Reply[]) {
   }) as typeof fetch;
   return { impl, calls };
 }
+
+/**
+ * An install that already went through ONB-02 and the ONB-11/12 explainers, so a flow test
+ * starts where it did before 5.6 (welcome, unlock) and lands on Home after login.
+ */
+export async function seedOnboarded(store: SecureStorePort) {
+  await store.set('orla.consent.privacy', '1');
+  await store.set('orla.explainer.location', '1');
+  await store.set('orla.explainer.rhythm', '1');
+}

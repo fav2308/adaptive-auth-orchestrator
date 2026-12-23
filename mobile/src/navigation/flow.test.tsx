@@ -7,7 +7,7 @@ import type { SecureStorePort } from '../device/ports';
 import { Root } from '../Root';
 import { navigationRef } from './RootNavigator';
 import { fakeBank } from '../test/bank';
-import { MemoryStore, nodeCrypto } from '../test/fakes';
+import { MemoryStore, nodeCrypto, seedOnboarded } from '../test/fakes';
 
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 
@@ -59,6 +59,7 @@ async function start(
     fetchImpl: bank.impl,
     clock,
   });
+  await seedOnboarded(store);
   await render(<Root deps={deps} />);
   return store;
 }

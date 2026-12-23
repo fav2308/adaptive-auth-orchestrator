@@ -3,7 +3,7 @@ import { Alert, Pressable, View } from 'react-native';
 import { formatBRL, HIDDEN_MONEY } from '../format/money';
 import { useI18n } from '../i18n/I18nProvider';
 import { layout, radius, space, useTheme } from '../theme';
-import { Button, Icon, Screen, SyntheticBadge, Text } from '../ui';
+import { Button, Icon, Screen, SyntheticBadge, Text, VersionTaps } from '../ui';
 
 export type BalanceState =
   { kind: 'loading' } | { kind: 'ready'; balance: string } | { kind: 'error' };
@@ -15,6 +15,11 @@ export interface HomeScreenProps {
   onToggleHidden: () => void;
   onRetry: () => void;
   onSignOut: () => void;
+  /** SEC-40 (the Security tab arrives with 5.7; this is its "O que lemos" entry). */
+  onOpenSignals?: () => void;
+  version?: string;
+  /** Demo mode only: 7 taps on the version open the demo panel. */
+  onOpenDemo?: () => void;
 }
 
 /**
@@ -28,6 +33,9 @@ export function HomeScreen({
   onToggleHidden,
   onRetry,
   onSignOut,
+  onOpenSignals,
+  version,
+  onOpenDemo,
 }: HomeScreenProps) {
   const { colors } = useTheme();
   const { t, locale } = useI18n();
@@ -118,9 +126,34 @@ export function HomeScreen({
           </Text>
         ) : null}
       </View>
+      {onOpenSignals ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('sec.hub.signals')}
+          onPress={onOpenSignals}
+          style={{
+            minHeight: layout.listItemMinHeight,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space[4],
+            paddingHorizontal: layout.cardPadding,
+            borderRadius: radius.md,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}
+          testID="open-signals"
+        >
+          <Icon name="shield" />
+          <Text variant="bodyStrong" style={{ flex: 1 }}>
+            {t('sec.hub.signals')}
+          </Text>
+        </Pressable>
+      ) : null}
       <Text variant="footnote" color="muted">
         {t('common.synthetic.note')}
       </Text>
+      {version ? <VersionTaps version={version} onOpenDemo={onOpenDemo} /> : null}
     </Screen>
   );
 }

@@ -5,8 +5,9 @@ The phone app of **Orla**, the fictitious bank of the Phase 5 demo (ADR-0052). I
 the orchestrator and never holds any API key. **Everything is SYNTHETIC**: the app shows a
 "SIMULADO" marker, and every customer, CPF, balance and code is fake.
 
-Step 5.5 (this step): the base of the app and login from start to finish. Sensors and the demo
-scenario panel come in 5.6, and Pix in 5.7.
+Step 5.5: the base of the app and login from start to finish. Step 5.6: the on-device sensors
+that fill `app_signals`, the consent and permission screens and the demo scenario panel. Pix
+comes in 5.7.
 
 ## Run it
 
@@ -20,6 +21,9 @@ make mobile-start       # expo start: scan the QR code with Expo Go
 ```
 
 The app finds the bank at `EXPO_PUBLIC_BANK_URL`. The default is `http://localhost:8100`.
+`EXPO_PUBLIC_DASHBOARD_URL` (default `http://localhost:3000`) is where the demo panel's "↗"
+opens a decision in the operator dashboard; it is a link only, no key.
+`EXPO_PUBLIC_DEMO_PANEL=0` hides the demo panel in a build even if the bank is in demo mode.
 
 | Where the app runs                 | `EXPO_PUBLIC_BANK_URL`                                                 |
 | ---------------------------------- | ---------------------------------------------------------------------- |
@@ -53,6 +57,16 @@ What to try:
 - **Orchestrator down:** stop the `api` container. Login shows the calm "Não conseguimos
   confirmar seu acesso agora" screen (LOG-05). "Tentar de novo" sends the same request again,
   with the same `Idempotency-Key`; the answer then shows on the screen that made the call.
+- **Signals:** after the first login the app explains location (ONB-11) and typing rhythm
+  (ONB-12) before any system dialog. "Você" is not built yet, so Home has the entry "O que
+  lemos do seu celular" (SEC-40): the switches, and "Ver o que foi enviado no último acesso"
+  with the exact values of the last `app_signals`.
+- **Demo scenarios** (bank in demo mode only): long-press the Orla mark for 2 s on the welcome
+  or unlock screen, or tap "Versão 0.1.0" on Home 7 times. Turn on `travel` before logging in
+  and the login is tagged `source: "scenario"` with a far geohash; a yellow "DEMO" strip stays
+  above every screen until "Desligar". `new_device` forgets this phone's install id and goes
+  back to the customer picker; `pix_burst` (after login) sends 5 real Pix of R$ 700,00 to a
+  synthetic key, 20 s apart.
 - **Idle timeout:** the session ends after 10 minutes without a request, or 12 hours after
   login, whichever comes first. The app then returns to the unlock screen with the idle notice.
 
@@ -60,8 +74,10 @@ What to try:
 
 - **Expo SDK 58, React Native 0.88, React 19.3, TypeScript strict** (`noUncheckedIndexedAccess`).
   It uses only modules that ship in Expo Go: `expo-font`, `expo-secure-store`, `expo-crypto`,
-  `expo-localization`, `expo-constants`, `react-native-svg`, `react-native-screens` and
-  `react-native-safe-area-context`.
+  `expo-localization`, `expo-constants`, `react-native-svg`, `react-native-screens`,
+  `react-native-safe-area-context`, and since 5.6 `expo-location`,
+  `@react-native-community/netinfo`, `expo-device`, `expo-application`, `expo-haptics` and
+  `expo-clipboard`.
 - **Navigation: React Navigation (native stack), not expo-router.**
   - Login is a state machine. Each screen depends on the bank's last answer (not bound,
     challenge, deny, 503), not on a URL.
@@ -118,8 +134,50 @@ What to try:
 - **Errors:** the app maps every bank error to copywriter text (`src/api/errors.ts`). A raw code
   or message never reaches a screen. The customer sees only the `why_category` sentence, never
   a reason code.
-- **`app_signals`:** none are sent in 5.5, and the field is left out. The `app-signals-v1` types,
-  the `AppSignalsBuilder` interface and an allowlist check are in `src/signals/`, ready for 5.6.
+- **`app_signals`** (`src/signals/`, ADR-0052 §2): built once per action by
+  `DeviceSignalsBuilder` and sent on login, binding, account opening and Pix. Only derived
+  values leave the phone:
+  - `typing.*`: count, mean and stdev of the intervals between text-length changes, on the
+    password pad only (and the Pix amount from 5.7). Never which key, never the text. Each
+    interval is capped at 5 s, the last 256 count, fewer than 2 is `null`.
+  - `touch.*`: tap count and intervals on the app's screens since the last decision. Never a
+    coordinate.
+  - `geo.geohash`: 5 characters (about 4.9 km), encoded on the phone from one when-in-use fix.
+    The coordinates are never sent, stored or logged.
+  - `network.wifi_hash`: the first 16 hex of HMAC-SHA256(install salt, SSID). The salt is 32
+    random bytes per install in expo-secure-store and never leaves the phone; the SSID is
+    hashed and dropped.
+  - `device.*`: platform, OS major, physical (emulator), rooted (Android only), app version.
+  - Every section is optional: a denied permission, a switch turned off, a timeout or an error
+    sends `null` (or `permission: "denied"`), and the action goes on.
+  - `schema.ts` mirrors the server's model (keys, types, ranges, cross-field rules, freshness);
+    a bad section is dropped before anything is sent.
+  - The last payload is kept in memory only, for SEC-40.
+
+## Permissions and consent
+
+- **ONB-02 privacy** comes first on an install (and once on installs from 5.5): what is read,
+  what leaves the phone, what for, for how long, and that it can be turned off.
+- **ONB-11 location** and **ONB-12 rhythm** come after the first login or binding, before any
+  system dialog. "Agora não" and a "no" keep the app working.
+- Location is asked "when in use" only. The geohash needs only approximate location.
+- **SEC-40** has a switch for location, the Wi-Fi code and the rhythm; off sends `null`. If
+  location was denied in the system, it offers to ask again or to open the settings.
+
+## Expo Go limits (found in 5.6)
+
+- **iPhone: no Wi-Fi name.** Expo Go has no Wi-Fi entitlement, so `wifi_hash` is always `null`
+  on iOS. The demo's `new_wifi` still sends a synthetic hash.
+- **Android: the Wi-Fi name needs location.** Android 10+ gives the SSID only with location
+  granted (precise location on some versions) and Wi-Fi on; otherwise it answers
+  `<unknown ssid>`, read as `null`.
+- **Root detection** is Android-only and experimental (`isRootedExperimentalAsync`); iOS is
+  `null`.
+- **The app version** comes from `app.json`: in Expo Go, `expo-application` reports Expo Go's
+  own version.
+- **Permissions belong to Expo Go,** not to Orla: a location grant given to another project in
+  Expo Go also counts here, and the system dialog shows Expo Go's text.
+- **No hardware-backed key**: the device secret and the Wi-Fi salt live in expo-secure-store.
 - **No analytics or third-party SDKs that send data.** The app talks only to the bank's base
   URL.
 
@@ -136,7 +194,10 @@ mobile/
                           replace phone, challenge (OTP, face, password), 503, denied, review,
                           bound, home
   src/ui/                 tokens-only components: Button, Text, Banner, PinPad, OtpInput, ...
-  src/i18n/ src/theme/ src/format/ src/signals/
+  src/i18n/ src/theme/ src/format/
+  src/signals/            app-signals-v1: sensor ports and Expo adapters, cadence, geohash,
+                          HMAC, the allowlist, the builder, settings, the last payload
+  src/demo/               DEMO-01 panel, banner, scenarios, pix_burst
 ```
 
 ## Checks
@@ -151,7 +212,9 @@ cd mobile && npm test   # Jest only (headless, every native module and the bank 
   - the credential (known SHA-256 vector);
   - i18n parity with the docs and ICU placeholders in both locales;
   - money and dates;
-  - the signals allowlist;
+  - the signals: geohash and HMAC known vectors, cadence statistics, the allowlist, the
+    builder (permissions, switches, scenarios), a privacy test over every request body;
+  - the consent, permission, SEC-40 and demo panel screens;
   - render and accessibility tests of every screen;
   - end-to-end flows through the real navigator against a fake bank.
 - The coverage floor is 90% of statements, branches, functions and lines (CLAUDE.md).

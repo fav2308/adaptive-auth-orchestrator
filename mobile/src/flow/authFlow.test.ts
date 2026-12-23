@@ -230,6 +230,41 @@ describe('binding', () => {
   });
 });
 
+describe('account opening (onboarding)', () => {
+  it('one profile_change with the onboarding signals, the secret once, and a key', async () => {
+    const build = jest.fn(async () => ({
+      schema_version: 'app-signals-v1' as const,
+      source: 'device' as const,
+      collected_at: '2026-12-23T12:00:00.000Z',
+      typing: null,
+    }));
+    const { flow, calls, body, key } = setup(
+      [{ status: 200, body: { status: 'completed', session: SESSION } }],
+      { build },
+    );
+    const outcome = await flow.openAccount('synth-01');
+    expect(build).toHaveBeenCalledWith('onboarding');
+    expect(calls[0]!.url).toBe('http://bank/v1/onboarding/accounts');
+    expect(body(0)).toEqual({
+      identity_id: 'synth-01',
+      install_id: CREDENTIAL.installId,
+      device_secret: CREDENTIAL.deviceSecret,
+      app_signals: await build.mock.results[0]!.value,
+    });
+    expect(key(0)).toBeTruthy();
+    expect(outcome).toMatchObject({ kind: 'home', origin: 'binding' });
+  });
+
+  it('an outage is an outcome', async () => {
+    const { flow } = setup([
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+    ]);
+    expect((await flow.openAccount('synth-02')).kind).toBe('unavailable');
+    expect(flow.lastKind).toBe('open_account');
+  });
+});
+
 describe('challenge', () => {
   it('dispatch and attempt carry the flow token and their own keys', async () => {
     const { flow, calls, key } = setup([

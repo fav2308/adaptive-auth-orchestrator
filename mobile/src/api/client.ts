@@ -13,9 +13,12 @@ import type {
   BindBody,
   Challenge,
   CustomerCard,
+  DemoEvent,
   DemoStatus,
   LoginBody,
   Me,
+  OpenAccountBody,
+  PixBody,
 } from './types';
 
 export interface BankClientOptions {
@@ -79,6 +82,26 @@ export class BankClient {
     return this.call({ method: 'GET', path: '/v1/demo', auth: { kind: 'none' }, nullOn404: true });
   }
 
+  /** Demo mode only: this customer's last decisions (the panel's log). null outside demo mode. */
+  demoEvents(): Promise<DemoEvent[] | null> {
+    return this.call({
+      method: 'GET',
+      path: '/v1/demo/events',
+      auth: { kind: 'session' },
+      nullOn404: true,
+    });
+  }
+
+  /** Account opening: one `profile_change` decision (onboarding screens come later). */
+  openAccount(action: UserAction<OpenAccountBody>): Promise<ActionResult> {
+    return this.call({
+      method: 'POST',
+      path: '/v1/onboarding/accounts',
+      auth: { kind: 'none' },
+      action,
+    });
+  }
+
   login(action: UserAction<LoginBody>): Promise<ActionResult> {
     return this.call({ method: 'POST', path: '/v1/sessions', auth: { kind: 'none' }, action });
   }
@@ -137,6 +160,11 @@ export class BankClient {
 
   me(): Promise<Me> {
     return this.call({ method: 'GET', path: '/v1/me', auth: { kind: 'session' } });
+  }
+
+  /** Send a Pix: one `pix` decision (the demo panel's burst; the Pix screens come in 5.7). */
+  pix(action: UserAction<PixBody>): Promise<ActionResult> {
+    return this.call({ method: 'POST', path: '/v1/pix', auth: { kind: 'session' }, action });
   }
 
   // --- transport ---------------------------------------------------------------------

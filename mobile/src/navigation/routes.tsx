@@ -6,6 +6,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BankClient } from '../api/client';
+import { appVersion } from '../config';
 import { describeError, type ErrorCopy } from '../api/errors';
 import type { Challenge } from '../api/types';
 import { forgetAccount, STORE_KEYS } from '../device/credential';
@@ -23,6 +24,7 @@ import { ReplaceDeviceScreen } from '../screens/ReplaceDeviceScreen';
 import { ReviewScreen } from '../screens/ReviewScreen';
 import { UnavailableScreen } from '../screens/UnavailableScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
+import { afterLoginRoute } from './afterLogin';
 import type { RootStackParamList } from './types';
 import { useOutcome } from './useOutcome';
 
@@ -55,11 +57,18 @@ function useRetried(apply: (retried: RetriedOutcome) => void) {
   );
 }
 
+/** Opens DEMO-01, only when the bank reports demo mode (else no hidden gesture at all). */
+function useOpenDemo(navigation: Props<keyof RootStackParamList>['navigation']) {
+  const { demoEnabled } = useServices();
+  return demoEnabled ? () => navigation.navigate('DemoPanel') : undefined;
+}
+
 export function WelcomeRoute({ navigation }: Props<'Welcome'>) {
   return (
     <WelcomeScreen
       onOpenAccount={() => navigation.navigate('ComingSoon')}
       onHaveAccount={() => navigation.navigate('CustomerPicker')}
+      onOpenDemo={useOpenDemo(navigation)}
     />
   );
 }
@@ -112,6 +121,7 @@ export function PasswordRoute({ navigation, route }: Props<'Password'>) {
   const [error, setError] = useState<ErrorCopy | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [who] = useState(() => pending.current);
+  const openDemo = useOpenDemo(navigation);
   useEffect(() => {
     // Nobody to log in (no remembered account, no picked customer): start from the welcome.
     if (!who) navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
@@ -145,6 +155,7 @@ export function PasswordRoute({ navigation, route }: Props<'Password'>) {
       error={error}
       notice={route.params.notice ?? null}
       resetKey={resetKey}
+      onOpenDemo={openDemo}
       onSubmit={(password) => {
         pending.setPassword(password);
         void handle(() => flow.login(who.handle, password));
@@ -336,13 +347,19 @@ export function ReviewRoute({ navigation }: Props<'Review'>) {
 }
 
 export function BoundRoute({ navigation }: Props<'Bound'>) {
+  const { signals } = useServices();
   return (
-    <BoundScreen onContinue={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />
+    <BoundScreen
+      onContinue={() =>
+        navigation.reset({ index: 0, routes: [{ name: afterLoginRoute(signals.settings) }] })
+      }
+    />
   );
 }
 
 export function HomeRoute({ navigation }: Props<'Home'>) {
   const { client, flow, store, pending } = useServices();
+  const openDemo = useOpenDemo(navigation);
   // Who is signed in comes from the flow, not from reading the session while rendering.
   const [firstName] = useState(() => pending.current?.firstName ?? '');
   const [balance, setBalance] = useState<BalanceState>({ kind: 'loading' });
@@ -387,6 +404,9 @@ export function HomeRoute({ navigation }: Props<'Home'>) {
         pending.clear();
         navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
       }}
+      onOpenSignals={() => navigation.navigate('Signals')}
+      version={appVersion()}
+      onOpenDemo={openDemo}
     />
   );
 }

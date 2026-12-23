@@ -13,6 +13,7 @@ import type {
   BoundDevice,
   Challenge,
   LoginBody,
+  OpenAccountBody,
   WhyCategory,
 } from '../api/types';
 import type { DeviceCredential } from '../device/credential';
@@ -42,7 +43,7 @@ export interface AuthFlowDeps {
 }
 
 /** Which kind of call the last action was (a screen applies a retried outcome by it). */
-export type ActionKind = 'login' | 'bind' | 'dispatch' | 'attempt';
+export type ActionKind = 'login' | 'bind' | 'open_account' | 'dispatch' | 'attempt';
 
 /** Outcomes that end the flow: the last action (it may hold the password) is forgotten. */
 const FINAL: ReadonlySet<FlowOutcome['kind']> = new Set(['home', 'denied', 'review']);
@@ -113,6 +114,26 @@ export class AuthFlow {
     const action = createAction(body, this.deps.uuid);
     return this.begin('bind', () =>
       this.guard(async () => this.fromResult(await this.deps.client.bind(action), 'binding')),
+    );
+  }
+
+  /**
+   * Open an account with a SYNTHETIC identity and bind this install: one `profile_change`
+   * decision with the onboarding signals (no typing: the password does not exist yet). The
+   * onboarding screens are not built yet; the call is ready for them.
+   */
+  async openAccount(identityId: string): Promise<FlowOutcome> {
+    const body: OpenAccountBody = {
+      identity_id: identityId,
+      install_id: this.deps.credential.installId,
+      device_secret: this.deps.credential.deviceSecret,
+      ...(await this.signals('onboarding')),
+    };
+    const action = createAction(body, this.deps.uuid);
+    return this.begin('open_account', () =>
+      this.guard(async () =>
+        this.fromResult(await this.deps.client.openAccount(action), 'binding'),
+      ),
     );
   }
 
