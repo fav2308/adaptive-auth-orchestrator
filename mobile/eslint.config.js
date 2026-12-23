@@ -8,7 +8,14 @@ module.exports = defineConfig([
   prettier,
   {
     // tokens.ts is the designer's file copied verbatim (a test checks it is unchanged).
-    ignores: ['node_modules/*', 'coverage/*', '.expo/*', 'dist/*', 'src/theme/tokens.ts'],
+    ignores: [
+      'node_modules/*',
+      'coverage/*',
+      '.expo/*',
+      'dist/*',
+      '.bundle-check/*',
+      'src/theme/tokens.ts',
+    ],
   },
   {
     rules: {

@@ -5,7 +5,7 @@ import type { ErrorCopy } from '../api/errors';
 import type { Challenge } from '../api/types';
 import type { Origin } from '../flow/authFlow';
 import { useI18n } from '../i18n/I18nProvider';
-import type { CopyKey } from '../i18n';
+import { whyKey, type CopyKey } from '../i18n';
 import { demo as demoTokens, layout, radius, space } from '../theme';
 import { Banner, Button, DemoNote, DemoText, Icon, OtpInput, PinPad, Screen, Text } from '../ui';
 
@@ -96,7 +96,7 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
         {t(title)}
       </Text>
       <Text color="text2" testID="challenge-why">
-        {t(`common.why.${challenge.why_category}` as CopyKey)}
+        {t(whyKey(challenge.why_category))}
       </Text>
       {kind === 'selfie' ? <Text color="text2">{t('chal.selfie.body')}</Text> : null}
       {switchKey ? <Banner variant="info" title={t(switchKey)} /> : null}
@@ -128,7 +128,7 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
         <View style={{ gap: space[2] }} testID="why-sheet">
           <Text color="text2">{t('chal.why_sheet.body')}</Text>
           <Text variant="bodyStrong">{t('chal.why_sheet.this_time')}</Text>
-          <Text color="text2">{t(`common.why.${challenge.why_category}` as CopyKey)}</Text>
+          <Text color="text2">{t(whyKey(challenge.why_category))}</Text>
         </View>
       ) : null}
     </Screen>
@@ -224,9 +224,19 @@ function OtpArea({
   );
 }
 
-function FaceArea({ demoCaptures, busy, wrong, onSubmit }: ChallengeScreenProps) {
+/**
+ * The synthetic captures that fit this factor: the bureau selfie (`face_bureau_match`) takes
+ * `capture-demo-bureau-*`, the 1:1 face check (`face_biometrics`) takes the others.
+ */
+export function capturesFor(factor: string, captures: readonly string[]): string[] {
+  const bureau = factorKind(factor) === 'selfie';
+  return captures.filter((id) => id.includes('bureau') === bureau);
+}
+
+function FaceArea({ challenge, demoCaptures, busy, wrong, onSubmit }: ChallengeScreenProps) {
   const { t } = useI18n();
   const [capture, setCapture] = useState<string | null>(null);
+  const captures = demoCaptures ? capturesFor(challenge.factor, demoCaptures) : null;
   return (
     <View style={{ gap: space[4] }}>
       <Text color="text2">{t('chal.face.tips')}</Text>
@@ -235,10 +245,10 @@ function FaceArea({ demoCaptures, busy, wrong, onSubmit }: ChallengeScreenProps)
           {t('chal.face.retry')}
         </Text>
       ) : null}
-      {demoCaptures ? (
+      {captures && captures.length > 0 ? (
         <DemoNote testID="demo-captures">
           <View accessibilityRole="radiogroup" style={{ gap: space[2] }}>
-            {demoCaptures.map((id) => {
+            {captures.map((id) => {
               const checked = capture === id;
               return (
                 <Pressable

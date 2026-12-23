@@ -41,19 +41,39 @@ export interface AuthFlowDeps {
   onSession?: (session: ActiveSession) => void | Promise<void>;
 }
 
+/** Which kind of call the last action was (a screen applies a retried outcome by it). */
+export type ActionKind = 'login' | 'bind' | 'dispatch' | 'attempt';
+
+/** Outcomes that end the flow: the last action (it may hold the password) is forgotten. */
+const FINAL: ReadonlySet<FlowOutcome['kind']> = new Set(['home', 'denied', 'review']);
+
 export class AuthFlow {
-  private last: (() => Promise<FlowOutcome>) | null = null;
+  private last: { kind: ActionKind; run: () => Promise<FlowOutcome> } | null = null;
 
   constructor(private readonly deps: AuthFlowDeps) {}
 
   /** Re-run the last action with the same Idempotency-Key and body. */
   async retryLast(): Promise<FlowOutcome> {
     if (!this.last) return { kind: 'error', error: new BankApiError('invalid_response') };
-    return this.last();
+    return this.settle(await this.last.run());
   }
 
   get canRetry(): boolean {
     return this.last !== null;
+  }
+
+  get lastKind(): ActionKind | null {
+    return this.last?.kind ?? null;
+  }
+
+  private async begin(kind: ActionKind, run: () => Promise<FlowOutcome>): Promise<FlowOutcome> {
+    this.last = { kind, run };
+    return this.settle(await run());
+  }
+
+  private settle(outcome: FlowOutcome): FlowOutcome {
+    if (FINAL.has(outcome.kind)) this.last = null;
+    return outcome;
   }
 
   async login(handle: string, password: string): Promise<FlowOutcome> {
@@ -64,22 +84,21 @@ export class AuthFlow {
       device_secret_sha256: this.deps.credential.deviceSecretSha256,
       ...(await this.signals('login')),
     };
-    const run = async (action: UserAction<LoginBody>): Promise<FlowOutcome> => {
+    const run = async (action: UserAction<LoginBody>, relogged: boolean): Promise<FlowOutcome> => {
       try {
         return await this.fromResult(await this.deps.client.login(action), 'login');
       } catch (error) {
-        // A replayed login whose session has since ended: log in again with a new key.
-        if (isApiError(error, 'SESSION_EXPIRED')) {
+        // A replayed login whose session has since ended: log in again with a new key, once.
+        if (isApiError(error, 'SESSION_EXPIRED') && !relogged) {
           const fresh = createAction(body, this.deps.uuid);
-          this.last = () => run(fresh);
-          return this.last();
+          this.last = { kind: 'login', run: () => run(fresh, true) };
+          return run(fresh, true);
         }
         return this.fromError(error);
       }
     };
     const action = createAction(body, this.deps.uuid);
-    this.last = () => run(action);
-    return this.last();
+    return this.begin('login', () => run(action, false));
   }
 
   async bind(handle: string, password: string, replaceBindingId?: string): Promise<FlowOutcome> {
@@ -92,51 +111,49 @@ export class AuthFlow {
       ...(await this.signals('binding')),
     };
     const action = createAction(body, this.deps.uuid);
-    this.last = async () => {
-      try {
-        return await this.fromResult(await this.deps.client.bind(action), 'binding');
-      } catch (error) {
-        return this.fromError(error);
-      }
-    };
-    return this.last();
+    return this.begin('bind', () =>
+      this.guard(async () => this.fromResult(await this.deps.client.bind(action), 'binding')),
+    );
   }
 
   /** Send (or resend) the OTP. Answers the challenge as it is now. */
   async dispatch(challenge: Challenge, flowToken: string | null, origin: Origin) {
     const action = createAction({} as Record<string, never>, this.deps.uuid);
-    this.last = async () => {
-      try {
-        return await this.fromResult(
+    return this.begin('dispatch', () =>
+      this.guard(async () =>
+        this.fromResult(
           await this.deps.client.dispatch(challenge.challenge_id, action, flowToken),
           origin,
           flowToken,
-        );
-      } catch (error) {
-        return this.fromError(error);
-      }
-    };
-    return this.last();
+        ),
+      ),
+    );
   }
 
   async attempt(challenge: Challenge, flowToken: string | null, origin: Origin, answer: string) {
     const action = createAction({ factor: challenge.factor, answer }, this.deps.uuid);
-    this.last = async () => {
-      try {
-        return await this.fromResult(
+    return this.begin('attempt', () =>
+      this.guard(async () =>
+        this.fromResult(
           await this.deps.client.attempt(challenge.challenge_id, action, flowToken),
           origin,
           flowToken,
-        );
-      } catch (error) {
-        return this.fromError(error);
-      }
-    };
-    return this.last();
+        ),
+      ),
+    );
+  }
+
+  private async guard(call: () => Promise<FlowOutcome>): Promise<FlowOutcome> {
+    try {
+      return await call();
+    } catch (error) {
+      return this.fromError(error);
+    }
   }
 
   /** Log out at the bank (idempotent) and end the session here whatever the answer. */
   async signOut(): Promise<void> {
+    this.last = null;
     const action = createAction({} as Record<string, never>, this.deps.uuid);
     try {
       if (this.deps.client.session.current) await this.deps.client.logout(action);

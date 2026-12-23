@@ -13,6 +13,27 @@ export type Params = Record<string, string | number>;
 
 export const DEFAULT_LOCALE: Locale = 'pt-BR';
 
+/** What `t` shows for a key that is in neither file. */
+export const MISSING_KEY_FALLBACK = 'common.error.generic.title' satisfies keyof typeof ptBR;
+
+const WHY_CATEGORIES = [
+  'new_device',
+  'new_place',
+  'high_value',
+  'recent_change',
+  'new_account',
+  'protection_mode',
+] as const;
+
+/**
+ * The sentence for a `why_category` from the bank. An unknown or missing category is
+ * `protection_mode`, as the bank does for an unknown set of reason codes (ADR-0052, 5.3).
+ */
+export function whyKey(category: unknown): CopyKey {
+  const known = WHY_CATEGORIES.find((c) => c === category);
+  return `common.why.${known ?? 'protection_mode'}`;
+}
+
 const CATALOGS: Record<Locale, Record<CopyKey, string>> = {
   'pt-BR': ptBR,
   'en-US': enUS,
@@ -79,7 +100,8 @@ export function createTranslator(locale: Locale): Translator {
   const t = (key: CopyKey, params?: Params): string => {
     let message = cache.get(key);
     if (message === undefined) {
-      const source = catalog[key] ?? CATALOGS[DEFAULT_LOCALE][key] ?? key;
+      // A key missing from both files never shows as a raw key: a safe generic text instead.
+      const source = catalog[key] ?? CATALOGS[DEFAULT_LOCALE][key] ?? catalog[MISSING_KEY_FALLBACK];
       message = new IntlMessageFormat(source, locale);
       cache.set(key, message);
     }

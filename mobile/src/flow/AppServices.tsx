@@ -4,8 +4,8 @@ import type { BankClient } from '../api/client';
 import type { DemoStatus } from '../api/types';
 import type { DeviceCredential, RememberedAccount } from '../device/credential';
 import type { SecureStorePort } from '../device/ports';
-import type { AuthFlow } from './authFlow';
-import { PendingStore } from './pending';
+import type { ActionKind, AuthFlow, FlowOutcome } from './authFlow';
+import { PendingStore, RetryMailbox } from './pending';
 
 export interface AppServices {
   client: BankClient;
@@ -17,8 +17,14 @@ export interface AppServices {
   account: RememberedAccount | null;
 }
 
+export interface RetriedOutcome {
+  kind: ActionKind;
+  outcome: FlowOutcome;
+}
+
 interface Ctx extends AppServices {
   pending: PendingStore;
+  retried: RetryMailbox<RetriedOutcome>;
 }
 
 const ServicesContext = createContext<Ctx | null>(null);
@@ -36,8 +42,11 @@ export function AppServicesProvider({
     if (value.account) store.start(value.account);
     return store;
   });
+  const [retried] = useState(() => new RetryMailbox<RetriedOutcome>());
   return (
-    <ServicesContext.Provider value={{ ...value, pending }}>{children}</ServicesContext.Provider>
+    <ServicesContext.Provider value={{ ...value, pending, retried }}>
+      {children}
+    </ServicesContext.Provider>
   );
 }
 

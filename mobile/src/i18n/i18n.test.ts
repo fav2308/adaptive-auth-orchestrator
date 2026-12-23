@@ -3,7 +3,14 @@ import { join } from 'node:path';
 
 import { IntlMessageFormat } from 'intl-messageformat';
 
-import { catalog, createTranslator, FallbackPluralRules, resolveLocale } from './index';
+import {
+  catalog,
+  createTranslator,
+  FallbackPluralRules,
+  resolveLocale,
+  whyKey,
+  type CopyKey,
+} from './index';
 import enUS from './en-US.json';
 import ptBR from './pt-BR.json';
 
@@ -104,5 +111,26 @@ describe('translator', () => {
 
   it('exposes the catalog', () => {
     expect(catalog('en-US')['common.brand.line']).toBe('Protection without the hassle.');
+  });
+});
+
+describe('safe fallbacks', () => {
+  it('a key in neither file renders generic copy, never the raw key', () => {
+    const { t } = createTranslator('pt-BR');
+    const text = t('no.such.key' as CopyKey);
+    expect(text).toBe('Algo não saiu como esperado');
+    expect(text).not.toContain('no.such.key');
+    expect(createTranslator('en-US').t('no.such.key' as CopyKey)).not.toContain('no.such');
+  });
+
+  it.each([
+    ['new_place', 'common.why.new_place'],
+    ['protection_mode', 'common.why.protection_mode'],
+    ['DEVICE_EMULATOR', 'common.why.protection_mode'],
+    ['something_new', 'common.why.protection_mode'],
+    [null, 'common.why.protection_mode'],
+    [undefined, 'common.why.protection_mode'],
+  ])('why %j → %s', (category, key) => {
+    expect(whyKey(category)).toBe(key);
   });
 });

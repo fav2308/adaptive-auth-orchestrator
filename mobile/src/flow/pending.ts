@@ -40,3 +40,22 @@ export class PendingStore {
     this.value = null;
   }
 }
+
+/**
+ * The answer to a retry made from the 503 screen, handed back to the screen that made the
+ * original call. That screen applies it as if its own call had answered, so a wrong answer,
+ * an error or the next step is shown there, and the 503 screen leaves the stack.
+ */
+export class RetryMailbox<T> {
+  private value: T | null = null;
+
+  put(value: T): void {
+    this.value = value;
+  }
+
+  take(): T | null {
+    const value = this.value;
+    this.value = null;
+    return value;
+  }
+}

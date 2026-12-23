@@ -42,3 +42,6 @@ yarn-error.*
 
 # tests
 coverage/
+
+# bundle key check
+.bundle-check/

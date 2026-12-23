@@ -391,6 +391,41 @@ around them. Steps 5.2 to 5.9 implement it.
 - **Contract.** A committed snapshot of the 5 orchestrator operations the bank calls; the
   orchestrator suite fails on drift, the bank suite checks its client against it.
 
+## Implementation notes (5.5, proposed for PM approval)
+- **Expo SDK 58, Expo Go only.** React Native 0.88, TypeScript strict. Only modules bundled in
+  Expo Go: `expo-font`, `expo-secure-store`, `expo-crypto`, `expo-localization`,
+  `expo-constants`, `react-native-svg`, `react-native-screens`, `react-native-safe-area-context`.
+  No store build, no native module of our own.
+- **Navigation: React Navigation (native stack), not expo-router.** Login is a state machine
+  driven by the bank's answers, not by URLs. There is no URL linking, so no deep link can open
+  a step of the flow, and secrets (the password between login and binding, the flow token)
+  stay in memory, never in route params.
+- **Session limits on the client.** Besides honouring every 401, the app ends the session
+  itself after `idle_timeout_seconds` (10 min) without a request or 12 h after login
+  (`BANK_SESSION_MAX_HOURS`, hard-coded in the app), checked every 15 s and when the app
+  returns to the foreground; the person goes back to the unlock screen with the idle notice.
+- **503 retry with the same key.** "Tentar de novo" on the 503 screen resends the last action
+  with the same `Idempotency-Key` and body (the bank records only successes, so it runs
+  again). The 503 screen then leaves the stack and the answer is applied by the screen that
+  made the call (a wrong answer, an error or the next step shows there). A login replay
+  answering `401 SESSION_EXPIRED` is sent once more with a new key. The last action (it holds
+  the password) is forgotten on sign-out and when the flow ends (home, denied, review).
+- **Copy.** The copywriter's JSON files unchanged, ICU through `intl-messageformat`; a
+  two-locale `Intl.PluralRules` fallback is installed only when the engine has none. An unknown
+  or missing `why_category` reads as `protection_mode`; a missing key renders generic copy,
+  never the raw key.
+- **Quality gate.** ESLint, Prettier, `tsc --noEmit` and Jest with a 90% coverage floor on
+  statements, branches, functions and lines (CLAUDE.md). CI also scans `src/` and the
+  offline `expo export` bundle for `aao_`/`aaop_` keys.
+- **Pending PM decisions (defaults built):**
+  1. Login outside demo mode: `/v1/customers` is demo-only, so the picker shows "no customers".
+     Default: login is demo-only in 5.5 (a handle field would need copy).
+  2. Copy for the synthetic face captures: default, raw capture ids in the demo-styled block,
+     filtered by factor (1:1 face vs bureau selfie), until the copywriter adds keys.
+  3. Remembering the account: default, the last handle and first name (synthetic) are kept in
+     expo-secure-store to offer the unlock screen; "Não é você?" and "Sair" forget them.
+  4. Sign-out on Home: default, a tertiary "Sair" with the switch-account confirmation.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.

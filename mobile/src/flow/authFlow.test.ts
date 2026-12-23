@@ -174,6 +174,33 @@ describe('login', () => {
   });
 });
 
+describe('the last action', () => {
+  it.each([
+    [{ status: 200, body: { status: 'denied' } }],
+    [{ status: 200, body: { status: 'in_review' } }],
+    [{ status: 200, body: { status: 'completed', session: SESSION } }],
+  ])('is forgotten when the flow ends (%j)', async (reply) => {
+    const { flow } = setup([reply]);
+    await flow.login('marina', '2468');
+    expect(flow.canRetry).toBe(false);
+    expect(flow.lastKind).toBeNull();
+  });
+
+  it('is kept, with its kind, while the flow goes on', async () => {
+    const { flow } = setup([
+      err(409, 'INSTALL_NOT_BOUND'),
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+    ]);
+    await flow.login('marina', '2468');
+    expect(flow.lastKind).toBe('login');
+    await flow.bind('marina', '2468');
+    expect(flow.lastKind).toBe('bind');
+    await flow.attempt(CHALLENGE, 'f', 'login', '1');
+    expect(flow.lastKind).toBe('attempt');
+  });
+});
+
 describe('binding', () => {
   it('sends the secret once, to /bindings, and ends on the bound screen', async () => {
     const { flow, calls, body } = setup([

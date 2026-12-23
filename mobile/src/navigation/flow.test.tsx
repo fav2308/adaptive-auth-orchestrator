@@ -5,6 +5,7 @@ import type { Challenge } from '../api/types';
 import { loadOrCreateCredential, saveAccount as save, STORE_KEYS } from '../device/credential';
 import type { SecureStorePort } from '../device/ports';
 import { Root } from '../Root';
+import { navigationRef } from './RootNavigator';
 import { fakeBank } from '../test/bank';
 import { MemoryStore, nodeCrypto } from '../test/fakes';
 
@@ -23,7 +24,11 @@ const DEMO = {
   directives_note: '',
   otp_code: '123456',
   customers: [],
-  face_captures: { 'capture-demo-ok': 'passes', 'capture-demo-spoof': 'fails' },
+  face_captures: {
+    'capture-demo-ok': 'passes',
+    'capture-demo-spoof': 'fails',
+    'capture-demo-bureau-ok': 'bureau selfie matches',
+  },
 };
 const OTP: Challenge = {
   challenge_id: 'c1',
@@ -104,7 +109,9 @@ describe('login end to end against a fake bank', () => {
     expect(
       await screen.findByRole('header', { name: 'Uma selfie para confirmar sua identidade' }),
     ).toBeTruthy();
-    await fireEvent.press(screen.getByRole('radio', { name: 'capture-demo-ok' }));
+    // The selfie lists only the bureau captures.
+    expect(screen.queryByRole('radio', { name: 'capture-demo-ok' })).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'capture-demo-bureau-ok' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Tirar foto' }));
 
     expect(await screen.findByText('Pronto. Este celular agora é de confiança.')).toBeTruthy();
@@ -120,7 +127,7 @@ describe('login end to end against a fake bank', () => {
     expect(bind).not.toHaveProperty('device_secret_sha256');
     expect(bind.install_id).toBe(login.install_id);
     expect(bank.bodies('POST /v1/challenges/c1/attempts')).toEqual([
-      { factor: 'face_bureau_match', answer: 'capture-demo-ok' },
+      { factor: 'face_bureau_match', answer: 'capture-demo-bureau-ok' },
     ]);
     const attempt = bank.calls.find((c) => c.url.endsWith('/attempts'))!;
     expect(attempt.headers.Authorization).toBe('Bearer flow-1');
@@ -336,6 +343,166 @@ describe('login end to end against a fake bank', () => {
     expect(await screen.findByRole('header', { name: 'Boas-vindas à Orla' })).toBeTruthy();
     alert.mockRestore();
     expect(store.data.has(STORE_KEYS.account)).toBe(false);
+  });
+
+  it('a 503 while sending the code: the retry updates the same challenge, no stale 503 left', async () => {
+    const bank = fakeBank({
+      'GET /v1/demo': { status: 404 },
+      'POST /v1/sessions': {
+        status: 200,
+        body: { status: 'challenge_required', flow_token: 'f', challenge: OTP },
+      },
+    });
+    let n = 0;
+    bank.on('POST /v1/challenges/c1/dispatch', () =>
+      ++n === 1
+        ? { status: 503, body: { error: 'ORCHESTRATOR_UNAVAILABLE', message: 'm' } }
+        : {
+            status: 200,
+            body: { status: 'challenge_required', challenge: { ...OTP, dispatched: true } },
+          },
+    );
+    const store = new MemoryStore();
+    await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
+    await start(bank, store);
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    await screen.findByRole('header', { name: 'Não conseguimos confirmar seu acesso agora' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('DEMO · Código: 123456')).toBeTruthy();
+    const names = (navigationRef.getRootState()?.routes ?? []).map((r) => r.name);
+    expect(names).toEqual(['Password', 'Challenge']);
+    const keys = bank.keys('POST /v1/challenges/c1/dispatch');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a 503 on binding: the retry answer lands on the binding screen', async () => {
+    const bank = fakeBank({
+      'GET /v1/demo': { status: 404 },
+      'GET /v1/customers': {
+        status: 200,
+        body: [{ handle: 'ana', first_name: 'Ana', masked_cpf: '•••.111.222-••' }],
+      },
+      'POST /v1/sessions': { status: 409, body: { error: 'INSTALL_NOT_BOUND', message: 'm' } },
+    });
+    let n = 0;
+    bank.on('POST /v1/bindings', () =>
+      ++n === 1
+        ? { status: 503, body: { error: 'ORCHESTRATOR_UNAVAILABLE', message: 'm' } }
+        : { status: 423, body: { error: 'PASSWORD_LOCKED', message: 'm' } },
+    );
+    await start(bank);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Já tenho conta' }));
+    await fireEvent.press(await screen.findByRole('button', { name: /^Ana, CPF/ }));
+    await tapPin('2468');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continuar' }));
+    await screen.findByRole('header', { name: 'Não conseguimos confirmar seu acesso agora' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('Muitas tentativas com a senha')).toBeTruthy();
+    expect(screen.getByTestId('binding')).toBeTruthy();
+  });
+
+  it('the picker shows an offline state and retries', async () => {
+    const bank = fakeBank({ 'GET /v1/demo': { status: 404 } });
+    let n = 0;
+    bank.on('GET /v1/customers', () => {
+      if (++n <= 2) throw new TypeError('offline'); // the client retries once by itself
+      return {
+        status: 200,
+        body: [{ handle: 'ana', first_name: 'Ana', masked_cpf: '•••.111.222-••' }],
+      };
+    });
+    await start(bank);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Já tenho conta' }));
+    expect(
+      await screen.findByText('Precisamos de conexão para entrar num celular novo.'),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByRole('button', { name: /^Ana, CPF/ })).toBeTruthy();
+  });
+
+  it('review and denied lead to a safe next step', async () => {
+    const bank = fakeBank({ 'GET /v1/demo': { status: 404 } });
+    let n = 0;
+    bank.on('POST /v1/sessions', () =>
+      ++n === 1
+        ? { status: 200, body: { status: 'in_review' } }
+        : { status: 200, body: { status: 'denied', why_category: 'protection_mode' } },
+    );
+    const store = new MemoryStore();
+    await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
+    await start(bank, store);
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    expect(await screen.findByText('Vamos analisar seu pedido')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Voltar' }));
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Não fui eu: proteger minha conta' }),
+    );
+    expect(await screen.findByText('Isso ainda está chegando')).toBeTruthy();
+  });
+
+  it('503 screen: status link, and Home: balance error then retry', async () => {
+    const bank = fakeBank({ 'GET /v1/demo': { status: 404 } });
+    let n = 0;
+    bank.on('POST /v1/sessions', () =>
+      ++n === 1
+        ? { status: 503, body: { error: 'ORCHESTRATOR_UNAVAILABLE', message: 'm' } }
+        : { status: 200, body: { status: 'completed', session: SESSION } },
+    );
+    let m = 0;
+    bank.on('GET /v1/me', () =>
+      ++m === 1
+        ? { status: 500, body: { error: 'X', message: 'm' } }
+        : { status: 200, body: { balance_brl: '5.00' } },
+    );
+    const store = new MemoryStore();
+    await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
+    await start(bank, store);
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Ver status do app' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Entendi' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('Não conseguimos mostrar seu saldo agora.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('R$\u00A05,00')).toBeTruthy();
+  });
+
+  it('face challenge loads the demo captures when start-up had none, and resends OTP', async () => {
+    let demoCalls = 0;
+    const bank = fakeBank({
+      'POST /v1/sessions': {
+        status: 200,
+        body: {
+          status: 'challenge_required',
+          flow_token: 'f',
+          challenge: { ...OTP, factor: 'face_biometrics', demo_otp_code: null },
+        },
+      },
+    });
+    bank.on('GET /v1/demo', () =>
+      ++demoCalls === 1 ? { status: 404 } : { status: 200, body: DEMO },
+    );
+    const store = new MemoryStore();
+    await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
+    await start(bank, store);
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    expect(await screen.findByRole('radio', { name: 'capture-demo-ok' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'capture-demo-bureau-ok' })).toBeNull();
+  });
+
+  it('a start-up failure says so on the splash', async () => {
+    const broken = new MemoryStore();
+    broken.get = async () => {
+      throw new Error('keychain unavailable');
+    };
+    await start(fakeBank({}), broken);
+    expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
   it('welcome → open account is a stub for now', async () => {

@@ -52,7 +52,7 @@ What to try:
 - **Bound phone:** reopen the app. It greets you by name and asks for the password (LOG-01).
 - **Orchestrator down:** stop the `api` container. Login shows the calm "Não conseguimos
   confirmar seu acesso agora" screen (LOG-05). "Tentar de novo" sends the same request again,
-  with the same `Idempotency-Key`.
+  with the same `Idempotency-Key`; the answer then shows on the screen that made the call.
 - **Idle timeout:** the session ends after 10 minutes without a request, or 12 hours after
   login, whichever comes first. The app then returns to the unlock screen with the idle notice.
 
@@ -154,6 +154,7 @@ cd mobile && npm test   # Jest only (headless, every native module and the bank 
   - the signals allowlist;
   - render and accessibility tests of every screen;
   - end-to-end flows through the real navigator against a fake bank.
-- The coverage floor is 80% of lines, statements and functions, and 70% of branches.
+- The coverage floor is 90% of statements, branches, functions and lines (CLAUDE.md).
 - The CI job `mobile` runs the same checks. It also fails if an `aao_`/`aaop_` key appears in
-  the app.
+  the app's source or in its exported bundle (`npm run check:bundle`, an offline
+  `expo export`).

@@ -1,6 +1,6 @@
 /**
- * QA 5.5: edge cases of the login flow. `test.failing` marks a confirmed bug (strict: it
- * turns red once the bug is fixed, so the marker must then be removed).
+ * QA 5.5: edge cases of the login flow. Each test was a confirmed bug (`test.failing`), now
+ * fixed and kept as a regression test.
  */
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -67,45 +67,42 @@ async function flowWith(bank: ReturnType<typeof fakeBank>) {
 }
 
 describe('QA 5.5: 503 during a challenge', () => {
-  test.failing(
-    'a wrong answer replayed from the 503 screen still says "wrong" on the challenge',
-    async () => {
-      const bank = fakeBank({
-        'GET /v1/demo': { status: 404 },
-        'POST /v1/sessions': {
-          status: 200,
-          body: { status: 'challenge_required', flow_token: 'f', challenge: PASSWORD_CHALLENGE },
-        },
-      });
-      let n = 0;
-      bank.on('POST /v1/challenges/c1/attempts', () =>
-        ++n === 1
-          ? UNAVAILABLE
-          : {
-              status: 200,
-              body: {
-                status: 'challenge_required',
-                challenge: { ...PASSWORD_CHALLENGE, remaining_attempts: 2 },
-              },
+  test('a wrong answer replayed from the 503 screen still says "wrong" on the challenge', async () => {
+    const bank = fakeBank({
+      'GET /v1/demo': { status: 404 },
+      'POST /v1/sessions': {
+        status: 200,
+        body: { status: 'challenge_required', flow_token: 'f', challenge: PASSWORD_CHALLENGE },
+      },
+    });
+    let n = 0;
+    bank.on('POST /v1/challenges/c1/attempts', () =>
+      ++n === 1
+        ? UNAVAILABLE
+        : {
+            status: 200,
+            body: {
+              status: 'challenge_required',
+              challenge: { ...PASSWORD_CHALLENGE, remaining_attempts: 2 },
             },
-      );
-      const store = new MemoryStore();
-      await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
-      await start(bank, store);
-      await screen.findByRole('header', { name: 'Olá, Marina' });
-      await tapPin('2468');
-      await screen.findByTestId('challenge');
-      await tapPin('1111');
-      await screen.findByRole('header', { name: 'Não conseguimos confirmar seu acesso agora' });
-      await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
-      expect(await screen.findByText('Senha incorreta. Você tem mais 2 tentativas.')).toBeTruthy();
-      const keys = bank.keys('POST /v1/challenges/c1/attempts');
-      expect(keys).toHaveLength(2);
-      expect(keys[1]).toBe(keys[0]);
-    },
-  );
+          },
+    );
+    const store = new MemoryStore();
+    await saveAccount(store, { handle: 'marina', firstName: 'Marina' });
+    await start(bank, store);
+    await screen.findByRole('header', { name: 'Olá, Marina' });
+    await tapPin('2468');
+    await screen.findByTestId('challenge');
+    await tapPin('1111');
+    await screen.findByRole('header', { name: 'Não conseguimos confirmar seu acesso agora' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('Senha incorreta. Você tem mais 2 tentativas.')).toBeTruthy();
+    const keys = bank.keys('POST /v1/challenges/c1/attempts');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
 
-  test.failing('an error on the 503 retry is shown, not dropped', async () => {
+  test('an error on the 503 retry is shown, not dropped', async () => {
     const bank = fakeBank({ 'GET /v1/demo': { status: 404 } });
     let n = 0;
     bank.on('POST /v1/sessions', () =>
@@ -125,23 +122,20 @@ describe('QA 5.5: 503 during a challenge', () => {
 });
 
 describe('QA 5.5: AuthFlow', () => {
-  test.failing(
-    'a login replay that keeps answering SESSION_EXPIRED is not retried forever',
-    async () => {
-      const bank = fakeBank({});
-      bank.on('POST /v1/sessions', () =>
-        bank.calls.length > 20
-          ? { status: 500, body: { error: 'STOP', message: 'm' } }
-          : { status: 401, body: { error: 'SESSION_EXPIRED', message: 'm' } },
-      );
-      const flow = await flowWith(bank);
-      await flow.login('marina', '2468');
-      // At most the first try and one re-login with a new key.
-      expect(bank.keys('POST /v1/sessions').length).toBeLessThanOrEqual(2);
-    },
-  );
+  test('a login replay that keeps answering SESSION_EXPIRED is not retried forever', async () => {
+    const bank = fakeBank({});
+    bank.on('POST /v1/sessions', () =>
+      bank.calls.length > 20
+        ? { status: 500, body: { error: 'STOP', message: 'm' } }
+        : { status: 401, body: { error: 'SESSION_EXPIRED', message: 'm' } },
+    );
+    const flow = await flowWith(bank);
+    await flow.login('marina', '2468');
+    // At most the first try and one re-login with a new key.
+    expect(bank.keys('POST /v1/sessions').length).toBeLessThanOrEqual(2);
+  });
 
-  test.failing('signing out forgets the last action (it holds the password)', async () => {
+  test('signing out forgets the last action (it holds the password)', async () => {
     const bank = fakeBank({
       'POST /v1/sessions': { status: 200, body: { status: 'completed', session: SESSION } },
       'POST /v1/sessions/logout': { status: 204 },

@@ -1,6 +1,7 @@
 /**
  * Route components: they connect the prop-driven screens to the services and navigation.
  */
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -8,7 +9,7 @@ import type { BankClient } from '../api/client';
 import { describeError, type ErrorCopy } from '../api/errors';
 import type { Challenge } from '../api/types';
 import { forgetAccount, STORE_KEYS } from '../device/credential';
-import { useServices } from '../flow/AppServices';
+import { useServices, type RetriedOutcome } from '../flow/AppServices';
 import type { FlowOutcome } from '../flow/authFlow';
 import { BindingScreen } from '../screens/BindingScreen';
 import { BoundScreen } from '../screens/BoundScreen';
@@ -38,6 +39,20 @@ function useBackToStart(navigation: Props<keyof RootStackParamList>['navigation'
       routes: known ? [{ name: 'Password', params: { mode: 'unlock' } }] : [{ name: 'Welcome' }],
     });
   }, [navigation, pending]);
+}
+
+/**
+ * When this screen is focused again after a retry from the 503 screen, apply the retry's
+ * answer here, as if this screen's own call had answered.
+ */
+function useRetried(apply: (retried: RetriedOutcome) => void) {
+  const { retried } = useServices();
+  useFocusEffect(
+    useCallback(() => {
+      const delivered = retried.take();
+      if (delivered) apply(delivered);
+    }, [retried, apply]),
+  );
 }
 
 export function WelcomeRoute({ navigation }: Props<'Welcome'>) {
@@ -102,16 +117,23 @@ export function PasswordRoute({ navigation, route }: Props<'Password'>) {
     if (!who) navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
   }, [who, navigation]);
 
-  const handle = async (run: () => Promise<Parameters<typeof go>[0]>) => {
+  const applyOutcome = useCallback(
+    (outcome: FlowOutcome) => {
+      setError(go(outcome));
+      if (outcome.kind !== 'needs_binding' && outcome.kind !== 'replace_device') {
+        setResetKey((k) => k + 1);
+      }
+    },
+    [go],
+  );
+  useRetried(useCallback(({ outcome }) => applyOutcome(outcome), [applyOutcome]));
+
+  const handle = async (run: () => Promise<FlowOutcome>) => {
     setBusy(true);
     setError(null);
     const outcome = await run();
     setBusy(false);
-    const copy = go(outcome);
-    setError(copy);
-    if (outcome.kind !== 'needs_binding' && outcome.kind !== 'replace_device') {
-      setResetKey((k) => k + 1);
-    }
+    applyOutcome(outcome);
   };
 
   if (!who) return null;
@@ -142,6 +164,7 @@ export function BindingRoute() {
   const go = useOutcome('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorCopy | null>(null);
+  useRetried(useCallback(({ outcome }) => setError(go(outcome)), [go]));
   return (
     <BindingScreen
       busy={busy}
@@ -167,6 +190,7 @@ export function ReplaceDeviceRoute({ route }: Props<'ReplaceDevice'>) {
   const go = useOutcome('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorCopy | null>(null);
+  useRetried(useCallback(({ outcome }) => setError(go(outcome)), [go]));
   return (
     <ReplaceDeviceScreen
       devices={route.params.devices}
@@ -220,6 +244,7 @@ export function ChallengeRoute({ navigation, route }: Props<'Challenge'>) {
     },
     [challenge, go],
   );
+  useRetried(useCallback(({ kind, outcome }) => apply(outcome, kind === 'attempt'), [apply]));
 
   const send = useCallback(async () => {
     setSending(true);
@@ -272,19 +297,22 @@ export function ChallengeRoute({ navigation, route }: Props<'Challenge'>) {
 }
 
 export function UnavailableRoute({ navigation }: Props<'Unavailable'>) {
-  const { flow } = useServices();
-  const go = useOutcome('login');
+  const { flow, retried } = useServices();
   const [busy, setBusy] = useState(false);
   return (
     <UnavailableScreen
       busy={busy}
       onStatus={() => navigation.navigate('ComingSoon')}
       onRetry={async () => {
+        const kind = flow.lastKind ?? 'login';
         setBusy(true);
         const outcome = await flow.retryLast();
         setBusy(false);
         if (outcome.kind === 'unavailable') return; // still down: stay, calm
-        if (go(outcome) !== null) navigation.goBack();
+        // Leave the stack (back never returns to a stale 503) and let the screen that made
+        // the call show the answer: a wrong code, an error, or the next step.
+        retried.put({ kind, outcome });
+        navigation.goBack();
       }}
     />
   );
@@ -315,7 +343,8 @@ export function BoundRoute({ navigation }: Props<'Bound'>) {
 
 export function HomeRoute({ navigation }: Props<'Home'>) {
   const { client, flow, store, pending } = useServices();
-  const session = client.session.current;
+  // Who is signed in comes from the flow, not from reading the session while rendering.
+  const [firstName] = useState(() => pending.current?.firstName ?? '');
   const [balance, setBalance] = useState<BalanceState>({ kind: 'loading' });
   const [hidden, setHidden] = useState(false);
 
@@ -340,7 +369,7 @@ export function HomeRoute({ navigation }: Props<'Home'>) {
 
   return (
     <HomeScreen
-      firstName={session?.firstName ?? ''}
+      firstName={firstName}
       balance={balance}
       hidden={hidden}
       onRetry={() => {

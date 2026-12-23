@@ -3,7 +3,12 @@ import { Alert } from 'react-native';
 
 import type { Challenge } from '../api/types';
 import { renderScreen } from '../test/render';
-import { ChallengeScreen, factorKind, type ChallengeScreenProps } from './ChallengeScreen';
+import {
+  capturesFor,
+  ChallengeScreen,
+  factorKind,
+  type ChallengeScreenProps,
+} from './ChallengeScreen';
 
 const OTP: Challenge = {
   challenge_id: 'c1',
@@ -242,5 +247,45 @@ describe('shell', () => {
   it('renders in en-US', async () => {
     await renderScreen(<ChallengeScreen {...props()} />, { locale: 'en-US', theme: 'dark' });
     expect(screen.getByLabelText('6-digit code')).toBeTruthy();
+  });
+});
+
+describe('captures and why fallbacks', () => {
+  const ALL = [
+    'capture-demo-ok',
+    'capture-demo-spoof',
+    'capture-demo-bureau-ok',
+    'capture-demo-bureau-mismatch',
+  ];
+
+  it('only the captures valid for the factor', () => {
+    expect(capturesFor('face_biometrics', ALL)).toEqual(['capture-demo-ok', 'capture-demo-spoof']);
+    expect(capturesFor('face_bureau_match', ALL)).toEqual([
+      'capture-demo-bureau-ok',
+      'capture-demo-bureau-mismatch',
+    ]);
+  });
+
+  it('the selfie screen lists only bureau captures', async () => {
+    await renderScreen(
+      <ChallengeScreen
+        {...props({ challenge: { ...OTP, factor: 'face_bureau_match' }, demoCaptures: ALL })}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: 'capture-demo-bureau-ok' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'capture-demo-ok' })).toBeNull();
+  });
+
+  it.each([null, 'DEVICE_EMULATOR'])('why %j reads as protection mode', async (why) => {
+    await renderScreen(
+      <ChallengeScreen
+        {...props({
+          challenge: { ...OTP, why_category: why as unknown as Challenge['why_category'] },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('challenge-why')).toHaveTextContent(
+      'Por precaução, estamos fazendo uma checagem a mais agora.',
+    );
   });
 });

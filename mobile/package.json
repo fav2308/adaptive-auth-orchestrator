@@ -44,7 +44,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:coverage": "jest --coverage",
-    "check": "npm run lint && npm run typecheck && npm run test:coverage"
+    "check": "npm run lint && npm run typecheck && npm run test:coverage",
+    "check:bundle": "rm -rf .bundle-check && EXPO_OFFLINE=1 expo export --platform android --output-dir .bundle-check && node scripts/no-keys.js .bundle-check src App.tsx app.json"
   },
   "private": true,
   "jest": {
@@ -68,10 +69,10 @@
     ],
     "coverageThreshold": {
       "global": {
-        "statements": 80,
-        "branches": 70,
-        "functions": 80,
-        "lines": 80
+        "statements": 90,
+        "branches": 90,
+        "functions": 90,
+        "lines": 90
       }
     },
     "transformIgnorePatterns": [

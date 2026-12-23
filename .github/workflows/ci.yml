@@ -150,8 +150,10 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Lint, types, tests with coverage (make mobile-check)
         run: npm run check
-      - name: No orchestrator or operator key in the app
-        run: "! grep -rlE 'aao_|aaop_|AAO_API_KEY|BANK_AAO_API_KEY' src App.tsx app.json"
+      - name: No orchestrator or operator key in the app or its exported bundle
+        run: |
+          ! grep -rlE 'aao_|aaop_|AAO_API_KEY|BANK_AAO_API_KEY' src App.tsx app.json
+          npm run check:bundle
 
   docker:
     runs-on: ubuntu-latest
