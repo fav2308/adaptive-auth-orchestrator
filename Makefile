@@ -1,6 +1,7 @@
 PHONY_WEB := web-install web-dev web-check web-e2e demo-gif
 PHONY_BANK := bank-install bank-test bank-up
-.PHONY: $(PHONY_WEB) $(PHONY_BANK) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
+PHONY_MOBILE := mobile-install mobile-check mobile-start
+.PHONY: $(PHONY_WEB) $(PHONY_BANK) $(PHONY_MOBILE) install lint type test test-integration eval eval-fake up-tracing trace-purge migrate seed lake lake-export features backtest shadow-report sla-report load-check up down run
 
 TEST_DATABASE_URL ?= postgresql://orchestrator:orchestrator@localhost:5432/orchestrator_test
 TEST_REDIS_URL ?= redis://localhost:6379/15
@@ -108,6 +109,18 @@ bank-test:
 bank-up:
 	cp -n .env.example .env || true
 	docker compose up --build -d api bank
+
+# Orla app (mobile/, React Native + Expo, run with Expo Go; ADR-0052). It talks only to the
+# bank (make up or make bank-up). On a phone, point it at this machine's LAN IP, e.g.
+# EXPO_PUBLIC_BANK_URL=http://192.168.0.10:8100 make mobile-start
+mobile-install:
+	cd mobile && npm ci
+
+mobile-check:
+	cd mobile && npm run check
+
+mobile-start:
+	cd mobile && npx expo start
 
 # Operator dashboard (web/, Next.js). web-dev needs the API (make run) and an operator key, e.g.
 # AAO_OPERATOR_KEY=aaop_demofinops_demo-finops-synthetic-not-secret-0000 make web-dev

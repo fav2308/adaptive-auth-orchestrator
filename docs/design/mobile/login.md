@@ -102,8 +102,10 @@ entramos na conta agora.", next steps: try on your usual phone, recover access (
 ## LOG-05 Can't confirm now (orchestrator unreachable, 503)
 **Purpose:** a calm refusal when the bank cannot get a decision (ADR-0052 q1). Not the
 customer's fault, not a block.
-**Layout:** cloud-off icon (neutral, `muted`), title, body, primary "Tentar de novo" (new
-request, new idempotency key), tertiary "Ver status do app" (showcase). No `error` haptic.
+**Layout:** cloud-off icon (neutral, `muted`), title, body, primary "Tentar de novo" (the same
+request again, with the **same** idempotency key: the bank records only successful answers, so
+a 503 runs again, and the answer goes back to the screen that made the call; ADR-0052 5.5
+notes), tertiary "Ver status do app" (showcase). No `error` haptic.
 
 | Key | Draft pt-BR |
 |---|---|

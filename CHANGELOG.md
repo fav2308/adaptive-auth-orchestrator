@@ -64,6 +64,19 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - chore: compose `bank` service (port 8100) with `AAO_DEMO_SCENARIOS=true` and
     `AAO_SHADOW_SCORING=true` on `api`; `bank` role and databases in the Postgres init script;
     `make bank-install`, `make bank-test`, `make bank-up`; CI job `bank`
+  - feat(mobile): the Orla app base and login end to end (ADR-0052, step 5.5), in `mobile/`
+    (Expo SDK 58, React Native 0.88, TypeScript strict, React Navigation native stack, Expo Go
+    only): designer tokens and the Orla mark in react-native-svg (wordmark outlined), Inter and
+    JetBrains Mono bundled, the copywriter's pt-BR/en-US files with ICU; a typed bank client
+    (one `Idempotency-Key` per user action, reused on retry; errors mapped to copy, never shown
+    raw; in-memory session with the 10-minute idle and 12-hour limits); the install credential
+    (`install_id`, 32-byte `device_secret` in expo-secure-store, `device_secret_sha256` at
+    login); screens for splash, welcome, the demo customer picker, password, binding and
+    "replace which phone", the OTP/face/password challenge (demo OTP code and synthetic face
+    captures in demo-styled blocks), the calm 503, denied, review and a minimal Home with the
+    hidden-balance toggle; no `app_signals` sent yet (typed builder ready for 5.6); Jest +
+    Testing Library (213 tests, 90% coverage floor on statements, branches, functions and lines; CI also scans the exported bundle for API keys); `make mobile-install`, `make mobile-check`,
+    `make mobile-start`; CI job `mobile`
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device

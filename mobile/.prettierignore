@@ -1,0 +1,8 @@
+node_modules
+coverage
+.expo
+dist
+package-lock.json
+src/i18n/*.json
+src/theme/tokens.ts
+.bundle-check
