@@ -426,7 +426,7 @@ around them. Steps 5.2 to 5.9 implement it.
      expo-secure-store to offer the unlock screen; "Não é você?" and "Sair" forget them.
   4. Sign-out on Home: default, a tertiary "Sair" with the switch-account confirmation.
 
-## Implementation notes (5.6, proposed for PM approval)
+## Implementation notes (5.6, PM-approved 2026-12-23: all defaults, demo panel on by default)
 - **Expo Go modules added:** `expo-location`, `@react-native-community/netinfo`, `expo-device`,
   `expo-application`, `expo-haptics`, `expo-clipboard` (all bundled in Expo Go SDK 58). Still no
   native module of our own and no third-party SDK that sends data out.
