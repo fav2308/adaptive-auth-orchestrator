@@ -1,0 +1,232 @@
+/**
+ * The app's only network peer: the bank backend (never the orchestrator, never an API key).
+ * Typed from bank/README. Every state-changing call carries the action's Idempotency-Key and
+ * is retried with the same key and body on a network error, a timeout or "still running".
+ */
+import { BankApiError } from './errors';
+import type { UserAction } from './idempotency';
+import type { SessionManager } from './session';
+import type {
+  ActionResult,
+  AttemptBody,
+  BankErrorBody,
+  BindBody,
+  Challenge,
+  CustomerCard,
+  DemoStatus,
+  LoginBody,
+  Me,
+} from './types';
+
+export interface BankClientOptions {
+  baseUrl: string;
+  session: SessionManager;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  /** Attempts per call for retryable failures (same key, same body). */
+  maxAttempts?: number;
+  backoffMs?: (attempt: number) => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+type Auth = { kind: 'none' } | { kind: 'session' } | { kind: 'bearer'; token: string };
+
+interface Request {
+  method: 'GET' | 'POST' | 'PUT';
+  path: string;
+  auth: Auth;
+  action?: UserAction<unknown>;
+  /** A 404 answers null instead of an error (demo-only endpoints). */
+  nullOn404?: boolean;
+  noContent?: boolean;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export class BankClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly maxAttempts: number;
+  private readonly backoffMs: (attempt: number) => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  readonly session: SessionManager;
+
+  constructor(options: BankClientOptions) {
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.session = options.session;
+    this.fetchImpl = options.fetchImpl ?? ((...args) => fetch(...args));
+    this.timeoutMs = options.timeoutMs ?? 15000;
+    this.maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+    this.backoffMs = options.backoffMs ?? ((attempt) => 400 * 2 ** (attempt - 1));
+    this.sleep = options.sleep ?? defaultSleep;
+  }
+
+  // --- access ------------------------------------------------------------------------
+
+  /** Demo mode only: the login picker. */
+  customers(): Promise<CustomerCard[] | null> {
+    return this.call({
+      method: 'GET',
+      path: '/v1/customers',
+      auth: { kind: 'none' },
+      nullOn404: true,
+    });
+  }
+
+  /** Demo mode only: OTP code, synthetic face captures, scenarios. null outside demo mode. */
+  demo(): Promise<DemoStatus | null> {
+    return this.call({ method: 'GET', path: '/v1/demo', auth: { kind: 'none' }, nullOn404: true });
+  }
+
+  login(action: UserAction<LoginBody>): Promise<ActionResult> {
+    return this.call({ method: 'POST', path: '/v1/sessions', auth: { kind: 'none' }, action });
+  }
+
+  bind(action: UserAction<BindBody>): Promise<ActionResult> {
+    return this.call({ method: 'POST', path: '/v1/bindings', auth: { kind: 'none' }, action });
+  }
+
+  async logout(action: UserAction<Record<string, never>>): Promise<void> {
+    await this.call({
+      method: 'POST',
+      path: '/v1/sessions/logout',
+      auth: { kind: 'session' },
+      action,
+      noContent: true,
+    });
+  }
+
+  // --- challenges (session or the action's flow token) --------------------------------
+
+  challenge(id: string, flowToken: string | null): Promise<Challenge> {
+    return this.call({
+      method: 'GET',
+      path: `/v1/challenges/${encodeURIComponent(id)}`,
+      auth: authFor(flowToken),
+    });
+  }
+
+  dispatch(
+    id: string,
+    action: UserAction<Record<string, never>>,
+    flowToken: string | null,
+  ): Promise<ActionResult> {
+    return this.call({
+      method: 'POST',
+      path: `/v1/challenges/${encodeURIComponent(id)}/dispatch`,
+      auth: authFor(flowToken),
+      action,
+    });
+  }
+
+  attempt(
+    id: string,
+    action: UserAction<AttemptBody>,
+    flowToken: string | null,
+  ): Promise<ActionResult> {
+    return this.call({
+      method: 'POST',
+      path: `/v1/challenges/${encodeURIComponent(id)}/attempts`,
+      auth: authFor(flowToken),
+      action,
+    });
+  }
+
+  // --- account -----------------------------------------------------------------------
+
+  me(): Promise<Me> {
+    return this.call({ method: 'GET', path: '/v1/me', auth: { kind: 'session' } });
+  }
+
+  // --- transport ---------------------------------------------------------------------
+
+  private async call<T>(request: Request): Promise<T> {
+    let attempt = 1;
+    for (;;) {
+      try {
+        return await this.once<T>(request);
+      } catch (error) {
+        const retry =
+          error instanceof BankApiError && error.retryable && attempt < this.maxAttempts;
+        if (!retry) throw error;
+        await this.sleep(this.backoffMs(attempt));
+        attempt += 1;
+      }
+    }
+  }
+
+  private async once<T>(request: Request): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const usesSession = request.auth.kind === 'session';
+    if (request.auth.kind === 'session') {
+      const live = this.session.current;
+      if (!live) throw new BankApiError('http', 401, 'SESSION_EXPIRED');
+      headers.Authorization = `Bearer ${live.token}`;
+    } else if (request.auth.kind === 'bearer') {
+      headers.Authorization = `Bearer ${request.auth.token}`;
+    }
+    if (request.action) {
+      headers['Idempotency-Key'] = request.action.key;
+      headers['Content-Type'] = 'application/json';
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${request.path}`, {
+        method: request.method,
+        headers,
+        body: request.action ? request.action.json : undefined,
+        signal: controller.signal,
+      });
+    } catch {
+      throw new BankApiError(timedOut ? 'timeout' : 'network');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (response.ok) {
+      if (usesSession) this.session.touch();
+      if (request.noContent || response.status === 204) return undefined as T;
+      try {
+        return (await response.json()) as T;
+      } catch {
+        throw new BankApiError('invalid_response', response.status);
+      }
+    }
+    if (response.status === 404 && request.nullOn404) return null as T;
+
+    const body = await readErrorBody(response);
+    const error = new BankApiError('http', response.status, body?.error ?? null, body);
+    if (usesSession && response.status === 401) {
+      this.session.end(error.code === 'SESSION_EXPIRED' ? 'expired' : 'unauthenticated');
+    }
+    throw error;
+  }
+}
+
+function authFor(flowToken: string | null): Auth {
+  return flowToken ? { kind: 'bearer', token: flowToken } : { kind: 'session' };
+}
+
+async function readErrorBody(response: Response): Promise<BankErrorBody | null> {
+  try {
+    const parsed: unknown = await response.json();
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as BankErrorBody).error === 'string'
+    ) {
+      return parsed as BankErrorBody;
+    }
+  } catch {
+    // not JSON (a proxy page, an empty 502): no code
+  }
+  return null;
+}
