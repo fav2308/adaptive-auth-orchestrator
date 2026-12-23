@@ -618,6 +618,13 @@ around them. Steps 5.2 to 5.9 implement it.
   pending key without a dialog.
 - **Q10, release note:** a released held Pix without `released_at` shows
   `pix.held.released_note` ("Liberado depois da análise.") as a visible line on PIX-21.
+- **PM decisions on the 5.7b points (2026-12-23):**
+  - A floor-only decision outside a Pix (login, onboarding) keeps the protection_mode sentence
+    for now. The copywriter writes a routine sentence for these screens later. Follow-up.
+  - A held Pix explained as `security_floor` shows the routine sentence. Kept as built.
+  - The floor deny is calm (no red, no error haptic). Approved.
+  - While a send has no answer, the close button still goes Home and keeps the pending send;
+    only the swipe and Android back are blocked. Approved.
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

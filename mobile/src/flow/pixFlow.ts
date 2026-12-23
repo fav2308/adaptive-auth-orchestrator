@@ -160,6 +160,12 @@ export class PixFlow {
   private pending: PendingSend | null = null;
   /** The pending send ran and got no answer: it may have booked, so only it may be resent. */
   private unanswered = false;
+  /**
+   * An unanswered send that a different draft's review took over (5.7 Q11, QA 5.7b M1). It is
+   * parked, not dropped, until the new draft's send may have reached the bank: until then the
+   * first recipient and amount resume it under its own key.
+   */
+  private replaced: PendingSend | null = null;
   /** The confirm in flight: a second tap waits for it instead of sending again (QA 5.7 B1). */
   private inflight: Promise<PixOutcome> | null = null;
   /** The last challenge relay call, for "Tentar de novo" with the same key. */
@@ -190,12 +196,8 @@ export class PixFlow {
    * review would replace that send, which may have gone through. The app asks first (5.7 Q11).
    */
   get replacesUnanswered(): boolean {
-    return (
-      this.unanswered &&
-      this.pending !== null &&
-      Boolean(this.draftValue?.amount) &&
-      !this.matches(this.pending)
-    );
+    const earlier = this.replaced ?? (this.unanswered ? this.pending : null);
+    return earlier !== null && Boolean(this.draftValue?.amount) && !this.matches(earlier);
   }
 
   /** Recipients of this app session (memory only; never the phone's contacts, Q-P5). */
@@ -224,13 +226,22 @@ export class PixFlow {
 
   /**
    * PIX-12 opens: the draft's send and its Idempotency-Key are made now, once, synchronously
-   * (pix.md). An unanswered send of the same recipient and amount is reused.
+   * (pix.md). An unanswered send of the same recipient and amount is reused; a different draft
+   * parks it (`replaced`) instead of dropping it, and the first draft takes it back.
    */
   openReview(): void {
     const draft = this.draftValue;
     if (!draft?.amount) return;
     if (this.pending && this.matches(this.pending)) return;
     if (this.inflight) return;
+    if (this.replaced && this.matches(this.replaced)) {
+      // Back to the first Pix before the new one was sent: same key, still unanswered.
+      this.pending = this.replaced;
+      this.replaced = null;
+      this.unanswered = true;
+      return;
+    }
+    if (this.unanswered && this.pending) this.replaced = this.pending;
     this.pending = this.prepare(draft.key, draft.amount);
     this.unanswered = false;
   }
@@ -260,6 +271,8 @@ export class PixFlow {
     const run = async (): Promise<PixOutcome> => {
       try {
         const outcome = pixOutcome(await pending.send());
+        // The new Pix reached the bank: the person chose it over the parked one.
+        this.replaced = null;
         this.answered(pending);
         if (outcome.kind !== 'error') this.remember(draft);
         return outcome;
@@ -349,6 +362,8 @@ export class PixFlow {
 
   private sendError(error: unknown, pending: PendingSend): PixOutcome {
     if (mayHaveRun(error)) {
+      // It may have reached the bank: the parked send is given up for this one.
+      this.replaced = null;
       // Keep the key for the retry; the draft is locked until an answer comes.
       if (this.pending === pending) this.unanswered = true;
       return { kind: 'unconfirmed' };

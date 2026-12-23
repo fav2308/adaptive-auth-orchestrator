@@ -88,30 +88,26 @@ describe('QA 5.7b Q11: the replace dialog and the key of a draft', () => {
     expect(new Set(keys()).size).toBe(1);
   });
 
-  // BUG (major): "Fazer o novo Pix" replaces the unanswered send as soon as PIX-12 opens,
-  // before the new Pix is sent. Closing that review and going back to the first recipient and
-  // amount then draws a new key for a Pix that may already have booked, with no dialog.
-  test.failing(
-    'confirming the dialog but not sending keeps the first draft resumable under its key',
-    async () => {
-      const { flow, keys } = setup([new Error('offline'), sent]);
-      flow.choose(PHONE, RECIPIENT);
-      flow.setAmount('150.00');
-      expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
-      // A different amount; the dialog; "Fazer o novo Pix" opens PIX-12.
-      flow.start();
-      flow.choose(PHONE, RECIPIENT);
-      flow.setAmount('200.00');
-      expect(flow.replacesUnanswered).toBe(true);
-      flow.openReview();
-      // The person closes the review without "Enviar Pix" and makes the first Pix again.
-      flow.start();
-      flow.choose(PHONE, RECIPIENT);
-      flow.setAmount('150.00');
-      flow.openReview();
-      await flow.confirm();
-      expect(keys()).toHaveLength(2);
-      expect(keys()[1]).toBe(keys()[0]);
-    },
-  );
+  // Was a bug (major, M1): "Fazer o novo Pix" replaced the unanswered send as soon as PIX-12
+  // opened. Now the send is parked until the new Pix may have reached the bank.
+  it('confirming the dialog but not sending keeps the first draft resumable under its key', async () => {
+    const { flow, keys } = setup([new Error('offline'), sent]);
+    flow.choose(PHONE, RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    // A different amount; the dialog; "Fazer o novo Pix" opens PIX-12.
+    flow.start();
+    flow.choose(PHONE, RECIPIENT);
+    flow.setAmount('200.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    flow.openReview();
+    // The person closes the review without "Enviar Pix" and makes the first Pix again.
+    flow.start();
+    flow.choose(PHONE, RECIPIENT);
+    flow.setAmount('150.00');
+    flow.openReview();
+    await flow.confirm();
+    expect(keys()).toHaveLength(2);
+    expect(keys()[1]).toBe(keys()[0]);
+  });
 });

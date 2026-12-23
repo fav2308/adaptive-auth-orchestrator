@@ -30,7 +30,7 @@ const WHY_CATEGORIES = [
  * The sentence for a `why_category` from the bank. An unknown or missing category is
  * `protection_mode`, as the bank does for an unknown set of reason codes (ADR-0052, 5.3).
  *
- * `security_floor` (5.7 Q9) is the routine floor; its sentence speaks of "todo Pix", so
+ * `security_floor` (5.7 Q9) is the routine floor; its sentence speaks of "este Pix", so
  * outside a Pix (`pix: false`) it keeps the sentence the floor had before, `protection_mode`.
  */
 export function whyKey(category: unknown, { pix = true }: { pix?: boolean } = {}): CopyKey {
