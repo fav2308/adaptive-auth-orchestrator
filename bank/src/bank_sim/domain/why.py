@@ -1,8 +1,12 @@
 """Customer-safe "why" categories (design Q-A1, specified in step 5.3). Pure.
 
 The app never receives reason codes or scores. When the orchestrator asks for more than an
-``allow``, the bank maps its reason codes to one of six categories, and the app shows one
+``allow``, the bank maps its reason codes to one of seven categories, and the app shows one
 plain sentence per category (copy keys ``common.why.<category>``).
+
+``security_floor`` (ADR-0052 5.7, PM Q9) is the routine one: a step-up or deny whose only
+reason is ``SECURITY_FLOOR_APPLIED`` (the normal assurance floor of the event type) gets a
+neutral sentence instead of the protection-mode one. Any other code wins over it.
 
 Strong fraud signals (emulator, root, bureau flags, KYC) are never named to the customer:
 they would teach an attacker and accuse a legitimate person, so they fall into
@@ -26,6 +30,11 @@ class WhyCategory(StrEnum):
     RECENT_CHANGE = "recent_change"
     NEW_ACCOUNT = "new_account"
     PROTECTION_MODE = "protection_mode"
+    SECURITY_FLOOR = "security_floor"
+
+
+#: The normal floor of an event type; alone, it maps to ``security_floor``.
+FLOOR_APPLIED = "SECURITY_FLOOR_APPLIED"
 
 
 #: Degraded or unavailable signals: never named, always "a checagem a mais por precaução".
@@ -93,9 +102,12 @@ def why_category(reason_codes: Iterable[str], *, binding: bool = False) -> WhyCa
     """The one category the customer sees for a step-up, a deny or a review.
 
     ``binding``: the action binds a new install (login on a new phone), so the category is
-    ``new_device`` unless a degraded signal or a recent change says more.
+    ``new_device`` unless a degraded signal or a recent change says more. A binding always
+    has the floor applied, so a floor-only binding stays ``new_device``.
     """
     codes = frozenset(reason_codes)
+    if codes == {FLOOR_APPLIED} and not binding:
+        return WhyCategory.SECURITY_FLOOR
     for category in PRIORITY:
         if codes & CODES[category]:
             if binding and category not in (

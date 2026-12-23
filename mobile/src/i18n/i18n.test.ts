@@ -130,7 +130,14 @@ describe('safe fallbacks', () => {
     ['something_new', 'common.why.protection_mode'],
     [null, 'common.why.protection_mode'],
     [undefined, 'common.why.protection_mode'],
+    ['security_floor', 'common.why.security_floor'],
   ])('why %j → %s', (category, key) => {
     expect(whyKey(category)).toBe(key);
+  });
+
+  it('the floor sentence speaks of Pix: outside a Pix it stays protection_mode', () => {
+    expect(whyKey('security_floor', { pix: true })).toBe('common.why.security_floor');
+    expect(whyKey('security_floor', { pix: false })).toBe('common.why.protection_mode');
+    expect(whyKey('new_place', { pix: false })).toBe('common.why.new_place');
   });
 });

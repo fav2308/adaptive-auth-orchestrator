@@ -15,6 +15,8 @@ interface VariantCopy {
   calm: boolean;
   retry: boolean;
   notMe: boolean;
+  /** "Seu dinheiro continua na sua conta." as its own line (the floor body already says it). */
+  moneySafe: boolean;
 }
 
 export function variantCopy(variant: PixDeniedVariant, period: Period): VariantCopy {
@@ -26,6 +28,7 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: false,
         retry: false,
         notMe: true,
+        moneySafe: true,
       };
     case 'b':
       return {
@@ -34,6 +37,7 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: true,
         retry: true,
         notMe: false,
+        moneySafe: true,
       };
     case 'c':
       return {
@@ -42,6 +46,7 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: false,
         retry: true,
         notMe: true,
+        moneySafe: true,
       };
     case 'd':
       return {
@@ -50,6 +55,18 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: true,
         retry: true,
         notMe: false,
+        moneySafe: true,
+      };
+    case 'floor':
+      // Routine, not the person's fault: calm, no retry (the floor would deny it again), no
+      // "Não fui eu"; the body says the money stayed and points to "fale com a gente".
+      return {
+        title: 'pix.denied.floor.title',
+        body: 'pix.denied.floor.body',
+        calm: true,
+        retry: false,
+        notMe: false,
+        moneySafe: false,
       };
     case 'limit':
       return {
@@ -58,6 +75,7 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: true,
         retry: false,
         notMe: false,
+        moneySafe: true,
       };
     case 'funds':
       return {
@@ -66,13 +84,15 @@ export function variantCopy(variant: PixDeniedVariant, period: Period): VariantC
         calm: true,
         retry: false,
         notMe: false,
+        moneySafe: true,
       };
   }
 }
 
 /**
- * PIX-24 (on CHL-20): always "Seu dinheiro continua na sua conta.", a safe next step, no
- * reason code and no "fraude". Variants by what happened (pixFlow `deniedVariant`).
+ * PIX-24 (on CHL-20): always "Seu dinheiro continua na sua conta." (in the floor variant, inside
+ * its body), a safe next step, no reason code and no "fraude". Variants by what happened
+ * (pixFlow `deniedVariant`).
  */
 export function PixDeniedScreen({
   variant,
@@ -135,9 +155,11 @@ export function PixDeniedScreen({
         {t(copy.title)}
       </Text>
       {copy.body ? <Text color="text2">{t(copy.body)}</Text> : null}
-      <Text variant="bodyStrong" testID="money-safe">
-        {t('pix.denied.money_safe')}
-      </Text>
+      {copy.moneySafe ? (
+        <Text variant="bodyStrong" testID="money-safe">
+          {t('pix.denied.money_safe')}
+        </Text>
+      ) : null}
       {variant === 'a' ? (
         <View style={{ gap: space[2] }}>
           <Text color="text2">{t('pix.denied.a.scam_hint')}</Text>

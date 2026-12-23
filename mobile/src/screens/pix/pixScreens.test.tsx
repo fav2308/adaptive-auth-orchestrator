@@ -236,9 +236,8 @@ describe('PIX-23/24/25 outcome screens', () => {
     expect(screen.queryByTestId('released-note')).toBeNull();
     // No release time from the bank: no made-up time.
     await rerender(<PixSentScreen operation={OP} released {...actions} />);
-    expect(screen.getByTestId('released-note')).toHaveTextContent(
-      'Seu Pix foi liberado e enviado.',
-    );
+    expect(screen.getByTestId('released-note')).toHaveTextContent('Liberado depois da análise.');
+    expect(screen.getByText('Liberado depois da análise.')).toBeVisible();
     await rerender(
       <PixSentScreen
         operation={{ ...OP, released_at: '2026-12-23T14:40:00' }}
@@ -280,6 +279,32 @@ describe('PIX-23/24/25 outcome screens', () => {
       }
     },
   );
+
+  it('denied by the floor alone: neutral, money safe in the body, talk to us only (5.7 Q9)', async () => {
+    const actions = {
+      onRetry: jest.fn(),
+      onHome: jest.fn(),
+      onTalk: jest.fn(),
+      onNotMe: jest.fn(),
+      onAdjustLimit: jest.fn(),
+    };
+    await renderScreen(<PixDeniedScreen variant="floor" period="day" {...actions} />);
+    expect(screen.getByRole('header', { name: 'Não conseguimos concluir este Pix' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Por segurança, este Pix não foi feito. Seu dinheiro continua na sua conta. Se você precisa fazer este Pix, fale com a gente.',
+      ),
+    ).toBeTruthy();
+    // The body already says the money stayed: not a second time.
+    expect(screen.queryByTestId('money-safe')).toBeNull();
+    expect(screen.queryByText('Seu dinheiro continua na sua conta.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Não fui eu: proteger minha conta' })).toBeNull();
+    expect(screen.queryByText(/fraude/i)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Falar com a gente' }));
+    expect(actions.onTalk).toHaveBeenCalled();
+    expect(variantCopy('floor', 'day')).toMatchObject({ calm: true, retry: false, notMe: false });
+  });
 
   it('the night limit has its own body', () => {
     expect(variantCopy('limit', 'night').body).toBe('pix.amount.over_limit_night');

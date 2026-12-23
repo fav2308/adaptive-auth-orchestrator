@@ -121,6 +121,10 @@ describe('pixOutcome: every ActionResult a Pix can get', () => {
     [null, 'protection_mode', undefined, 'b'],
     [{ ...OP, status: 'denied' }, 'new_place', undefined, 'a'],
     [null, null, undefined, 'a'],
+    // 5.7 Q9: the floor alone is its own neutral variant; a failed challenge is still C.
+    [{ ...OP, status: 'denied' }, 'security_floor', undefined, 'floor'],
+    [null, 'security_floor', undefined, 'floor'],
+    [{ ...OP, status: 'denied' }, 'security_floor', 'failed', 'c'],
   ] as const)('denied variant %#', (op, why, challenge, variant) => {
     expect(deniedVariant(op as Operation | null, why, challenge)).toBe(variant);
   });
@@ -240,6 +244,35 @@ describe('PixFlow: one Idempotency-Key per confirm', () => {
     flow.openReview();
     await flow.confirm();
     expect(pixCalls()[2]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+  });
+
+  it('a different draft over an unanswered send is flagged before it replaces it (5.7 Q11)', async () => {
+    const { flow, pixCalls } = setup([
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false); // nothing pending yet
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(flow.replacesUnanswered).toBe(false); // the same draft resumes its key
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    expect(flow.replacesUnanswered).toBe(false); // no amount yet
+    flow.setAmount('151.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false);
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    // Confirmed: the review replaces the pending send with a new key.
+    flow.openReview();
+    expect(flow.replacesUnanswered).toBe(false);
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    expect(pixCalls()[1]!.headers['Idempotency-Key']).not.toBe(
       pixCalls()[0]!.headers['Idempotency-Key'],
     );
   });

@@ -8,7 +8,14 @@ import type { AppSignalsV1 } from '../signals/appSignals';
 export type Money = string;
 
 export type WhyCategory =
-  'new_device' | 'new_place' | 'high_value' | 'recent_change' | 'new_account' | 'protection_mode';
+  | 'new_device'
+  | 'new_place'
+  | 'high_value'
+  | 'recent_change'
+  | 'new_account'
+  | 'protection_mode'
+  /** Only the routine security floor of the event type (ADR-0052 5.7 Q9). */
+  | 'security_floor';
 
 export type ActionStatus = 'completed' | 'challenge_required' | 'denied' | 'in_review';
 

@@ -6,7 +6,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Share } from 'react-native';
+import { Alert, AppState, Share } from 'react-native';
 
 import { describeError, type ErrorCopy } from '../api/errors';
 import type { Challenge, Money, PixLimits } from '../api/types';
@@ -36,6 +36,7 @@ import { StatementScreen, type StatementState } from '../screens/StatementScreen
 import { useCadenceCapture } from '../signals/SignalsContext';
 import { digitsToMoney, haptic, normalizeDigits } from '../ui';
 import type { RootStackParamList } from './types';
+import { useHoldWhileDeciding } from './useHoldWhileDeciding';
 import { usePixOutcome } from './usePixOutcome';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
@@ -110,6 +111,7 @@ export function PixRecipientRoute({ navigation, route }: Props<'PixRecipient'>) 
 
 export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
   const { pix, client } = useServices();
+  const { t } = useI18n();
   const draft = pix.draft;
   const capture = useCadenceCapture('pix_amount');
   const [digits, setDigits] = useState(() =>
@@ -160,7 +162,23 @@ export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
         // The entry is finished: its cadence rides on this Pix's decision.
         capture.complete();
         pix.setAmount(digitsToMoney(digits));
-        navigation.navigate('PixReview');
+        if (!pix.replacesUnanswered) {
+          navigation.navigate('PixReview');
+          return;
+        }
+        // 5.7 Q11: an earlier send has no answer and may have gone through; this different
+        // Pix would replace it. Ask first; "Conferir" opens the statement.
+        Alert.alert(t('pix.pending.replace.title'), t('pix.pending.replace.body'), [
+          {
+            text: t('pix.pending.replace.cancel'),
+            style: 'cancel',
+            onPress: () => navigation.navigate('Statement'),
+          },
+          {
+            text: t('pix.pending.replace.confirm'),
+            onPress: () => navigation.navigate('PixReview'),
+          },
+        ]);
       }}
     />
   );
@@ -183,7 +201,8 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
     if (!draft?.amount) home(navigation);
   }, [draft, navigation]);
   const locked = notice.kind === 'unconfirmed';
-  useEffect(() => navigation.setOptions({ gestureEnabled: !locked }), [locked, navigation]);
+  // 5.7 Q8: no swipe and no Android back while the send is in flight or has no answer.
+  useHoldWhileDeciding(navigation, busy || locked);
   if (!draft?.amount) return null;
   return (
     <PixReviewScreen

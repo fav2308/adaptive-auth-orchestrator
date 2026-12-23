@@ -363,6 +363,8 @@ around them. Steps 5.2 to 5.9 implement it.
   `protection_mode`. `SECURITY_FLOOR_APPLIED` is not in `protection_mode`: it is the normal
   floor of an event type (every binding, a high-value Pix) and the other codes explain it.
   A binding is `new_device` unless `protection_mode` or `recent_change` applies.
+  Since 5.7b (PM Q9) a seventh category, `security_floor`, covers a decision whose only code
+  is `SECURITY_FLOOR_APPLIED` (outside a binding, which stays `new_device`).
 - **Pix outcomes at the bank.** A step-up books only after the challenge passes; a failed
   Pix challenge is a deny (the design showed review). A review holds the amount
   (`pix_hold`) and the bank polls `/v1/decisions/{event_id}/review`: released books it,
@@ -592,6 +594,30 @@ around them. Steps 5.2 to 5.9 implement it.
     Follow-up.
   - Q11: before a different Pix replaces an unanswered send, warn the person that the first
     one may have gone through. Follow-up.
+
+## Implementation notes (5.7b, PM follow-ups of 2026-12-23)
+- **Q8, back while deciding:** on PIX-12, while "Enviar Pix" is in flight or its send has no
+  answer, the iOS swipe is off and Android back is swallowed (`useHoldWhileDeciding`). The
+  manual "Tentar de novo" resends the same key; no automatic re-query. The explicit close
+  still goes Home, and the same draft resumes its key.
+- **Q9, the floor alone:** the bank maps a decision whose only code is
+  `SECURITY_FLOOR_APPLIED` to `why_category = security_floor` (a binding stays
+  `new_device`; any other code wins as before; the other six categories are unchanged). The
+  challenge shell shows `common.why.security_floor`; a deny shows PIX-24 `floor`
+  (`pix.denied.floor.*`): calm (no red, no error haptic), no separate "Seu dinheiro continua
+  na sua conta." (the body says it), no "Tentar de novo", only "Falar com a gente" (no "Não
+  fui eu"). A failed challenge stays C. Unknown categories still read as `protection_mode`.
+  PM decision (same day): the sentence must hold under any policy, not only `policy-v5`, so
+  it reads "Esta é uma confirmação de rotina para este Pix." / "This is a routine
+  confirmation for this Pix." Outside a Pix (a login challenge) the app keeps the
+  `protection_mode` sentence for this category, since the copy names a Pix.
+- **Q11, replacing an unanswered send:** after PIX-10 "Continuar", a draft with a different
+  recipient or amount than a send still without an answer opens the `pix.pending.replace.*`
+  dialog: "Fazer o novo Pix" opens PIX-12 (which replaces the pending send under a new key),
+  "Conferir o Pix anterior" opens the statement. The same recipient and amount resume the
+  pending key without a dialog.
+- **Q10, release note:** a released held Pix without `released_at` shows
+  `pix.held.released_note` ("Liberado depois da análise.") as a visible line on PIX-21.
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

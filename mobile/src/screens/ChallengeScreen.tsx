@@ -139,7 +139,7 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
         {t(title)}
       </Text>
       <Text color="text2" testID="challenge-why">
-        {t(whyKey(challenge.why_category))}
+        {t(whyKey(challenge.why_category, { pix: origin === 'pix' }))}
       </Text>
       {kind === 'selfie' ? <Text color="text2">{t('chal.selfie.body')}</Text> : null}
       {switchKey ? <Banner variant="info" title={t(switchKey)} /> : null}
@@ -179,7 +179,7 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
         <View style={{ gap: space[2] }} testID="why-sheet">
           <Text color="text2">{t('chal.why_sheet.body')}</Text>
           <Text variant="bodyStrong">{t('chal.why_sheet.this_time')}</Text>
-          <Text color="text2">{t(whyKey(challenge.why_category))}</Text>
+          <Text color="text2">{t(whyKey(challenge.why_category, { pix: origin === 'pix' }))}</Text>
         </View>
       ) : null}
     </Screen>

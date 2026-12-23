@@ -44,7 +44,7 @@ and never accusatory**. It talks to you, not at you.
 **Do**
 - Use "você". Short sentences. Put the action first ("Confirme pelo seu rosto", not "É
   necessário que seja realizada uma confirmação").
-- Say **why** a check appears in one sentence (the six `common.why.*` categories), **what** to
+- Say **why** a check appears in one sentence (the `common.why.*` categories), **what** to
   do, and **what happens next**.
 - On every stop, say **whether the money moved** (it did not), **what the person can do now**,
   and **how to reach help**.
@@ -114,7 +114,7 @@ Structure, always in this order:
    ends by saying it is not the customer's fault: "Não quer dizer que você fez algo errado."
 5. Attempts left appear **only after** a wrong attempt (Q-H2), with ICU plurals.
 
-The six categories (final):
+The categories (six final, plus `security_floor` added on 2026-12-23):
 
 | Key | pt-BR | en-US |
 |---|---|---|
@@ -124,6 +124,13 @@ The six categories (final):
 | `common.why.recent_change` | Houve uma mudança recente na sua linha de celular ou no seu cadastro. | There was a recent change to your phone line or account details. |
 | `common.why.new_account` | Nos primeiros 30 dias da conta, Pix que somam mais de R$ 3.000 em 24 horas passam por uma análise rápida. | In your account’s first 30 days, Pix transfers adding up to more than R$3,000 in 24 hours get a quick review. |
 | `common.why.protection_mode` | Por precaução, estamos fazendo uma checagem a mais agora. | As a precaution, we’re adding an extra check right now. |
+| `common.why.security_floor` | Esta é uma confirmação de rotina para este Pix. | This is a routine confirmation for this Pix. |
+
+`security_floor` (ADR-0052 5.7, PM Q9) covers a step-up or deny caused only by the security
+floor on an ordinary Pix. It is routine on purpose: it does not say "agora" or "por
+precaução", so it does not suggest that a retry would go differently. The floor-only deny uses
+`pix.denied.floor.*`, which points to help instead of "Tentar de novo". The PM asked
+(2026-12-23) for wording that holds under any policy: "para este Pix", not "em todo Pix".
 
 `high_value` was widened from "Pix de valor mais alto" to "Operações" so it also works on
 credit. `new_account` states the actual rule instead of "um limite", because the rule is a

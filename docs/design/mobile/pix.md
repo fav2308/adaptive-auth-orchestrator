@@ -147,6 +147,13 @@ send (button disabled, same idempotency key).
 must never appear: the app re-queries the same idempotency key and shows the real outcome; if
 still unknown after 30 s: "Ainda estamos confirmando. Seu Pix não será enviado duas vezes."
 and the status moves to the statement as "Confirmando"); offline (button disabled).
+**Back while deciding (ADR-0052 5.7b, Q8):** while the send is in flight or has no answer,
+the iOS swipe is off and Android back does nothing; "Tentar de novo" resends the same key.
+**Replacing an unanswered send (Q11):** if the person comes back from PIX-10 with a
+*different* recipient or amount while an earlier send still has no answer, a dialog asks
+first: `pix.pending.replace.title` / `.body`; "Fazer o novo Pix" (`.confirm`) opens PIX-12 for
+the new Pix (the pending send is replaced), "Conferir o Pix anterior" (`.cancel`) opens the
+statement. The same recipient and amount resume the pending send without a dialog.
 
 | Key | Draft pt-BR |
 |---|---|
@@ -155,6 +162,10 @@ and the status moves to the statement as "Confirmando"); offline (button disable
 | `pix.review.scam_note` | A Orla nunca pede para você fazer um Pix "de teste" ou "para proteger sua conta". |
 | `pix.review.cta` | Enviar Pix |
 | `pix.review.still_confirming` | Ainda estamos confirmando. Seu Pix não será enviado duas vezes. |
+| `pix.pending.replace.title` | Começar um novo Pix? |
+| `pix.pending.replace.body` | Ainda não temos a resposta do Pix anterior, e ele pode já ter sido enviado. Confira seu extrato antes de fazer outro. |
+| `pix.pending.replace.confirm` | Fazer o novo Pix |
+| `pix.pending.replace.cancel` | Conferir o Pix anterior |
 
 ## PIX-21 Sent
 Check draws once (480 ms; static with reduced motion), `success` haptic, "Pix enviado",
@@ -172,7 +183,7 @@ da análise, às {time}." No back gesture (close goes Home).
 Challenge screens from [challenges.md](challenges.md), with the Pix context strip on top
 ("Pix de R$ 1.250,00 para João S.") so the customer always knows what they confirm. Why
 sentence by category (README). Typical: `common.why.high_value`, `common.why.new_device`,
-`common.why.new_place`, `common.why.recent_change` (SIM). Cancel → CHL-23 → back to PIX-12,
+`common.why.new_place`, `common.why.recent_change` (SIM). The floor alone: `common.why.security_floor`. Cancel → CHL-23 → back to PIX-12,
 nothing sent.
 
 | Key | Draft pt-BR |
@@ -188,10 +199,11 @@ Built on CHL-20. Always: "Seu dinheiro continua na sua conta." Variants:
 
 | Variant | Cause | Title | Body | Next steps |
 |---|---|---|---|---|
-| A | Deny by score or security floor | Não conseguimos enviar este Pix | Por segurança, ele não foi feito. Seu dinheiro continua na sua conta. | Falar com a gente; "Não fui eu" (SEC-30); Voltar ao início |
+| A | Deny by score (or a floor with other reasons) | Não conseguimos enviar este Pix | Por segurança, ele não foi feito. Seu dinheiro continua na sua conta. | Falar com a gente; "Não fui eu" (SEC-30); Voltar ao início |
 | B | High-value Pix with signals unavailable (protection mode), or the bank could not reach the orchestrator (ADR-0052 q1) | Não conseguimos enviar agora | Estamos com uma checagem a mais por precaução. Tente de novo em alguns minutos. | Tentar de novo (new decision); Voltar |
 | C | Challenge failed / expired, or review verdict denied | Este Pix não foi enviado | Não foi possível confirmar a operação. O valor continua no seu saldo. | Tentar de novo; Falar com a gente |
 | D | Held Pix expired (`PIX_REVIEW_EXPIRED`) | O tempo da análise acabou | Por segurança, o Pix não foi enviado. O valor voltou para o seu saldo e você pode tentar de novo. | Tentar de novo; Falar com a gente |
+| Floor | Deny whose only reason is the security floor (`why_category = security_floor`, ADR-0052 5.7b Q9) | Não conseguimos concluir este Pix | Por segurança, este Pix não foi feito. Seu dinheiro continua na sua conta. Se você precisa fazer este Pix, fale com a gente. | Falar com a gente; Voltar ao início (no "Tentar de novo", no "Não fui eu"; no separate money-safe line, the body says it; calm: no red, no haptic) |
 
 No reason codes, no "fraude". `error` haptic once (none for B: it is not the customer's fault
 and not an alarm). Variant A offers "Precisa de ajuda agora?" chat.
@@ -204,6 +216,8 @@ and not an alarm). Variant A offers "Precisa de ajuda agora?" chat.
 | `pix.denied.c.title` | Este Pix não foi enviado |
 | `pix.denied.d.title` | O tempo da análise acabou |
 | `pix.denied.d.body` | Por segurança, o Pix não foi enviado. O valor voltou para o seu saldo e você pode tentar de novo. |
+| `pix.denied.floor.title` | Não conseguimos concluir este Pix |
+| `pix.denied.floor.body` | Por segurança, este Pix não foi feito. Seu dinheiro continua na sua conta. Se você precisa fazer este Pix, fale com a gente. |
 | `pix.denied.money_safe` | Seu dinheiro continua na sua conta. |
 
 ## PIX-25 Held for review (with deadline)
@@ -256,6 +270,7 @@ vague "em breve". Deadline from the decision (`review_deadline`): 30 min by day,
 | `pix.held.notify` | Avisamos por notificação quando terminar. |
 | `pix.held.cancel` | Cancelar este Pix |
 | `pix.held.offline` | Sem conexão. A análise continua e avisamos quando terminar. |
+| `pix.held.released_note` | Liberado depois da análise. (PIX-21 when the bank sends no release time) |
 
 ## PIX-30 Receipt
 SummaryCard + ID da transação (mono, copy), Data e hora, Autenticação (synthetic). **Diagonal

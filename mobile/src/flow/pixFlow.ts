@@ -29,11 +29,13 @@ import { periodAt, type Period } from '../pix/period';
 import type { AppSignalsBuilder, DemoScenario } from '../signals/appSignals';
 
 /**
- * PIX-24 variants: A deny by score or floor; B protection mode, or no decision at all (the bank
- * could not reach the orchestrator); C challenge failed or expired, or the review said no;
- * D the review ran out of time. `limit` and `funds`: the money no longer fit at booking.
+ * PIX-24 variants: A deny by score (or a floor with other reasons); B protection mode, or no
+ * decision at all (the bank could not reach the orchestrator); C challenge failed or expired,
+ * or the review said no; D the review ran out of time. `floor`: the security floor was the only
+ * reason (5.7 Q9), neutral and without a retry. `limit` and `funds`: the money no longer fit
+ * at booking.
  */
-export type PixDeniedVariant = 'a' | 'b' | 'c' | 'd' | 'limit' | 'funds';
+export type PixDeniedVariant = 'a' | 'b' | 'c' | 'd' | 'floor' | 'limit' | 'funds';
 
 export type PixOutcome =
   | { kind: 'sent'; operation: Operation; released: boolean }
@@ -101,6 +103,8 @@ export function deniedVariant(
   if (challengeStatus === 'failed' || challengeStatus === 'expired') return 'c';
   // No decision (the bank could not reach the orchestrator) also comes as protection mode.
   if (why === 'protection_mode') return 'b';
+  // Only the routine floor: a retry would be denied again, so no "Tentar de novo" (5.7 Q9).
+  if (why === 'security_floor') return 'floor';
   return 'a';
 }
 
@@ -179,6 +183,19 @@ export class PixFlow {
    */
   get awaitingAnswer(): boolean {
     return this.unanswered && this.pending !== null && this.matches(this.pending);
+  }
+
+  /**
+   * A different draft (recipient or amount) while an earlier send has no answer: opening its
+   * review would replace that send, which may have gone through. The app asks first (5.7 Q11).
+   */
+  get replacesUnanswered(): boolean {
+    return (
+      this.unanswered &&
+      this.pending !== null &&
+      Boolean(this.draftValue?.amount) &&
+      !this.matches(this.pending)
+    );
   }
 
   /** Recipients of this app session (memory only; never the phone's contacts, Q-P5). */

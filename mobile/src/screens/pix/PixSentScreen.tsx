@@ -68,8 +68,8 @@ export function PixSentScreen({
         <Text color="text2" testID="released-note">
           {operation.released_at
             ? t('pix.sent.released_note', { time: formatTime(operation.released_at, locale) })
-            : // No release time from the bank: never a made-up one (QA 5.7 m6).
-              t('a11y.pix.held_result_released')}
+            : // No release time from the bank: never a made-up one (QA 5.7 m6, 5.7 Q10).
+              t('pix.held.released_note')}
         </Text>
       ) : null}
     </Screen>

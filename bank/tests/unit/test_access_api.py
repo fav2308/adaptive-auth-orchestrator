@@ -39,7 +39,9 @@ def test_open_account_with_face_then_set_password_and_log_in(bank: Bank) -> None
     answer = _open(bank, install).json()
     assert answer["status"] == "challenge_required"
     assert answer["challenge"]["factor"] == "face_bureau_match"
-    assert answer["why_category"] == "protection_mode"
+    # The floor alone is its own category (ADR-0052 5.7b, Q9); the app shows the
+    # protection_mode sentence for it outside a Pix.
+    assert answer["why_category"] == "security_floor"
     flow = answer["flow_token"]
     challenge = answer["challenge"]["challenge_id"]
     # The decision went out as a profile change of the identity's future customer number.

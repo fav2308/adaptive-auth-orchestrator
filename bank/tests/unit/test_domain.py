@@ -197,6 +197,11 @@ def test_the_bank_guards_scenarios_and_freshness() -> None:
         (["FRAUD_FLAGS", "KYC_REJECTED"], WhyCategory.PROTECTION_MODE),
         (["HIGH_VALUE", "DEVICE_NEW"], WhyCategory.NEW_DEVICE),
         ([], WhyCategory.PROTECTION_MODE),
+        (["SECURITY_FLOOR_APPLIED"], WhyCategory.SECURITY_FLOOR),
+        (["SECURITY_FLOOR_APPLIED", "HIGH_VALUE"], WhyCategory.HIGH_VALUE),
+        (["SECURITY_FLOOR_APPLIED", "DEGRADED_SIGNALS"], WhyCategory.PROTECTION_MODE),
+        (["SECURITY_FLOOR_APPLIED", "UNKNOWN_CODE"], WhyCategory.PROTECTION_MODE),
+        (["SECURITY_FLOOR_DENY"], WhyCategory.PROTECTION_MODE),
     ],
 )
 def test_reason_codes_map_to_one_customer_safe_category(
@@ -210,6 +215,7 @@ def test_a_binding_is_explained_as_a_new_device_unless_degraded_or_changed() -> 
     assert why_category(["HIGH_VALUE"], binding=True) is WhyCategory.NEW_DEVICE
     assert why_category(["DEGRADED_SIGNALS"], binding=True) is WhyCategory.PROTECTION_MODE
     assert why_category(["SIM_CHANGED_RECENTLY"], binding=True) is WhyCategory.RECENT_CHANGE
+    assert why_category(["SECURITY_FLOOR_APPLIED"], binding=True) is WhyCategory.NEW_DEVICE
 
 
 def test_switch_reasons_hide_the_codes() -> None:
