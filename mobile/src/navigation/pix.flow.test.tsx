@@ -732,6 +732,91 @@ describe('Pix follow-ups (ADR-0052 5.7 Q8, Q9, Q11)', () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
+  /** A bank whose `POST /v1/pix` waits until the test releases it. */
+  function gatedBank(reply: () => { status: number; body?: unknown }) {
+    const bank = bankWith();
+    bank.on('POST /v1/pix', reply);
+    const gates: (() => void)[] = [];
+    const impl: typeof fetch = async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/v1/pix')) {
+        await new Promise<void>((resolve) => gates.push(resolve));
+      }
+      return bank.impl(input, init);
+    };
+    return { bank: { ...bank, impl }, release: () => gates.shift()?.() };
+  }
+
+  it('"X" while the send is in flight goes Home; a reopened same draft joins that send', async () => {
+    const { bank, release } = gatedBank(() => ({
+      status: 200,
+      body: { status: 'completed', operation: OP },
+    }));
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    const close = screen.getByRole('button', { name: 'Fechar' });
+    expect(close).toBeEnabled();
+    await fireEvent.press(close);
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    // The same Pix again while the first send still runs: "Enviar Pix" joins it.
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await act(async () => release());
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    expect(bank.keys('POST /v1/pix')).toHaveLength(1);
+  });
+
+  it('a late answer after "X" navigates nowhere; the same draft then resumes its key', async () => {
+    let n = 0;
+    const { bank, release } = gatedBank(() =>
+      ++n === 1
+        ? { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } }
+        : { status: 200, body: { status: 'completed', operation: OP } },
+    );
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    await act(async () => release());
+    // No answer came: Home stays, no review or error pops up.
+    expect(screen.getByTestId('home')).toBeTruthy();
+    expect(screen.queryByTestId('pix-review')).toBeNull();
+    await toReview('15000');
+    expect(screen.getByTestId('unconfirmed')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await act(async () => release());
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a late "sent" after "X" does not open the sent screen over Home', async () => {
+    const { bank, release } = gatedBank(() => ({
+      status: 200,
+      body: { status: 'completed', operation: OP },
+    }));
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    await screen.findByTestId('home');
+    await act(async () => release());
+    expect(screen.getByTestId('home')).toBeTruthy();
+    expect(screen.queryByTestId('pix-sent')).toBeNull();
+  });
+
   it('Q9: a floor-only step-up gets the routine sentence; a floor-only deny the floor variant', async () => {
     const bank = bankWith({
       'POST /v1/pix': {

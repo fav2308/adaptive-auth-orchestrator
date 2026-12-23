@@ -103,7 +103,8 @@ export function PixReviewScreen({
         </>
       }
     >
-      <CloseButton onPress={onClose} disabled={busy} />
+      {/* Enabled while deciding (PM, QA 5.7b m1): closing cancels nothing, the send goes on. */}
+      <CloseButton onPress={onClose} />
       <Text variant="title1" accessibilityRole="header">
         {t('pix.review.title')}
       </Text>

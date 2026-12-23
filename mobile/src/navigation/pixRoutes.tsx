@@ -193,6 +193,15 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
   const [busy, setBusy] = useState(false);
   // A second tap delivered before the re-render still sees busy = false: a ref does not.
   const sending = useRef(false);
+  // "X" stays enabled while deciding (PM, QA 5.7b m1): an answer that comes after the review
+  // closed navigates nowhere; the send is kept and the same draft resumes (or joins) it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // A send that got no answer is resent with the same key, even after leaving this screen.
   const [notice, setNotice] = useState<ReviewNotice>(() =>
     pix.awaitingAnswer ? { kind: 'unconfirmed' } : { kind: 'none' },
@@ -223,6 +232,7 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
         setNotice({ kind: 'none' });
         try {
           const outcome = await pix.confirm();
+          if (!mounted.current) return;
           setNotice(go(outcome) ?? { kind: 'none' });
         } finally {
           sending.current = false;

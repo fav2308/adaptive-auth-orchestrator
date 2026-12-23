@@ -168,6 +168,8 @@ export class PixFlow {
   private replaced: PendingSend | null = null;
   /** The confirm in flight: a second tap waits for it instead of sending again (QA 5.7 B1). */
   private inflight: Promise<PixOutcome> | null = null;
+  /** The send the confirm in flight is making (the review may be closed meanwhile, 5.7b). */
+  private inflightSend: PendingSend | null = null;
   /** The last challenge relay call, for "Tentar de novo" with the same key. */
   private last: (() => Promise<PixOutcome>) | null = null;
   private recentList: RecentRecipient[] = [];
@@ -196,7 +198,7 @@ export class PixFlow {
    * review would replace that send, which may have gone through. The app asks first (5.7 Q11).
    */
   get replacesUnanswered(): boolean {
-    const earlier = this.replaced ?? (this.unanswered ? this.pending : null);
+    const earlier = this.replaced ?? this.inflightSend ?? (this.unanswered ? this.pending : null);
     return earlier !== null && Boolean(this.draftValue?.amount) && !this.matches(earlier);
   }
 
@@ -263,8 +265,16 @@ export class PixFlow {
    * flight returns that one's promise: never a second send.
    */
   confirm(): Promise<PixOutcome> {
-    if (this.inflight) return this.inflight;
     const draft = this.draftValue;
+    if (this.inflight) {
+      // The same Pix (also from a review reopened after "X", 5.7b): join it, never a second send.
+      if (!draft?.amount || !this.inflightSend || this.matches(this.inflightSend)) {
+        return this.inflight;
+      }
+      // A different Pix while the closed review's send is still running: it goes after that
+      // one has an answer (or none), so the first send is resumed or parked, never lost.
+      return this.inflight.then(() => this.confirm());
+    }
     if (!draft?.amount) return Promise.resolve(invalid());
     this.openReview();
     const pending = this.pending!;
@@ -280,8 +290,10 @@ export class PixFlow {
         return this.sendError(error, pending);
       } finally {
         this.inflight = null;
+        this.inflightSend = null;
       }
     };
+    this.inflightSend = pending;
     this.inflight = run();
     return this.inflight;
   }

@@ -279,6 +279,39 @@ describe('PixFlow: one Idempotency-Key per confirm', () => {
     expect(flow.replacesUnanswered).toBe(false);
   });
 
+  it("a different Pix while a closed review's send runs waits for it, then its own key (5.7b)", async () => {
+    let releaseFirst: () => void = () => undefined;
+    const { flow, pixCalls } = setup([
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    const firstDone = new Promise<void>((r) => (releaseFirst = r));
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    const first = flow.confirm().finally(releaseFirst);
+    // "X", then a different Pix: the dialog would ask, the first send is still running.
+    flow.start();
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('20.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    const second = flow.confirm();
+    expect(second).not.toBe(first);
+    expect(await first).toEqual({ kind: 'unconfirmed' });
+    await firstDone;
+    expect(await second).toMatchObject({ kind: 'sent' });
+    expect(pixCalls()[1]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+    // B reached the bank: the first is given up; the same draft again is a new Pix.
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false);
+    await flow.confirm();
+    expect(new Set(pixCalls().map((c) => c.headers['Idempotency-Key'])).size).toBe(3);
+  });
+
   it('QA 5.7b M1: the replaced send is parked until the new Pix may have reached the bank', async () => {
     const { flow, pixCalls } = setup([
       new Error('offline'), // A: no answer

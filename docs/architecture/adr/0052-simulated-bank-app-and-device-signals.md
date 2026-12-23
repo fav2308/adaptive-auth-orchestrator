@@ -613,9 +613,11 @@ around them. Steps 5.2 to 5.9 implement it.
   `protection_mode` sentence for this category, since the copy names a Pix.
 - **Q11, replacing an unanswered send:** after PIX-10 "Continuar", a draft with a different
   recipient or amount than a send still without an answer opens the `pix.pending.replace.*`
-  dialog: "Fazer o novo Pix" opens PIX-12 (which replaces the pending send under a new key),
-  "Conferir o Pix anterior" opens the statement. The same recipient and amount resume the
-  pending key without a dialog.
+  dialog: "Fazer o novo Pix" opens PIX-12 for the new Pix under its own key, "Conferir o Pix
+  anterior" opens the statement. The same recipient and amount resume the pending key without
+  a dialog. After QA 5.7b M1 the pending send is parked, not dropped, until the new Pix may
+  have reached the bank, so going back to the first Pix before sending the new one still
+  resumes its key.
 - **Q10, release note:** a released held Pix without `released_at` shows
   `pix.held.released_note` ("Liberado depois da análise.") as a visible line on PIX-21.
 - **PM decisions on the 5.7b points (2026-12-23):**
@@ -625,6 +627,10 @@ around them. Steps 5.2 to 5.9 implement it.
   - The floor deny is calm (no red, no error haptic). Approved.
   - While a send has no answer, the close button still goes Home and keeps the pending send;
     only the swipe and Android back are blocked. Approved.
+  - The close button also stays enabled while a send is in flight (QA 5.7b m1): closing
+    cancels nothing, an answer that comes after it navigates nowhere, and the same Pix made
+    again joins or resumes that send under the same key (the swipe and Android back stay
+    blocked while deciding).
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

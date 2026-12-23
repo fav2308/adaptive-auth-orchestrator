@@ -149,11 +149,14 @@ still unknown after 30 s: "Ainda estamos confirmando. Seu Pix não será enviado
 and the status moves to the statement as "Confirmando"); offline (button disabled).
 **Back while deciding (ADR-0052 5.7b, Q8):** while the send is in flight or has no answer,
 the iOS swipe is off and Android back does nothing; "Tentar de novo" resends the same key.
+**Close while deciding (PM, QA 5.7b m1):** "✕" stays enabled, also while the send is in
+flight; it goes Home and cancels nothing. A late answer navigates nowhere; making the same Pix
+again joins or resumes that send under the same key.
 **Replacing an unanswered send (Q11):** if the person comes back from PIX-10 with a
 *different* recipient or amount while an earlier send still has no answer, a dialog asks
 first: `pix.pending.replace.title` / `.body`; "Fazer o novo Pix" (`.confirm`) opens PIX-12 for
-the new Pix (the pending send is replaced), "Conferir o Pix anterior" (`.cancel`) opens the
-statement. The same recipient and amount resume the pending send without a dialog.
+the new Pix (the pending send is replaced once the new one is sent), "Conferir o Pix anterior"
+(`.cancel`) opens the statement. The same recipient and amount resume the pending send without a dialog.
 
 | Key | Draft pt-BR |
 |---|---|
