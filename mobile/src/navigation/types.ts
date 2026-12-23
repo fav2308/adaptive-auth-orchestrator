@@ -15,4 +15,15 @@ export type RootStackParamList = {
   Review: undefined;
   Bound: undefined;
   Home: undefined;
+  /** ONB-02, once per install, before anything is read. */
+  Privacy: undefined;
+  /** ONB-11 and ONB-12, after the first login or binding on this install. */
+  PermissionLocation: undefined;
+  PermissionRhythm: undefined;
+  /** SEC-40: what we read, the switches and the last payload. */
+  Signals: undefined;
+  /** DEMO-01, only when the bank reports demo mode. */
+  DemoPanel: undefined;
 };
+
+export type StartRoute = 'Welcome' | 'CustomerPicker' | 'Password';

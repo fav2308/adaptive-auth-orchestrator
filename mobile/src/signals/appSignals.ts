@@ -1,10 +1,10 @@
 /**
  * `app-signals-v1` (ADR-0052 §2): the only derived signals that may leave the phone.
  *
- * Step 5.5 sends none (the field is omitted). Step 5.6 plugs real sensors and the demo
- * scenario panel in behind `AppSignalsBuilder`. Anything outside this shape (`lat`, `ssid`,
- * `keys`, ...) is refused by the bank with 422 INVALID_APP_SIGNALS, and `assertAllowedSignals`
- * refuses it here first.
+ * `DeviceSignalsBuilder` (builder.ts) fills it from the sensors or a demo scenario, and
+ * `validateAppSignals` (schema.ts) checks it against the server's model before it is sent.
+ * Anything outside this shape (`lat`, `ssid`, `keys`, ...) is refused by the bank with
+ * 422 INVALID_APP_SIGNALS, and `assertAllowedSignals` refuses it here first.
  */
 export const SCHEMA_VERSION = 'app-signals-v1' as const;
 
@@ -60,10 +60,10 @@ export type SignalFlow = 'login' | 'binding' | 'onboarding' | 'pix' | 'credit';
 export interface AppSignalsBuilder {
   /** The signals for one user action, or `null` to send none. Built once per action, so a
    * retry with the same Idempotency-Key resends the exact same body. */
-  build(flow: SignalFlow): Promise<AppSignalsV1 | null>;
+  build(flow: SignalFlow, scenarioOverride?: { id: DemoScenario }): Promise<AppSignalsV1 | null>;
 }
 
-/** Step 5.5: no signals leave the phone yet. */
+/** Sends none (the field is omitted): tests and tools that need no signals. */
 export const noSignals: AppSignalsBuilder = {
   build: async () => null,
 };

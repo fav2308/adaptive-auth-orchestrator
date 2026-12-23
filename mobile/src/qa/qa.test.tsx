@@ -13,7 +13,7 @@ import { AuthFlow } from '../flow/authFlow';
 import { Root } from '../Root';
 import { noSignals } from '../signals/appSignals';
 import { fakeBank } from '../test/bank';
-import { MemoryStore, nodeCrypto, uuidSequence } from '../test/fakes';
+import { MemoryStore, nodeCrypto, seedOnboarded, uuidSequence } from '../test/fakes';
 
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 
@@ -47,6 +47,7 @@ async function start(bank: ReturnType<typeof fakeBank>, store: MemoryStore) {
     crypto: nodeCrypto,
     fetchImpl: bank.impl,
   });
+  await seedOnboarded(store);
   await render(<Root deps={deps} />);
 }
 

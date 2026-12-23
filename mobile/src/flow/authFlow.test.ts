@@ -48,6 +48,8 @@ function setup(replies: Parameters<typeof scriptedFetch>[0], signals?: AppSignal
     credential: CREDENTIAL,
     uuid: uuidSequence(),
     signals: signals ?? { build: async () => null },
+    // The fixtures' signals are collected at 12:00:00Z: the bank's clock is just after.
+    now: () => Date.parse('2026-12-23T12:00:30Z'),
     onSession: (s) => {
       remembered.push(s.handle);
     },
@@ -138,7 +140,7 @@ describe('login', () => {
     expect(await flow.retryLast()).toMatchObject({ kind: 'home' });
     expect(key(1)).toBe(key(0));
     expect(key(2)).toBe(key(0));
-    expect(calls[2]!.body).toBe(calls[0]!.body);
+    expect(calls[1]!.body).toBe(calls[0]!.body);
     await flow.login('marina', '2468');
     expect(key(3)).not.toBe(key(0));
   });
@@ -227,6 +229,106 @@ describe('binding', () => {
     expect(await flow.bind('marina', '2468')).toEqual({ kind: 'replace_device', devices });
     expect(await flow.bind('marina', '2468', 'b1')).toEqual({ kind: 'unavailable' });
     expect(body(1).replace_binding_id).toBe('b1');
+  });
+});
+
+describe('bad or stale signals never fail the request (ADR-0052 §5)', () => {
+  const SIGNALS = {
+    schema_version: 'app-signals-v1' as const,
+    source: 'device' as const,
+    collected_at: '2026-12-23T12:00:00.000Z',
+  };
+  const signals = { build: async () => SIGNALS };
+  const OK = { status: 200, body: { status: 'completed', session: SESSION } };
+
+  it('a 422 INVALID_APP_SIGNALS is sent once more without them, under a new key', async () => {
+    const { flow, body, key, calls } = setup([err(422, 'INVALID_APP_SIGNALS'), OK], signals);
+    expect((await flow.login('marina', '2468')).kind).toBe('home');
+    expect(calls).toHaveLength(2);
+    expect(body(0).app_signals).toEqual(SIGNALS);
+    expect(body(1)).not.toHaveProperty('app_signals');
+    expect(body(1).password).toBe('2468');
+    expect(key(1)).not.toBe(key(0));
+  });
+
+  it('only once: a second 422 is an error, and a 422 without signals is not retried', async () => {
+    const twice = setup(
+      [err(422, 'INVALID_APP_SIGNALS'), err(422, 'INVALID_APP_SIGNALS')],
+      signals,
+    );
+    expect((await twice.flow.bind('marina', '2468')).kind).toBe('error');
+    expect(twice.calls).toHaveLength(2);
+    const bare = setup([err(422, 'INVALID_APP_SIGNALS')]);
+    expect((await bare.flow.login('marina', '2468')).kind).toBe('error');
+    expect(bare.calls).toHaveLength(1);
+  });
+
+  it('a 503 retried after the signals went stale drops them, under a new key', async () => {
+    let now = Date.parse('2026-12-23T12:00:30Z');
+    const { impl, calls } = scriptedFetch([
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      OK,
+    ]);
+    const client = new BankClient({
+      baseUrl: 'http://bank',
+      session: new SessionManager(() => 0),
+      fetchImpl: impl,
+      maxAttempts: 1,
+      sleep: async () => {},
+    });
+    const flow = new AuthFlow({
+      client,
+      credential: CREDENTIAL,
+      uuid: uuidSequence(),
+      signals,
+      now: () => now,
+    });
+    expect((await flow.login('marina', '2468')).kind).toBe('unavailable');
+    // A quick retry: same key, same body.
+    expect((await flow.retryLast()).kind).toBe('unavailable');
+    expect(calls[1]!.headers['Idempotency-Key']).toBe(calls[0]!.headers['Idempotency-Key']);
+    expect(calls[1]!.body).toBe(calls[0]!.body);
+    // Five minutes later the signals would be refused: they are dropped, with a new key.
+    now += 5 * 60 * 1000;
+    expect((await flow.retryLast()).kind).toBe('home');
+    expect(JSON.parse(calls[2]!.body!)).not.toHaveProperty('app_signals');
+    expect(calls[2]!.headers['Idempotency-Key']).not.toBe(calls[0]!.headers['Idempotency-Key']);
+  });
+});
+
+describe('account opening (onboarding)', () => {
+  it('one profile_change with the onboarding signals, the secret once, and a key', async () => {
+    const build = jest.fn(async () => ({
+      schema_version: 'app-signals-v1' as const,
+      source: 'device' as const,
+      collected_at: '2026-12-23T12:00:00.000Z',
+      typing: null,
+    }));
+    const { flow, calls, body, key } = setup(
+      [{ status: 200, body: { status: 'completed', session: SESSION } }],
+      { build },
+    );
+    const outcome = await flow.openAccount('synth-01');
+    expect(build).toHaveBeenCalledWith('onboarding');
+    expect(calls[0]!.url).toBe('http://bank/v1/onboarding/accounts');
+    expect(body(0)).toEqual({
+      identity_id: 'synth-01',
+      install_id: CREDENTIAL.installId,
+      device_secret: CREDENTIAL.deviceSecret,
+      app_signals: await build.mock.results[0]!.value,
+    });
+    expect(key(0)).toBeTruthy();
+    expect(outcome).toMatchObject({ kind: 'home', origin: 'binding' });
+  });
+
+  it('an outage is an outcome', async () => {
+    const { flow } = setup([
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+    ]);
+    expect((await flow.openAccount('synth-02')).kind).toBe('unavailable');
+    expect(flow.lastKind).toBe('open_account');
   });
 });
 

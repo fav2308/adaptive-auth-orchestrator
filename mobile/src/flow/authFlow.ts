@@ -13,10 +13,14 @@ import type {
   BoundDevice,
   Challenge,
   LoginBody,
+  OpenAccountBody,
   WhyCategory,
 } from '../api/types';
 import type { DeviceCredential } from '../device/credential';
-import type { AppSignalsBuilder, SignalFlow } from '../signals/appSignals';
+import type { AppSignalsBuilder, AppSignalsV1, SignalFlow } from '../signals/appSignals';
+
+/** Signals older than this are dropped on a retry (the bank refuses them past 5 minutes). */
+export const SIGNALS_STALE_MS = 4.5 * 60 * 1000;
 
 export type Origin = 'login' | 'binding';
 
@@ -37,12 +41,14 @@ export interface AuthFlowDeps {
   credential: DeviceCredential;
   uuid: () => string;
   signals: AppSignalsBuilder;
+  /** The bank's clock as the phone best knows it (for the age of the signals). */
+  now?: () => number;
   /** Called with a new session, to remember the account on this install. */
   onSession?: (session: ActiveSession) => void | Promise<void>;
 }
 
 /** Which kind of call the last action was (a screen applies a retried outcome by it). */
-export type ActionKind = 'login' | 'bind' | 'dispatch' | 'attempt';
+export type ActionKind = 'login' | 'bind' | 'open_account' | 'dispatch' | 'attempt';
 
 /** Outcomes that end the flow: the last action (it may hold the password) is forgotten. */
 const FINAL: ReadonlySet<FlowOutcome['kind']> = new Set(['home', 'denied', 'review']);
@@ -84,21 +90,25 @@ export class AuthFlow {
       device_secret_sha256: this.deps.credential.deviceSecretSha256,
       ...(await this.signals('login')),
     };
-    const run = async (action: UserAction<LoginBody>, relogged: boolean): Promise<FlowOutcome> => {
+    const call = (a: UserAction<LoginBody>) => this.deps.client.login(a);
+    const run = async (
+      send: () => Promise<ActionResult>,
+      relogged: boolean,
+    ): Promise<FlowOutcome> => {
       try {
-        return await this.fromResult(await this.deps.client.login(action), 'login');
+        return await this.fromResult(await send(), 'login');
       } catch (error) {
         // A replayed login whose session has since ended: log in again with a new key, once.
         if (isApiError(error, 'SESSION_EXPIRED') && !relogged) {
-          const fresh = createAction(body, this.deps.uuid);
+          const fresh = this.signalled(body, call);
           this.last = { kind: 'login', run: () => run(fresh, true) };
           return run(fresh, true);
         }
         return this.fromError(error);
       }
     };
-    const action = createAction(body, this.deps.uuid);
-    return this.begin('login', () => run(action, false));
+    const send = this.signalled(body, call);
+    return this.begin('login', () => run(send, false));
   }
 
   async bind(handle: string, password: string, replaceBindingId?: string): Promise<FlowOutcome> {
@@ -110,9 +120,27 @@ export class AuthFlow {
       ...(replaceBindingId ? { replace_binding_id: replaceBindingId } : {}),
       ...(await this.signals('binding')),
     };
-    const action = createAction(body, this.deps.uuid);
+    const send = this.signalled(body, (a) => this.deps.client.bind(a));
     return this.begin('bind', () =>
-      this.guard(async () => this.fromResult(await this.deps.client.bind(action), 'binding')),
+      this.guard(async () => this.fromResult(await send(), 'binding')),
+    );
+  }
+
+  /**
+   * Open an account with a SYNTHETIC identity and bind this install: one `profile_change`
+   * decision with the onboarding signals (no typing: the password does not exist yet). The
+   * onboarding screens are not built yet; the call is ready for them.
+   */
+  async openAccount(identityId: string): Promise<FlowOutcome> {
+    const body: OpenAccountBody = {
+      identity_id: identityId,
+      install_id: this.deps.credential.installId,
+      device_secret: this.deps.credential.deviceSecret,
+      ...(await this.signals('onboarding')),
+    };
+    const send = this.signalled(body, (a) => this.deps.client.openAccount(a));
+    return this.begin('open_account', () =>
+      this.guard(async () => this.fromResult(await send(), 'binding')),
     );
   }
 
@@ -141,6 +169,41 @@ export class AuthFlow {
         ),
       ),
     );
+  }
+
+  /**
+   * One action that may carry `app_signals`. Bad or stale signals never fail the request
+   * (ADR-0052 §5): a 422 INVALID_APP_SIGNALS is sent once more without them, and a retry (the
+   * 503 screen) whose signals went stale drops them; both under a new Idempotency-Key, since
+   * the body changes. Otherwise a retry resends the same key and body.
+   */
+  private signalled<B extends { app_signals?: AppSignalsV1 }>(
+    body: B,
+    call: (action: UserAction<B>) => Promise<ActionResult>,
+  ): () => Promise<ActionResult> {
+    let current = createAction(body, this.deps.uuid);
+    const withoutSignals = () => {
+      const rest = { ...current.body };
+      delete rest.app_signals;
+      current = createAction(rest, this.deps.uuid);
+    };
+    return async () => {
+      const signals = current.body.app_signals;
+      if (signals && this.stale(signals)) withoutSignals();
+      try {
+        return await call(current);
+      } catch (error) {
+        if (!isApiError(error, 'INVALID_APP_SIGNALS') || !current.body.app_signals) throw error;
+        withoutSignals();
+        return call(current);
+      }
+    };
+  }
+
+  private stale(signals: AppSignalsV1): boolean {
+    const at = Date.parse(signals.collected_at);
+    const now = (this.deps.now ?? Date.now)();
+    return !(at >= now - SIGNALS_STALE_MS);
   }
 
   private async guard(call: () => Promise<FlowOutcome>): Promise<FlowOutcome> {

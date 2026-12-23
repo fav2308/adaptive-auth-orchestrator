@@ -426,6 +426,74 @@ around them. Steps 5.2 to 5.9 implement it.
      expo-secure-store to offer the unlock screen; "Não é você?" and "Sair" forget them.
   4. Sign-out on Home: default, a tertiary "Sair" with the switch-account confirmation.
 
+## Implementation notes (5.6, PM-approved 2026-12-23: all defaults, demo panel on by default)
+- **Expo Go modules added:** `expo-location`, `@react-native-community/netinfo`, `expo-device`,
+  `expo-application`, `expo-haptics`, `expo-clipboard` (all bundled in Expo Go SDK 58). Still no
+  native module of our own and no third-party SDK that sends data out.
+- **Sensors behind ports** (`mobile/src/signals/sensors.ts`). The ports hand raw readings to
+  `DeviceSignalsBuilder` only; it turns the fix into a 5-character geohash and the SSID into
+  HMAC-SHA256(install salt, SSID)[:16] at once and drops both. Nothing raw is returned, stored,
+  logged or sent; a test drives the whole app with a precise coordinate and an SSID and checks
+  every request body and console call.
+- **Client allowlist** (`schema.ts`): a mirror of the bank's and the orchestrator's model, same
+  keys, types, ranges and cross-field rules, plus freshness (5 min, 30 s skew). A section that
+  breaks it is sent as `null`; an invalid envelope sends no `app_signals` at all.
+- **Cadence:** intervals between text-length changes, each capped at the contract maximum
+  (5000 ms typing, 10000 ms touch) before the statistics, so the values always fit the range;
+  the latest 256 intervals; population standard deviation; fewer than 2 intervals (typing) or
+  2 taps (touch) is `null`. The password entry rides on the login and on the binding that
+  follows it (kept in memory up to 5 minutes). Touch counts every touch start on the app's
+  screens (timestamps only) since the last decision; the demo panel's own taps are dropped
+  however it closes (button, swipe down, Android back).
+- **Location:** when-in-use only, one fix per action (a last-known fix up to 2 minutes old,
+  else one low-accuracy fix with a 3 s timeout). Never asked and never read before ONB-11, even
+  when the OS already granted it (in Expo Go the grant can come from another project), so until
+  then `geo` is `{geohash: null, permission: "unavailable"}` and `wifi_hash` is `null`. Services off with permission granted is also
+  `unavailable`; a failed fix is `granted` with `geohash: null`.
+- **Consent order (as §7 requires):** ONB-02 once per install before anything is read
+  (installs from 5.5 see it at their next launch); nothing is measured until ONB-12 (typing and
+  touch need consent, ONB-12 shown and its switch on; the touch window restarts at each step);
+  no location or Wi-Fi hash before ONB-11. ONB-11 and ONB-12 come after the first login or binding on the
+  install (LOG-15). The switches (location, Wi-Fi hash, rhythm; on by default) live in
+  secure-store as booleans; SEC-40 changes them. The last payload is kept in memory only.
+- **Demo panel:** reachable (long-press 2 s on the mark, 7 taps on the version, an
+  accessibility action) only when the bank's `GET /v1/demo` answers and the build flag
+  `EXPO_PUBLIC_DEMO_PANEL` is not `0`. A stored scenario is never sent outside demo mode.
+  `travel` and `new_wifi` override `geo`/`network` with SYNTHETIC values; `sim_swap` only tags
+  (the orchestrator's directive does the rest, no bank endpoint is needed); `pix_burst` sends 5
+  real Pix of R$ 700.00 to a SYNTHETIC random key, 20 s apart, behind a `PixSender` interface;
+  `new_device` wipes the install id and secret and restarts at the picker. The persistent
+  banner is part of the layout above every screen.
+- **Haptics and motion:** `selection` on each pad key, `success` on a bound phone, `warning` on
+  opening the panel, `error` plus one 4 pt shake on a wrong password or code; the shake is
+  skipped with reduced motion.
+- **Clock and bad signals (§5, never fail a request):** `collected_at` is stamped on the bank's
+  clock, from the offset of its `Date` header (ignored under 2 s). A 422 `INVALID_APP_SIGNALS`
+  is sent once more without `app_signals`, and a 503 retried after the signals went stale
+  (4.5 min) drops them; both under a new `Idempotency-Key`, since the body changed. A quick
+  retry still resends the same key and body.
+- **Fix found on the way:** Expo inlines only literal `process.env.EXPO_PUBLIC_*` reads, so
+  5.5's `bankUrl(process.env)` never saw `EXPO_PUBLIC_BANK_URL` on a phone. `config.ts` now
+  reads each variable by name (checked in an exported bundle).
+- **Open questions (defaults proposed):**
+  1. Resolved (QA M5): a stale or refused signal set is dropped and resent under a new key, see
+     "Clock and bad signals" above.
+  2. The demo panel build flag: default on unless `EXPO_PUBLIC_DEMO_PANEL=0` (the bank's demo
+     mode is the real gate), instead of off unless `=1` (Q-D1).
+  3. A running `pix_burst` stops on off, on a switch to another scenario and when the panel
+     closes; its Pix are always tagged `pix_burst`. A step-up inside the burst is left to
+     expire. Default: as built.
+  4. Resolved (QA M1-M3): nothing measured until ONB-12 / no location before ONB-11 (as ADR §7
+     requires).
+  5. SEC-40 and the version line sit on Home until the Security and "Você" tabs exist (5.7).
+  6. Missing copy, rendered without new keys for now: the notice and terms pages (they open
+     "Em breve"), "physical unknown" and "Wi-Fi without code" in SEC-40 (shown as "—").
+  7. For 5.7 (Security tab): the ONB-02 line `onb.privacy.control` points to the controls; it
+     stays as written now and is checked against where SEC-40 lands.
+  8. Bank change requested: `GET /v1/demo` should say whether the orchestrator accepts
+     scenarios (`directives: bool`); today the panel hides that line, and with the
+     orchestrator's flag off a scenario event answers 422.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.

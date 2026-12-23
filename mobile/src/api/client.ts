@@ -13,9 +13,12 @@ import type {
   BindBody,
   Challenge,
   CustomerCard,
+  DemoEvent,
   DemoStatus,
   LoginBody,
   Me,
+  OpenAccountBody,
+  PixBody,
 } from './types';
 
 export interface BankClientOptions {
@@ -27,7 +30,12 @@ export interface BankClientOptions {
   maxAttempts?: number;
   backoffMs?: (attempt: number) => number;
   sleep?: (ms: number) => Promise<void>;
+  /** The phone's clock (tests); the bank's `Date` header is compared with it. */
+  clock?: () => number;
 }
+
+/** Below this the phone's clock is taken as right (the `Date` header has 1 s resolution). */
+export const CLOCK_SKEW_TOLERANCE_MS = 2000;
 
 type Auth = { kind: 'none' } | { kind: 'session' } | { kind: 'bearer'; token: string };
 
@@ -51,6 +59,8 @@ export class BankClient {
   private readonly backoffMs: (attempt: number) => number;
   private readonly sleep: (ms: number) => Promise<void>;
   readonly session: SessionManager;
+  private readonly clock: () => number;
+  private offsetMs = 0;
 
   constructor(options: BankClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -60,6 +70,26 @@ export class BankClient {
     this.maxAttempts = Math.max(1, options.maxAttempts ?? 3);
     this.backoffMs = options.backoffMs ?? ((attempt) => 400 * 2 ** (attempt - 1));
     this.sleep = options.sleep ?? defaultSleep;
+    this.clock = options.clock ?? Date.now;
+  }
+
+  /**
+   * How far the bank's clock is ahead of the phone's (ms), from the last `Date` header; 0 while
+   * unknown or within the tolerance. `collected_at` is stamped with it, so a skewed phone clock
+   * does not make the bank refuse the signals.
+   */
+  get serverOffsetMs(): number {
+    return this.offsetMs;
+  }
+
+  private observeDate(response: Response, sentAt: number) {
+    const header = response.headers?.get?.('Date');
+    const server = header ? Date.parse(header) : NaN;
+    if (Number.isNaN(server)) return;
+    const local = (sentAt + this.clock()) / 2;
+    // The header is truncated to the second: its middle is the best guess.
+    const offset = server + 500 - local;
+    this.offsetMs = Math.abs(offset) > CLOCK_SKEW_TOLERANCE_MS ? Math.round(offset) : 0;
   }
 
   // --- access ------------------------------------------------------------------------
@@ -77,6 +107,26 @@ export class BankClient {
   /** Demo mode only: OTP code, synthetic face captures, scenarios. null outside demo mode. */
   demo(): Promise<DemoStatus | null> {
     return this.call({ method: 'GET', path: '/v1/demo', auth: { kind: 'none' }, nullOn404: true });
+  }
+
+  /** Demo mode only: this customer's last decisions (the panel's log). null outside demo mode. */
+  demoEvents(): Promise<DemoEvent[] | null> {
+    return this.call({
+      method: 'GET',
+      path: '/v1/demo/events',
+      auth: { kind: 'session' },
+      nullOn404: true,
+    });
+  }
+
+  /** Account opening: one `profile_change` decision (onboarding screens come later). */
+  openAccount(action: UserAction<OpenAccountBody>): Promise<ActionResult> {
+    return this.call({
+      method: 'POST',
+      path: '/v1/onboarding/accounts',
+      auth: { kind: 'none' },
+      action,
+    });
   }
 
   login(action: UserAction<LoginBody>): Promise<ActionResult> {
@@ -139,6 +189,11 @@ export class BankClient {
     return this.call({ method: 'GET', path: '/v1/me', auth: { kind: 'session' } });
   }
 
+  /** Send a Pix: one `pix` decision (the demo panel's burst; the Pix screens come in 5.7). */
+  pix(action: UserAction<PixBody>): Promise<ActionResult> {
+    return this.call({ method: 'POST', path: '/v1/pix', auth: { kind: 'session' }, action });
+  }
+
   // --- transport ---------------------------------------------------------------------
 
   private async call<T>(request: Request): Promise<T> {
@@ -178,6 +233,7 @@ export class BankClient {
       controller.abort();
     }, this.timeoutMs);
     let response: Response;
+    const sentAt = this.clock();
     try {
       response = await this.fetchImpl(`${this.baseUrl}${request.path}`, {
         method: request.method,
@@ -191,6 +247,7 @@ export class BankClient {
       clearTimeout(timer);
     }
 
+    this.observeDate(response, sentAt);
     if (response.ok) {
       if (usesSession) this.session.touch();
       if (request.noContent || response.status === 204) return undefined as T;

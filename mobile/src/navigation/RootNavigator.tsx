@@ -5,11 +5,16 @@ import {
   NavigationContainer,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useEffect, useMemo } from 'react';
-import { AppState } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { AppState, View } from 'react-native';
 
+import { DemoBanner } from '../demo/DemoBanner';
+import { DemoPanelRoute } from '../demo/DemoPanelRoute';
+import type { ActiveScenario } from '../demo/scenarios';
 import { useServices } from '../flow/AppServices';
+import { TouchCapture } from '../signals/SignalsContext';
 import { useTheme } from '../theme';
+import { useReducedMotion } from '../ui';
 import {
   BindingRoute,
   BoundRoute,
@@ -24,6 +29,12 @@ import {
   UnavailableRoute,
   WelcomeRoute,
 } from './routes';
+import {
+  PermissionLocationRoute,
+  PermissionRhythmRoute,
+  PrivacyRoute,
+  SignalsRoute,
+} from './signalRoutes';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -37,8 +48,16 @@ const EXPIRY_CHECK_MS = 15_000;
  * linking, so no deep link can open a step of the login flow or carry its state.
  */
 export function RootNavigator() {
-  const { client, account, pending } = useServices();
+  const { client, account, pending, signals, startAt, scenarios, demoEnabled } = useServices();
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const [scenario, setScenario] = useState<ActiveScenario | null>(scenarios.current);
+  useEffect(() => scenarios.subscribe(setScenario), [scenarios]);
+  // ONB-02 comes first on an install that has not seen it; then where the restart asked, else
+  // unlock for a remembered account, else the welcome.
+  const [initialRoute] = useState<keyof RootStackParamList>(() =>
+    !signals.settings.current.consent ? 'Privacy' : (startAt ?? (account ? 'Password' : 'Welcome')),
+  );
 
   // A session that ends (idle 10 min, 12 h lifetime, a 401) takes the person back to login.
   useEffect(() => {
@@ -92,32 +111,70 @@ export function RootNavigator() {
   }, [theme]);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={navTheme}>
-      <Stack.Navigator
-        initialRouteName={account ? 'Password' : 'Welcome'}
-        screenOptions={{ headerShown: false, animation: 'fade' }}
-      >
-        <Stack.Screen name="Welcome" component={WelcomeRoute} />
-        <Stack.Screen name="ComingSoon" component={ComingSoonRoute} />
-        <Stack.Screen name="CustomerPicker" component={CustomerPickerRoute} />
-        <Stack.Screen
-          name="Password"
-          component={PasswordRoute}
-          initialParams={{ mode: 'unlock' }}
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+      {demoEnabled && scenario ? (
+        <DemoBanner
+          scenario={scenario.id}
+          onPress={() => navigationRef.isReady() && navigationRef.navigate('DemoPanel')}
         />
-        <Stack.Screen name="Binding" component={BindingRoute} />
-        <Stack.Screen name="ReplaceDevice" component={ReplaceDeviceRoute} />
-        <Stack.Screen
-          name="Challenge"
-          component={ChallengeRoute}
-          options={{ gestureEnabled: false }}
-        />
-        <Stack.Screen name="Unavailable" component={UnavailableRoute} />
-        <Stack.Screen name="Denied" component={DeniedRoute} options={{ gestureEnabled: false }} />
-        <Stack.Screen name="Review" component={ReviewRoute} options={{ gestureEnabled: false }} />
-        <Stack.Screen name="Bound" component={BoundRoute} options={{ gestureEnabled: false }} />
-        <Stack.Screen name="Home" component={HomeRoute} options={{ gestureEnabled: false }} />
-      </Stack.Navigator>
-    </NavigationContainer>
+      ) : null}
+      <TouchCapture>
+        <NavigationContainer ref={navigationRef} theme={navTheme}>
+          <Stack.Navigator
+            initialRouteName={initialRoute}
+            screenOptions={{ headerShown: false, animation: 'fade' }}
+          >
+            <Stack.Screen name="Privacy" component={PrivacyRoute} />
+            <Stack.Screen
+              name="PermissionLocation"
+              component={PermissionLocationRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen
+              name="PermissionRhythm"
+              component={PermissionRhythmRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen name="Signals" component={SignalsRoute} />
+            <Stack.Screen
+              name="DemoPanel"
+              component={DemoPanelRoute}
+              options={{
+                presentation: 'modal',
+                animation: reducedMotion ? 'fade' : 'slide_from_bottom',
+              }}
+            />
+            <Stack.Screen name="Welcome" component={WelcomeRoute} />
+            <Stack.Screen name="ComingSoon" component={ComingSoonRoute} />
+            <Stack.Screen name="CustomerPicker" component={CustomerPickerRoute} />
+            <Stack.Screen
+              name="Password"
+              component={PasswordRoute}
+              initialParams={{ mode: 'unlock' }}
+            />
+            <Stack.Screen name="Binding" component={BindingRoute} />
+            <Stack.Screen name="ReplaceDevice" component={ReplaceDeviceRoute} />
+            <Stack.Screen
+              name="Challenge"
+              component={ChallengeRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen name="Unavailable" component={UnavailableRoute} />
+            <Stack.Screen
+              name="Denied"
+              component={DeniedRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen
+              name="Review"
+              component={ReviewRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen name="Bound" component={BoundRoute} options={{ gestureEnabled: false }} />
+            <Stack.Screen name="Home" component={HomeRoute} options={{ gestureEnabled: false }} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </TouchCapture>
+    </View>
   );
 }

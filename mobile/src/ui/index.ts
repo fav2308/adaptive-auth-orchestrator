@@ -8,3 +8,8 @@ export { PinPad } from './PinPad';
 export { Screen } from './Screen';
 export { SyntheticBadge } from './SyntheticBadge';
 export { Text, type TextVariant } from './Text';
+export { haptic, useReducedMotion, type HapticKind } from './feedback';
+export { Shake } from './Shake';
+export { Switch } from './Switch';
+export { DemoTrigger } from './DemoTrigger';
+export { VersionTaps } from './VersionTaps';

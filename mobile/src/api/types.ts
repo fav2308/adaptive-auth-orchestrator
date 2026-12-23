@@ -91,6 +91,11 @@ export interface Me {
 export interface DemoStatus {
   demo: boolean;
   scenarios: string[];
+  /**
+   * Whether the orchestrator applies scenario directives. Not sent by the bank yet (only the
+   * English `directives_note`); the panel shows the line only when it is a boolean.
+   */
+  directives?: boolean | null;
   directives_note: string;
   otp_code: string;
   customers: { handle: string; name: string; password: string }[];
@@ -127,4 +132,29 @@ export interface BankErrorBody {
   fields?: string[];
   remaining_attempts?: number;
   bound_devices?: BoundDevice[];
+}
+
+export interface OpenAccountBody {
+  identity_id: string;
+  install_id: string;
+  device_secret: string;
+  app_signals?: AppSignalsV1;
+}
+
+export interface PixBody {
+  key: string;
+  amount_brl: Money;
+  app_signals?: AppSignalsV1;
+}
+
+/** Demo mode only (`GET /v1/demo/events`): a decision of this customer, never a reason code. */
+export interface DemoEvent {
+  event_id: string;
+  occurred_at: string;
+  use_case: string;
+  outcome: string;
+  amount_brl: Money | null;
+  why_category: WhyCategory | null;
+  review_deadline: string | null;
+  scenario: string | null;
 }
