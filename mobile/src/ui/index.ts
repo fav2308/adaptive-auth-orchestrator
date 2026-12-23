@@ -13,3 +13,23 @@ export { Shake } from './Shake';
 export { Switch } from './Switch';
 export { DemoTrigger } from './DemoTrigger';
 export { VersionTaps } from './VersionTaps';
+export {
+  AmountInput,
+  digitsToMoney,
+  MAX_AMOUNT_DIGITS,
+  normalizeDigits,
+  parsePastedAmount,
+} from './AmountInput';
+export { TabBar, type TabItem } from './TabBar';
+export {
+  BackButton,
+  Card,
+  CloseButton,
+  ListRow,
+  Loading,
+  Pill,
+  SectionTitle,
+  Skeleton,
+  SoonPill,
+  type PillVariant,
+} from './kit';

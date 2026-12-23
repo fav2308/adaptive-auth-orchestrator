@@ -126,7 +126,7 @@ live('live 5.6: app_signals through the bank to the orchestrator', () => {
     const bound = await pass(services, await services.flow.bind('ana', '2468'));
     expect(bound.kind).toBe('home');
 
-    const pix = bankPixSender(services.client, services.signals.builder, services.uuid);
+    const pix = bankPixSender(services.pix);
     expect(await pix.send('12.34')).not.toBe('error');
 
     for (const id of ['travel', 'new_wifi', 'sim_swap', 'pix_burst'] as const) {

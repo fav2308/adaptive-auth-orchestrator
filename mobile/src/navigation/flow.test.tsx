@@ -185,6 +185,7 @@ describe('login end to end against a fake bank', () => {
     expect(store.data.get(STORE_KEYS.balanceHidden)).toBe('1');
 
     const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, b) => b?.[1]?.onPress?.());
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     await fireEvent.press(screen.getByRole('button', { name: 'Sair' }));
     expect(await screen.findByRole('header', { name: 'Boas-vindas à Orla' })).toBeTruthy();
     alert.mockRestore();

@@ -46,3 +46,21 @@ export function formatBRL(value: string, locale: Locale): string {
 
 /** The hidden balance (voice-and-tone.md §11: "R$ ••••" in both locales). */
 export const HIDDEN_MONEY = `R$${NBSP}••••`;
+
+/**
+ * Integer cents for arithmetic and comparison ("1250.00" → 125000). Integers are exact in a
+ * JS number far beyond any balance here (2^53 cents), so no float ever touches money.
+ */
+export function toCents(value: string): number {
+  const { negative, units, cents } = parseMoney(value);
+  const n = Number(units) * 100 + Number(cents);
+  return negative ? -n : n;
+}
+
+/** Back to the wire format: 125000 → "1250.00". */
+export function fromCents(cents: number): string {
+  if (!Number.isSafeInteger(cents)) throw new InvalidMoneyError();
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}

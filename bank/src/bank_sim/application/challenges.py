@@ -29,6 +29,7 @@ from bank_sim.application.core import (
 )
 from bank_sim.application.money import complete_operation, stop_operation
 from bank_sim.application.outcomes import (
+    OTP_FACTORS,
     ActionResult,
     ChallengeOut,
     Status,
@@ -100,6 +101,24 @@ async def authorize(ctx: BankContext, challenge_id: UUID, token: str | None) -> 
     return pending
 
 
+async def _phone_of(ctx: BankContext, pending: Pending) -> str | None:
+    """The registered phone the code goes to: the customer's, or the onboarding identity's."""
+    if pending.customer_no is not None:
+        customer = await ctx.store.customer(pending.customer_no)
+        return customer.phone if customer is not None else None
+    if pending.identity_id is not None:
+        identity = await ctx.store.identity(pending.identity_id)
+        return identity.phone if identity is not None else None
+    return None  # pragma: no cover - every pending action has a customer or an identity
+
+
+async def _out(ctx: BankContext, current: ChallengeView, pending: Pending) -> ChallengeOut:
+    """The challenge as the app sees it; an OTP factor names the masked phone (design CHL-02)."""
+    otp = current.active_factor in OTP_FACTORS
+    phone = await _phone_of(ctx, pending) if otp else None
+    return challenge_from_view(ctx, current, pending.why_category, phone)
+
+
 def _relay_error(exc: OrchestratorRejectedError) -> BankError:
     if exc.code in _PASS_THROUGH:
         return BankError(exc.status, exc.code, "the challenge cannot take this request now")
@@ -113,7 +132,7 @@ async def view(ctx: BankContext, pending: Pending) -> ChallengeOut:
         raise unavailable() from None
     except OrchestratorRejectedError as exc:
         raise _relay_error(exc) from None
-    return challenge_from_view(ctx, current, pending.why_category)
+    return await _out(ctx, current, pending)
 
 
 async def dispatch(ctx: BankContext, call: Call, pending: Pending) -> dict[str, Any]:
@@ -123,7 +142,7 @@ async def dispatch(ctx: BankContext, call: Call, pending: Pending) -> dict[str, 
         raise unavailable() from None
     except OrchestratorRejectedError as exc:
         raise _relay_error(exc) from None
-    challenge = challenge_from_view(ctx, current, pending.why_category)
+    challenge = await _out(ctx, current, pending)
     return dump(
         ActionResult(
             status=Status.CHALLENGE_REQUIRED, why_category=pending.why_category, challenge=challenge
@@ -142,7 +161,7 @@ async def attempt(
         raise unavailable() from None
     except OrchestratorRejectedError as exc:
         raise _relay_error(exc) from None
-    challenge = challenge_from_view(ctx, current, pending.why_category)
+    challenge = await _out(ctx, current, pending)
     if current.status == "pending":
         return dump(
             ActionResult(

@@ -6,7 +6,7 @@ import type { Challenge } from '../api/types';
 import type { Origin } from '../flow/authFlow';
 import { useI18n } from '../i18n/I18nProvider';
 import { whyKey, type CopyKey } from '../i18n';
-import { demo as demoTokens, layout, radius, space } from '../theme';
+import { demo as demoTokens, layout, radius, space, useTheme } from '../theme';
 import {
   Banner,
   Button,
@@ -38,9 +38,16 @@ const SWITCH_COPY: Record<string, CopyKey> = {
   otp_suspended: 'chal.switch.otp_suspended',
 };
 
+/** Login and binding (auth flow) or a Pix (PIX-22). */
+export type ChallengeOrigin = Origin | 'pix';
+
 export interface ChallengeScreenProps {
   challenge: Challenge;
-  origin: Origin;
+  origin: ChallengeOrigin;
+  /** PIX-22: "Pix de R$ 1.250,00 para João S.", so the person knows what they confirm. */
+  context?: string;
+  /** The last call got no answer or the bank could not relay it: resend it (same key). */
+  onRetry?: () => void;
   /** Synthetic capture references from GET /v1/demo; null outside demo mode. */
   demoCaptures: string[] | null;
   busy: boolean;
@@ -58,8 +65,9 @@ export interface ChallengeScreenProps {
 
 /** The shared step-up shell (components.md §6, challenges.md CHL-01/02/03/04/05). */
 export function ChallengeScreen(props: ChallengeScreenProps) {
-  const { challenge, busy, error, onCancel, origin } = props;
+  const { challenge, busy, error, onCancel, origin, context, onRetry } = props;
   const { t } = useI18n();
+  const { colors } = useTheme();
   const [whyOpen, setWhyOpen] = useState(false);
   const kind = factorKind(challenge.factor);
   const switchKey = challenge.switch_reason ? SWITCH_COPY[challenge.switch_reason] : undefined;
@@ -67,7 +75,13 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
   const askCancel = () => {
     Alert.alert(
       t('chal.cancel.title'),
-      t(origin === 'binding' ? 'chal.cancel.body.change' : 'chal.cancel.body.login'),
+      t(
+        origin === 'pix'
+          ? 'chal.cancel.body.pix'
+          : origin === 'binding'
+            ? 'chal.cancel.body.change'
+            : 'chal.cancel.body.login',
+      ),
       [
         { text: t('chal.cancel.keep'), style: 'cancel' },
         { text: t('chal.cancel.confirm'), style: 'destructive', onPress: onCancel },
@@ -102,6 +116,24 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
         </Pressable>
       </View>
 
+      {context ? (
+        <View
+          testID="challenge-context"
+          style={{
+            padding: space[3],
+            borderRadius: radius.sm,
+            borderWidth: 1,
+            borderColor: colors.accentBorder,
+            backgroundColor: colors.accentBg,
+            gap: space[1],
+          }}
+        >
+          <Text variant="label" color="accent">
+            {t('pix.challenge.title')}
+          </Text>
+          <Text color="accent">{context}</Text>
+        </View>
+      ) : null}
       <Icon name={kind === 'otp' ? 'message' : kind === 'password' ? 'shield' : 'face'} size={40} />
       <Text variant="title2" accessibilityRole="header">
         {t(title)}
@@ -118,6 +150,14 @@ export function ChallengeScreen(props: ChallengeScreenProps) {
           title={t(error.title, error.params)}
           body={error.body ? t(error.body) : undefined}
           alert
+        />
+      ) : null}
+      {error && onRetry ? (
+        <Button
+          label={t('common.action.retry')}
+          variant="secondary"
+          onPress={onRetry}
+          loading={busy}
         />
       ) : null}
 
@@ -197,6 +237,18 @@ function OtpArea({
   };
   return (
     <View style={{ gap: space[4] }}>
+      {challenge.masked_phone ? (
+        <Text color="text2" testID="otp-channel">
+          {t(
+            challenge.factor === 'otp_whatsapp'
+              ? 'chal.otp.channel.whatsapp'
+              : 'chal.otp.channel.sms',
+            {
+              masked_phone: challenge.masked_phone,
+            },
+          )}
+        </Text>
+      ) : null}
       {challenge.demo_otp_code ? (
         <DemoNote testID="demo-otp">
           <DemoText>{t('onb.phone.demo_banner', { code: challenge.demo_otp_code })}</DemoText>

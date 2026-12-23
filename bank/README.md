@@ -31,7 +31,10 @@ passwords, OTP code and capture references below are public on purpose.
   `new_place`, `high_value`, `recent_change`, `new_account`, `protection_mode`.
 - **Demo mode** (`BANK_DEMO=true`, refused in production): scenario signals accepted, the
   demo OTP code returned with OTP challenges, the pickers (`/v1/customers`,
-  `/v1/onboarding/identities`), `/v1/demo` and `/v1/demo/events`.
+  `/v1/onboarding/identities`), `/v1/demo` and `/v1/demo/events`. `GET /v1/demo` also says
+  `directives: bool`, whether the orchestrator accepts scenario events; it is the declared
+  `BANK_DEMO_DIRECTIVES` (default `true`), set it to match the orchestrator's
+  `AAO_DEMO_SCENARIOS` (not probed).
 
 What the bank sends to the orchestrator: `event_id` = UUIDv5 of the `Idempotency-Key` (the
 key itself is forwarded), `subject_id` = `bank-cust-<n>`, `device_id` =
@@ -101,7 +104,8 @@ Every action answers an `ActionResult`:
   "why_category": "new_device | new_place | high_value | recent_change | new_account | protection_mode | null",
   "challenge": {"challenge_id": "...", "factor": "otp_sms", "status": "pending", "dispatched": false,
                 "remaining_attempts": 3, "expires_at": "...", "why_category": "new_place",
-                "switch_reason": "send_failed | sim | otp_suspended | null", "demo_otp_code": "123456 | null"},
+                "switch_reason": "send_failed | sim | otp_suspended | null", "demo_otp_code": "123456 | null",
+                "masked_phone": "(11) •••••-0001 | null"},
   "flow_token": "only before a session exists (onboarding, binding, login)",
   "session": {"token": "...", "idle_timeout_seconds": 600, "handle": "marina", "first_name": "Marina", "password_set": true},
   "operation": {"operation_id": "...", "kind": "pix | credit", "status": "awaiting_challenge | completed | denied | in_review",
@@ -113,6 +117,11 @@ The device credential: on binding (and onboarding) the app sends `device_secret`
 bytes in base64url, once; on login it sends `device_secret_sha256`, the hex SHA-256 of those
 bytes. The bank stores only an HMAC of that digest under `BANK_DEVICE_KEY`, so its database
 alone is not a credential.
+
+`masked_phone` ("Por SMS para (11) •••••-0001") is set on OTP challenges only, in the answers
+of `GET /challenges/{id}`, dispatch and attempts (the first decision answer carries none: the
+app reads it when it dispatches). It shows the DDD and the last 4 digits of the customer's
+(or, in onboarding, the identity's) synthetic phone, never the whole number.
 
 A replayed login whose session has since ended answers `401 SESSION_EXPIRED`: log in again
 with a new `Idempotency-Key`.

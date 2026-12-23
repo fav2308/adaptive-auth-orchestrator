@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     #: Refused with ``BANK_ENVIRONMENT=production``.
     demo: bool = False
     demo_otp_code: str = DEMO_OTP_CODE
+    #: Whether the orchestrator this bank calls accepts scenario events and applies their
+    #: directives (it runs with ``AAO_DEMO_SCENARIOS=true``, as the compose demo does). A
+    #: declaration for the demo panel (``GET /v1/demo``), not probed: set it to ``false`` when
+    #: the orchestrator runs without that flag (it then refuses scenario events, 5.2b).
+    demo_directives: bool = True
 
     # Product defaults approved in ADR-0052 (q3, q4).
     session_idle_minutes: int = Field(default=10, ge=1)

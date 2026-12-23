@@ -6,10 +6,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BankClient } from '../api/client';
-import { appVersion } from '../config';
 import { describeError, type ErrorCopy } from '../api/errors';
 import type { Challenge } from '../api/types';
-import { forgetAccount, STORE_KEYS } from '../device/credential';
+import { forgetAccount } from '../device/credential';
 import { useServices, type RetriedOutcome } from '../flow/AppServices';
 import type { FlowOutcome } from '../flow/authFlow';
 import { BindingScreen } from '../screens/BindingScreen';
@@ -18,7 +17,6 @@ import { ChallengeScreen, factorKind } from '../screens/ChallengeScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
 import { CustomerPickerScreen, type PickerState } from '../screens/CustomerPickerScreen';
 import { DeniedScreen } from '../screens/DeniedScreen';
-import { HomeScreen, type BalanceState } from '../screens/HomeScreen';
 import { PasswordScreen } from '../screens/PasswordScreen';
 import { ReplaceDeviceScreen } from '../screens/ReplaceDeviceScreen';
 import { ReviewScreen } from '../screens/ReviewScreen';
@@ -353,60 +351,6 @@ export function BoundRoute({ navigation }: Props<'Bound'>) {
       onContinue={() =>
         navigation.reset({ index: 0, routes: [{ name: afterLoginRoute(signals.settings) }] })
       }
-    />
-  );
-}
-
-export function HomeRoute({ navigation }: Props<'Home'>) {
-  const { client, flow, store, pending } = useServices();
-  const openDemo = useOpenDemo(navigation);
-  // Who is signed in comes from the flow, not from reading the session while rendering.
-  const [firstName] = useState(() => pending.current?.firstName ?? '');
-  const [balance, setBalance] = useState<BalanceState>({ kind: 'loading' });
-  const [hidden, setHidden] = useState(false);
-
-  const [round, setRound] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    // A 401 ends the session; the navigator's listener takes the person to login.
-    client
-      .me()
-      .then((me): BalanceState => ({ kind: 'ready', balance: me.balance_brl }))
-      .catch((): BalanceState => ({ kind: 'error' }))
-      .then((next) => alive && setBalance(next));
-    return () => {
-      alive = false;
-    };
-  }, [client, round]);
-
-  useEffect(() => {
-    void store.get(STORE_KEYS.balanceHidden).then((v) => setHidden(v === '1'));
-  }, [store]);
-
-  return (
-    <HomeScreen
-      firstName={firstName}
-      balance={balance}
-      hidden={hidden}
-      onRetry={() => {
-        setBalance({ kind: 'loading' });
-        setRound((n) => n + 1);
-      }}
-      onToggleHidden={() => {
-        const next = !hidden;
-        setHidden(next);
-        void store.set(STORE_KEYS.balanceHidden, next ? '1' : '0');
-      }}
-      onSignOut={async () => {
-        await flow.signOut();
-        await forgetAccount(store);
-        pending.clear();
-        navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
-      }}
-      onOpenSignals={() => navigation.navigate('Signals')}
-      version={appVersion()}
-      onOpenDemo={openDemo}
     />
   );
 }

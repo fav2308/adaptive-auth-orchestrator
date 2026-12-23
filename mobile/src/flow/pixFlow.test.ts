@@ -1,0 +1,382 @@
+import { BankClient } from '../api/client';
+import { BankApiError } from '../api/errors';
+import { SessionManager } from '../api/session';
+import type { ActionResult, Challenge, Operation, Recipient } from '../api/types';
+import type { AppSignalsV1 } from '../signals/appSignals';
+import { scriptedFetch, uuidSequence } from '../test/fakes';
+import { deniedVariant, finalOutcome, PixFlow, pixOutcome } from './pixFlow';
+
+const SIGNALS: AppSignalsV1 = {
+  schema_version: 'app-signals-v1',
+  source: 'device',
+  collected_at: '2026-12-23T12:00:00.000Z',
+  typing: {
+    field: 'pix_amount',
+    sample_size: 4,
+    interval_mean_ms: 180,
+    interval_stdev_ms: 20,
+    pasted: false,
+  },
+};
+
+const RECIPIENT: Recipient = {
+  key_type: 'phone',
+  masked_key: '+5511•••••4321',
+  name: 'João S.',
+  masked_document: '***.123.456-**',
+  bank: 'Banco Exemplo 001',
+};
+
+const OP: Operation = {
+  operation_id: 'op-1',
+  kind: 'pix',
+  status: 'completed',
+  amount_brl: '150.00',
+  created_at: '2026-12-23T12:00:00Z',
+  review_deadline: null,
+  result: null,
+  details: { recipient_name: 'João S.', recipient_key_type: 'phone' },
+};
+
+const OTP: Challenge = {
+  challenge_id: 'c1',
+  factor: 'otp_sms',
+  status: 'pending',
+  dispatched: false,
+  remaining_attempts: null,
+  expires_at: '2026-12-23T12:05:00Z',
+  why_category: 'high_value',
+};
+
+type Reply = { status: number; body?: unknown } | Error;
+
+function setup(
+  replies: Reply[],
+  signals: AppSignalsV1 | null = SIGNALS,
+  now = Date.UTC(2026, 11, 23, 15),
+) {
+  const { impl, calls } = scriptedFetch(replies);
+  const session = new SessionManager();
+  session.start({
+    token: 'tok',
+    idle_timeout_seconds: 600,
+    handle: 'marina',
+    first_name: 'Marina',
+    password_set: true,
+  });
+  const client = new BankClient({
+    baseUrl: 'http://bank.test',
+    session,
+    fetchImpl: impl,
+    maxAttempts: 1,
+    sleep: async () => undefined,
+  });
+  const build = jest.fn(async () => signals);
+  const flow = new PixFlow({ client, uuid: uuidSequence(), signals: { build }, now: () => now });
+  const pixCalls = () => calls.filter((c) => c.url.endsWith('/v1/pix'));
+  return { flow, calls, pixCalls, build };
+}
+
+const ok = (result: ActionResult) => ({ status: 200, body: result });
+const err = (status: number, error: string) => ({ status, body: { error, message: 'm' } });
+
+describe('pixOutcome: every ActionResult a Pix can get', () => {
+  it('maps completed, challenge, in review and denied', () => {
+    expect(pixOutcome({ status: 'completed', operation: OP })).toEqual({
+      kind: 'sent',
+      operation: OP,
+      released: false,
+    });
+    expect(
+      pixOutcome({ status: 'challenge_required', challenge: OTP, operation: OP }),
+    ).toMatchObject({ kind: 'challenge', challenge: OTP });
+    expect(
+      pixOutcome({ status: 'in_review', why_category: 'new_account', operation: OP }),
+    ).toMatchObject({ kind: 'held', why: 'new_account' });
+    expect(
+      pixOutcome({ status: 'denied', why_category: 'high_value', operation: OP }),
+    ).toMatchObject({ kind: 'denied', variant: 'a' });
+  });
+
+  it('never shows "sent" without an operation or for an unknown status', () => {
+    for (const result of [
+      { status: 'completed' },
+      { status: 'in_review' },
+      { status: 'challenge_required' },
+      { status: 'allowed' },
+    ] as ActionResult[]) {
+      expect(pixOutcome(result).kind).toBe('error');
+    }
+  });
+
+  it.each([
+    [{ ...OP, status: 'denied', result: 'insufficient_funds' }, null, undefined, 'funds'],
+    [{ ...OP, status: 'denied', result: 'limit_exceeded' }, null, undefined, 'limit'],
+    [{ ...OP, status: 'denied', result: 'expired' }, null, undefined, 'd'],
+    [{ ...OP, status: 'denied', result: 'denied' }, null, undefined, 'c'],
+    [{ ...OP, status: 'denied', result: 'not_reviewed' }, null, undefined, 'c'],
+    [{ ...OP, status: 'denied' }, 'high_value', 'failed', 'c'],
+    [{ ...OP, status: 'denied' }, 'high_value', 'expired', 'c'],
+    [{ ...OP, status: 'denied' }, 'protection_mode', undefined, 'b'],
+    [null, 'protection_mode', undefined, 'b'],
+    [{ ...OP, status: 'denied' }, 'new_place', undefined, 'a'],
+    [null, null, undefined, 'a'],
+  ] as const)('denied variant %#', (op, why, challenge, variant) => {
+    expect(deniedVariant(op as Operation | null, why, challenge)).toBe(variant);
+  });
+
+  it('finalOutcome: released, denied, expired; open states are not final', () => {
+    expect(finalOutcome({ ...OP, result: 'released' })).toMatchObject({
+      kind: 'sent',
+      released: true,
+    });
+    expect(finalOutcome({ ...OP, status: 'denied', result: 'expired' })).toMatchObject({
+      kind: 'denied',
+      variant: 'd',
+    });
+    expect(finalOutcome({ ...OP, status: 'denied', result: 'denied' })).toMatchObject({
+      variant: 'c',
+    });
+    expect(finalOutcome({ ...OP, status: 'in_review' })).toBeNull();
+    expect(finalOutcome({ ...OP, status: 'awaiting_challenge' })).toBeNull();
+  });
+});
+
+describe('PixFlow: one Idempotency-Key per confirm', () => {
+  it('sends the draft once with its signals, and remembers the recipient', async () => {
+    const { flow, pixCalls, build } = setup([ok({ status: 'completed', operation: OP })]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    expect(build).toHaveBeenCalledWith('pix', undefined);
+    expect(JSON.parse(pixCalls()[0]!.body!)).toEqual({
+      key: '+5511987654321',
+      amount_brl: '150.00',
+      app_signals: SIGNALS,
+    });
+    expect(pixCalls()[0]!.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(flow.recents).toEqual([{ key: '+5511987654321', recipient: RECIPIENT }]);
+    expect(flow.awaitingAnswer).toBe(false);
+  });
+
+  it('a retry after no answer resends the same key and the same bytes; the next Pix is new', async () => {
+    const { flow, pixCalls, build } = setup([
+      new Error('offline'),
+      err(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'),
+      err(502, 'BAD_GATEWAY'),
+      ok({ status: 'completed', operation: OP }),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(flow.awaitingAnswer).toBe(true);
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    const [a, b, c, d] = pixCalls();
+    expect(new Set([a, b, c, d].map((x) => x!.headers['Idempotency-Key'])).size).toBe(1);
+    expect(new Set([a, b, c, d].map((x) => x!.body)).size).toBe(1);
+    // Signals were built once, for the one action.
+    expect(build).toHaveBeenCalledTimes(1);
+    // Answered: another tap is another Pix.
+    await flow.confirm();
+    expect(pixCalls()[4]!.headers['Idempotency-Key']).not.toBe(a!.headers['Idempotency-Key']);
+  });
+
+  it('a changed amount or a new recipient is a new action', async () => {
+    const { flow, pixCalls } = setup([new Error('x'), ok({ status: 'completed', operation: OP })]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    await flow.confirm();
+    flow.setAmount('150.00'); // same amount: still the same send
+    expect(flow.awaitingAnswer).toBe(true);
+    flow.setAmount('151.00');
+    expect(flow.awaitingAnswer).toBe(false);
+    await flow.confirm();
+    const [first, second] = pixCalls();
+    expect(second!.headers['Idempotency-Key']).not.toBe(first!.headers['Idempotency-Key']);
+    expect(JSON.parse(second!.body!).amount_brl).toBe('151.00');
+    flow.choose('a@exemplo.test', RECIPIENT);
+    expect(flow.draft).toEqual({ key: 'a@exemplo.test', recipient: RECIPIENT, amount: null });
+    flow.start();
+    expect(flow.draft).toBeNull();
+  });
+
+  it('422 INVALID_APP_SIGNALS: once more without signals, under a new key; its retry keeps it', async () => {
+    const { flow, pixCalls } = setup([
+      err(422, 'INVALID_APP_SIGNALS'),
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    const [first, second, third] = pixCalls();
+    expect(JSON.parse(first!.body!)).toHaveProperty('app_signals');
+    expect(JSON.parse(second!.body!)).not.toHaveProperty('app_signals');
+    expect(second!.headers['Idempotency-Key']).not.toBe(first!.headers['Idempotency-Key']);
+    expect(third!.headers['Idempotency-Key']).toBe(second!.headers['Idempotency-Key']);
+    expect(third!.body).toBe(second!.body);
+  });
+
+  it('never drops stale signals on its own: a retry later still sends the same key', async () => {
+    const { flow, pixCalls } = setup([new Error('x'), ok({ status: 'completed', operation: OP })]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    await flow.confirm();
+    // Minutes later (the signals are older than the bank's 5 minutes): same key, same body.
+    await flow.confirm();
+    expect(pixCalls()[1]!.body).toBe(pixCalls()[0]!.body);
+  });
+
+  it('without signals the field is omitted, and a 422 is not resent', async () => {
+    const { flow, pixCalls } = setup([err(422, 'INVALID_APP_SIGNALS')], null);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('1.00');
+    expect(await flow.confirm()).toMatchObject({ kind: 'error' });
+    expect(pixCalls()).toHaveLength(1);
+    expect(JSON.parse(pixCalls()[0]!.body!)).not.toHaveProperty('app_signals');
+  });
+
+  it('limit and balance refusals come before any decision, by period', async () => {
+    const night = Date.UTC(2026, 11, 24, 0, 30); // 21:30 in Brasília
+    const a = setup(
+      [err(422, 'PIX_LIMIT_EXCEEDED'), err(422, 'INSUFFICIENT_FUNDS')],
+      SIGNALS,
+      night,
+    );
+    a.flow.choose('+5511987654321', RECIPIENT);
+    a.flow.setAmount('9000.00');
+    expect(await a.flow.confirm()).toEqual({ kind: 'over_limit', period: 'night' });
+    expect(a.flow.awaitingAnswer).toBe(false);
+    expect(await a.flow.confirm()).toEqual({ kind: 'insufficient_funds' });
+    const b = setup([err(422, 'PIX_LIMIT_EXCEEDED')]);
+    b.flow.choose('+5511987654321', RECIPIENT);
+    b.flow.setAmount('9000.00');
+    expect(await b.flow.confirm()).toEqual({ kind: 'over_limit', period: 'day' });
+  });
+
+  it('an error that ran nothing ends the action; a draft without an amount sends nothing', async () => {
+    const { flow, pixCalls } = setup([err(401, 'SESSION_EXPIRED')]);
+    expect(await flow.confirm()).toMatchObject({ kind: 'error' });
+    flow.choose('+5511987654321', RECIPIENT);
+    expect(await flow.confirm()).toMatchObject({ kind: 'error' });
+    expect(pixCalls()).toHaveLength(0);
+    flow.setAmount('1.00');
+    expect(await flow.confirm()).toMatchObject({ kind: 'error' });
+    expect(flow.awaitingAnswer).toBe(false);
+    flow.start();
+    flow.setAmount('2.00'); // no draft: ignored
+    expect(flow.draft).toBeNull();
+  });
+
+  it('keeps the 5 latest recipients, newest first, without repeats', async () => {
+    const replies = Array.from({ length: 7 }, () => ok({ status: 'completed', operation: OP }));
+    const { flow } = setup(replies);
+    for (const key of ['a', 'b', 'c', 'd', 'e', 'f', 'b']) {
+      flow.choose(key, { ...RECIPIENT, name: key });
+      flow.setAmount('1.00');
+      await flow.confirm();
+    }
+    expect(flow.recents.map((r) => r.key)).toEqual(['b', 'f', 'e', 'd', 'c']);
+  });
+
+  it('sendOnce: its own key, tagged with the scenario', async () => {
+    const { flow, pixCalls, build } = setup([
+      ok({ status: 'in_review', operation: OP }),
+      ok({ status: 'in_review', operation: OP }),
+    ]);
+    await flow.sendOnce('k', '700.00', 'pix_burst');
+    await flow.sendOnce('k', '700.00');
+    expect(build).toHaveBeenNthCalledWith(1, 'pix', { id: 'pix_burst' });
+    expect(build).toHaveBeenNthCalledWith(2, 'pix', undefined);
+    expect(pixCalls()[0]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[1]!.headers['Idempotency-Key'],
+    );
+  });
+});
+
+describe('PixFlow: lookup', () => {
+  it('found, invalid key, and an error', async () => {
+    const { flow, calls } = setup([
+      { status: 200, body: RECIPIENT },
+      err(422, 'INVALID_PIX_KEY'),
+      new Error('offline'),
+    ]);
+    expect(await flow.lookup('+5511987654321')).toEqual({
+      kind: 'found',
+      key: '+5511987654321',
+      recipient: RECIPIENT,
+    });
+    // A read: no Idempotency-Key, the key in the body, never in the URL.
+    expect(calls[0]!.headers['Idempotency-Key']).toBeUndefined();
+    expect(calls[0]!.url).toBe('http://bank.test/v1/pix/keys/lookup');
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ key: '+5511987654321' });
+    expect(await flow.lookup('x')).toEqual({ kind: 'not_found' });
+    expect((await flow.lookup('y')).kind).toBe('error');
+  });
+});
+
+describe('PixFlow: the challenge relay', () => {
+  it('dispatch, a wrong answer, then a pass completes the Pix', async () => {
+    const { flow, calls } = setup([
+      ok({ status: 'challenge_required', challenge: { ...OTP, dispatched: true } }),
+      ok({
+        status: 'challenge_required',
+        challenge: { ...OTP, dispatched: true, remaining_attempts: 2 },
+      }),
+      ok({ status: 'completed', challenge: { ...OTP, status: 'passed' }, operation: OP }),
+    ]);
+    expect(await flow.dispatch(OTP)).toMatchObject({ kind: 'challenge' });
+    expect(await flow.attempt(OTP, '000000')).toMatchObject({
+      kind: 'challenge',
+      challenge: { remaining_attempts: 2 },
+    });
+    expect(await flow.attempt(OTP, '123456')).toMatchObject({ kind: 'sent' });
+    expect(calls[0]!.url).toBe('http://bank.test/v1/challenges/c1/dispatch');
+    expect(calls[0]!.headers.Authorization).toBe('Bearer tok');
+    expect(JSON.parse(calls[2]!.body!)).toEqual({ factor: 'otp_sms', answer: '123456' });
+    expect(new Set(calls.map((c) => c.headers['Idempotency-Key'])).size).toBe(3);
+    // Final: nothing left to retry (the code is forgotten).
+    expect(await flow.retryLast()).toMatchObject({ kind: 'error' });
+  });
+
+  it('a failed challenge is PIX-24 C; expiry and exhausted attempts too', async () => {
+    const { flow } = setup([
+      ok({ status: 'denied', why_category: 'high_value', challenge: { ...OTP, status: 'failed' } }),
+      err(409, 'CHALLENGE_EXPIRED'),
+      err(409, 'CHALLENGE_MAX_ATTEMPTS'),
+      err(404, 'CHALLENGE_NOT_FOUND'),
+    ]);
+    for (let i = 0; i < 4; i++) {
+      expect(await flow.attempt(OTP, '1')).toMatchObject({ kind: 'denied', variant: 'c' });
+    }
+  });
+
+  it('503 at the relay: "Tentar de novo" resends the same key and answer', async () => {
+    const { flow, calls } = setup([
+      err(503, 'ORCHESTRATOR_UNAVAILABLE'),
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    expect(await flow.attempt(OTP, '123456')).toEqual({ kind: 'unavailable' });
+    expect(await flow.retryLast()).toEqual({ kind: 'unconfirmed' });
+    expect(await flow.retryLast()).toMatchObject({ kind: 'sent' });
+    expect(new Set(calls.map((c) => c.headers['Idempotency-Key'])).size).toBe(1);
+    expect(new Set(calls.map((c) => c.body)).size).toBe(1);
+  });
+
+  it('other relay errors are shown as errors; refresh reads the operation', async () => {
+    const { flow, calls } = setup([
+      err(422, 'CHALLENGE_WRONG_FACTOR'),
+      { status: 200, body: { ...OP, status: 'in_review' } },
+    ]);
+    const out = await flow.attempt(OTP, '1');
+    expect(out.kind).toBe('error');
+    expect(((out as { error: unknown }).error as BankApiError).code).toBe('CHALLENGE_WRONG_FACTOR');
+    expect((await flow.refresh('op 1')).status).toBe('in_review');
+    expect(calls[1]!.url).toBe('http://bank.test/v1/pix/op%201');
+  });
+});

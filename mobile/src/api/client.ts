@@ -16,9 +16,15 @@ import type {
   DemoEvent,
   DemoStatus,
   LoginBody,
+  Devices,
+  LoginLine,
   Me,
   OpenAccountBody,
+  Operation,
   PixBody,
+  PixLimits,
+  Recipient,
+  Statement,
 } from './types';
 
 export interface BankClientOptions {
@@ -44,6 +50,8 @@ interface Request {
   path: string;
   auth: Auth;
   action?: UserAction<unknown>;
+  /** A read sent as POST (no state change, so no Idempotency-Key). */
+  body?: unknown;
   /** A 404 answers null instead of an error (demo-only endpoints). */
   nullOn404?: boolean;
   noContent?: boolean;
@@ -189,9 +197,53 @@ export class BankClient {
     return this.call({ method: 'GET', path: '/v1/me', auth: { kind: 'session' } });
   }
 
-  /** Send a Pix: one `pix` decision (the demo panel's burst; the Pix screens come in 5.7). */
+  /** Ledger lines and recent operations (held amounts included). */
+  statement(): Promise<Statement> {
+    return this.call({ method: 'GET', path: '/v1/me/statement', auth: { kind: 'session' } });
+  }
+
+  // --- Pix ---------------------------------------------------------------------------
+
+  /** The SYNTHETIC recipient of a key, masked. A read: POST only keeps the key out of URLs. */
+  lookupKey(key: string): Promise<Recipient> {
+    return this.call({
+      method: 'POST',
+      path: '/v1/pix/keys/lookup',
+      auth: { kind: 'session' },
+      body: { key },
+    });
+  }
+
+  /** Send a Pix: one `pix` decision. */
   pix(action: UserAction<PixBody>): Promise<ActionResult> {
     return this.call({ method: 'POST', path: '/v1/pix', auth: { kind: 'session' }, action });
+  }
+
+  /** A Pix's state; while held, the bank reads its review from the orchestrator. */
+  pixOperation(operationId: string): Promise<Operation> {
+    return this.call({
+      method: 'GET',
+      path: `/v1/pix/${encodeURIComponent(operationId)}`,
+      auth: { kind: 'session' },
+    });
+  }
+
+  // --- security center ---------------------------------------------------------------
+
+  devices(): Promise<Devices> {
+    return this.call({ method: 'GET', path: '/v1/security/devices', auth: { kind: 'session' } });
+  }
+
+  logins(): Promise<LoginLine[]> {
+    return this.call({ method: 'GET', path: '/v1/security/logins', auth: { kind: 'session' } });
+  }
+
+  pixLimits(): Promise<PixLimits> {
+    return this.call({
+      method: 'GET',
+      path: '/v1/security/pix-limits',
+      auth: { kind: 'session' },
+    });
   }
 
   // --- transport ---------------------------------------------------------------------
@@ -224,6 +276,8 @@ export class BankClient {
     if (request.action) {
       headers['Idempotency-Key'] = request.action.key;
       headers['Content-Type'] = 'application/json';
+    } else if (request.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
     }
 
     const controller = new AbortController();
@@ -238,7 +292,11 @@ export class BankClient {
       response = await this.fetchImpl(`${this.baseUrl}${request.path}`, {
         method: request.method,
         headers,
-        body: request.action ? request.action.json : undefined,
+        body: request.action
+          ? request.action.json
+          : request.body !== undefined
+            ? JSON.stringify(request.body)
+            : undefined,
         signal: controller.signal,
       });
     } catch {

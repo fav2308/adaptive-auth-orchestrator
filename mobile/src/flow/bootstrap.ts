@@ -18,6 +18,8 @@ import { SignalSettings } from '../signals/settings';
 import { TouchRecorder } from '../signals/touch';
 import type { AppServices } from './AppServices';
 import { AuthFlow } from './authFlow';
+import { PixFlow } from './pixFlow';
+import { AppPrefs } from './prefs';
 
 export interface BootstrapDeps {
   baseUrl: string;
@@ -44,6 +46,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<AppServices> {
   const credential = await loadOrCreateCredential(deps.store, deps.crypto);
   const account: RememberedAccount | null = await loadAccount(deps.store);
   const settings = await SignalSettings.load(deps.store);
+  const prefs = await AppPrefs.load(deps.store);
   const scenarios = await ScenarioStore.load(deps.store, (n) => deps.crypto.randomBytes(n));
   const client = new BankClient({
     baseUrl: deps.baseUrl,
@@ -88,9 +91,17 @@ export async function bootstrap(deps: BootstrapDeps): Promise<AppServices> {
     onSession: (session) =>
       saveAccount(deps.store, { handle: session.handle, firstName: session.firstName }),
   });
+  const pix = new PixFlow({
+    client,
+    uuid,
+    signals: deps.signals ?? builder,
+    now: () => clock() + client.serverOffsetMs,
+  });
   return {
     client,
     flow,
+    pix,
+    prefs,
     store: deps.store,
     credential,
     demo,

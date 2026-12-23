@@ -2,6 +2,7 @@ import { BankClient } from '../api/client';
 import { SessionManager } from '../api/session';
 import type { AppSignalsV1 } from '../signals/appSignals';
 import { scriptedFetch, uuidSequence } from '../test/fakes';
+import { PixFlow } from '../flow/pixFlow';
 import { bankPixSender, BURST_KEY, PixBurst, type PixSender } from './pixBurst';
 
 const SIGNALS: AppSignalsV1 = {
@@ -73,7 +74,7 @@ describe('pix_burst', () => {
     jest.useRealTimers();
   });
 
-  it('the bank sender: one key per Pix, a SYNTHETIC key, the scenario signals', async () => {
+  it('the bank sender: the real Pix path, one key per Pix, always tagged pix_burst', async () => {
     const reply = { status: 200, body: { status: 'challenge_required' } };
     const { impl, calls } = scriptedFetch([reply, reply, new Error('down'), new Error('down')]);
     const session = new SessionManager();
@@ -90,7 +91,9 @@ describe('pix_burst', () => {
       fetchImpl: impl,
       sleep: async () => undefined,
     });
-    const sender = bankPixSender(client, { build: async () => SIGNALS }, uuidSequence());
+    const build = jest.fn(async () => SIGNALS);
+    const pix = new PixFlow({ client, uuid: uuidSequence(), signals: { build } });
+    const sender = bankPixSender(pix);
     expect(await sender.send('700.00')).toBe('challenge_required');
     expect(await sender.send('700.00')).toBe('challenge_required');
     expect(await sender.send('700.00')).toBe('error');
@@ -102,12 +105,18 @@ describe('pix_burst', () => {
       app_signals: SIGNALS,
     });
     expect(calls[0]!.url).toBe('http://bank.test/v1/pix');
+    // The scenario tag is fixed, whatever the panel shows meanwhile.
+    expect(build).toHaveBeenCalledWith('pix', { id: 'pix_burst' });
 
-    const bare = bankPixSender(client, { build: async () => null }, uuidSequence());
-    const { impl: impl2, calls: calls2 } = scriptedFetch([reply]);
+    const { impl: impl2, calls: calls2 } = scriptedFetch([
+      { status: 422, body: { error: 'INVALID_APP_SIGNALS', fields: ['app_signals'] } },
+      reply,
+    ]);
     const client2 = new BankClient({ baseUrl: 'http://bank.test', session, fetchImpl: impl2 });
-    await bankPixSender(client2, { build: async () => null }, uuidSequence()).send('1.00');
-    expect(JSON.parse(calls2[0]!.body!)).not.toHaveProperty('app_signals');
-    expect(bare).toBeDefined();
+    const pix2 = new PixFlow({ client: client2, uuid: uuidSequence(), signals: { build } });
+    // Refused signals: resent once without them, under a new key (as on the Pix screens).
+    expect(await bankPixSender(pix2).send('1.00')).toBe('challenge_required');
+    expect(JSON.parse(calls2[1]!.body!)).not.toHaveProperty('app_signals');
+    expect(calls2[1]!.headers['Idempotency-Key']).not.toBe(calls2[0]!.headers['Idempotency-Key']);
   });
 });

@@ -160,6 +160,9 @@ class DemoStatus(BaseModel):
 
     demo: bool
     scenarios: list[str]
+    #: Whether the orchestrator accepts scenario events and applies their directives
+    #: (``BANK_DEMO_DIRECTIVES``, declared to match the orchestrator's ``AAO_DEMO_SCENARIOS``).
+    directives: bool
     #: Whether the orchestrator applies directives is its own setting
     #: (``AAO_DEMO_SCENARIOS``); with it off, a scenario event is refused (ADR-0052, 5.2b).
     directives_note: str
@@ -172,6 +175,7 @@ def demo_status(ctx: BankContext) -> DemoStatus:
     return DemoStatus(
         demo=True,
         scenarios=[s.value for s in DemoScenario],
+        directives=ctx.settings.demo_directives,
         directives_note=(
             "travel and sim_swap steer the orchestrator's simulators when it runs with "
             "AAO_DEMO_SCENARIOS=true; the other scenarios change only what the app sends"

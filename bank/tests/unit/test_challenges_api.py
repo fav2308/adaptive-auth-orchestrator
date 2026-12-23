@@ -79,3 +79,40 @@ def test_a_login_challenge_after_the_install_was_unbound_opens_no_session(bank: 
         bank, pending["challenge"]["challenge_id"], "otp_sms", "123456", pending["flow_token"]
     )
     assert done.status_code in (200, 409)
+
+
+def test_an_otp_challenge_names_the_masked_phone_and_never_the_number(bank: Bank) -> None:
+    _, token = bound_session(bank)
+    bank.fake.plan("step_up", "otp_sms")
+    cid = pix(bank, token, "100.00").json()["challenge"]["challenge_id"]
+    sent = bank.post(f"/v1/challenges/{cid}/dispatch", token=token)
+    challenge = sent.json()["challenge"]
+    # marina's SYNTHETIC phone is +5511555000001: the area code and the last 4 digits only.
+    assert challenge["masked_phone"] == "(11) •••••-0001"
+    assert "555000001" not in sent.text
+    assert bank.get(f"/v1/challenges/{cid}", token=token).json()["masked_phone"] == (
+        "(11) •••••-0001"
+    )
+
+
+def test_an_onboarding_otp_names_the_identity_phone(bank: Bank) -> None:
+    install = Install()
+    body = {
+        "identity_id": "synth-01",
+        "install_id": str(install.install_id),
+        "device_secret": install.secret,
+    }
+    bank.fake.plan("step_up", "otp_whatsapp")
+    answer = bank.post("/v1/onboarding/accounts", body).json()
+    cid, flow = answer["challenge"]["challenge_id"], answer["flow_token"]
+    view = bank.get(f"/v1/challenges/{cid}", token=flow).json()
+    assert view["masked_phone"] is not None and view["masked_phone"].startswith("(")
+
+
+def test_a_face_challenge_has_no_phone(bank: Bank) -> None:
+    bank.fake.plan("step_up", "face_biometrics")
+    answer = bind(bank, Install()).json()
+    view = bank.get(
+        f"/v1/challenges/{answer['challenge']['challenge_id']}", token=answer["flow_token"]
+    ).json()
+    assert view["masked_phone"] is None
