@@ -53,15 +53,6 @@ def test_a_fresh_422_invalid_app_signals_books_nothing(mem_bank: Bank) -> None:
     assert resent.json()["status"] == "completed"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "QA 5.7 M2: a Pix booked by a try that then failed (the error aborts the idempotency "
-        "record) is re-checked for fresh signals, funds and limits BEFORE the bank looks for the "
-        "booked operation, so the retry answers 422 INVALID_APP_SIGNALS and the app resends "
-        "under a new key: a second Pix"
-    ),
-)
 def test_a_booked_pix_whose_answer_failed_is_replayed_not_refused(
     mem_bank: Bank, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -93,6 +84,37 @@ def test_a_booked_pix_whose_answer_failed_is_replayed_not_refused(
         mem_bank.fake.plan("allow")
         rest = {k: v for k, v in body.items() if k != "app_signals"}
         mem_bank.post("/v1/pix", rest, token=token)
-        print("QA57 balance:", start, "->", booked, "->", balance(mem_bank, token))
     assert again.status_code == 200, again.text
+    assert balance(mem_bank, token) == booked
+
+
+def test_a_booked_credit_whose_answer_failed_is_replayed_not_refused(
+    mem_bank: Bank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for credit: the retry answers from the booking (the limit already counts it)."""
+    _, token = bound_session(mem_bank)
+    real = money.log_event  # type: ignore[attr-defined]
+    calls = {"n": 0}
+
+    async def flaky(*args: Any, **kwargs: Any) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("audit write failed after the booking")
+        await real(*args, **kwargs)
+
+    monkeypatch.setattr(money, "log_event", flaky)
+    key = str(uuid4())
+    body = {
+        "amount_brl": "30000.00",
+        "installments": 12,
+        "app_signals": signals(mem_bank.clock.now),
+    }
+    mem_bank.fake.plan("allow")
+    with pytest.raises(RuntimeError):
+        mem_bank.post("/v1/credit/requests", body, token=token, key=key)
+    booked = balance(mem_bank, token)
+    mem_bank.clock.now += timedelta(minutes=6)
+    again = mem_bank.post("/v1/credit/requests", body, token=token, key=key)
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == "completed"
     assert balance(mem_bank, token) == booked

@@ -109,7 +109,7 @@ export function PixRecipientRoute({ navigation, route }: Props<'PixRecipient'>) 
 }
 
 export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
-  const { pix, client, signals } = useServices();
+  const { pix, client } = useServices();
   const draft = pix.draft;
   const capture = useCadenceCapture('pix_amount');
   const [digits, setDigits] = useState(() =>
@@ -131,7 +131,7 @@ export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
       .then((s) => {
         if (!alive) return;
         setBalance(s.balance_brl);
-        setSent24h(pixOutLast24hCents(s, signals.clock()));
+        setSent24h(pixOutLast24hCents(s, pix.now()));
       })
       .catch(() => undefined);
     client
@@ -141,7 +141,7 @@ export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
     return () => {
       alive = false;
     };
-  }, [client, draft, navigation, signals]);
+  }, [client, draft, navigation, pix]);
   if (!draft) return null;
   return (
     <PixAmountScreen
@@ -151,7 +151,7 @@ export function PixAmountRoute({ navigation }: Props<'PixAmount'>) {
       capture={capture}
       balance={balance}
       limits={limits}
-      period={periodAt(signals.clock())}
+      period={periodAt(pix.now())}
       sentLast24hCents={sent24h}
       onBack={() => navigation.goBack()}
       onAdjustLimit={() => navigation.navigate('SecLimits')}
@@ -170,7 +170,11 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
   const { pix } = useServices();
   const go = usePixOutcome();
   const draft = pix.draft;
+  // pix.md PIX-12: the send and its Idempotency-Key are made when the review opens.
+  useState(() => pix.openReview());
   const [busy, setBusy] = useState(false);
+  // A second tap delivered before the re-render still sees busy = false: a ref does not.
+  const sending = useRef(false);
   // A send that got no answer is resent with the same key, even after leaving this screen.
   const [notice, setNotice] = useState<ReviewNotice>(() =>
     pix.awaitingAnswer ? { kind: 'unconfirmed' } : { kind: 'none' },
@@ -178,6 +182,8 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
   useEffect(() => {
     if (!draft?.amount) home(navigation);
   }, [draft, navigation]);
+  const locked = notice.kind === 'unconfirmed';
+  useEffect(() => navigation.setOptions({ gestureEnabled: !locked }), [locked, navigation]);
   if (!draft?.amount) return null;
   return (
     <PixReviewScreen
@@ -185,17 +191,24 @@ export function PixReviewRoute({ navigation }: Props<'PixReview'>) {
       amount={draft.amount}
       busy={busy}
       notice={notice}
+      // The draft is locked while its send has no answer (it may have booked).
+      editLocked={locked}
       onClose={() => home(navigation)}
       onEdit={() => navigation.goBack()}
       onAdjustLimit={() => navigation.navigate('SecLimits')}
       onConfirm={async () => {
-        if (busy) return;
+        if (sending.current) return;
+        sending.current = true;
         haptic('confirm');
         setBusy(true);
         setNotice({ kind: 'none' });
-        const outcome = await pix.confirm();
-        setBusy(false);
-        setNotice(go(outcome) ?? { kind: 'none' });
+        try {
+          const outcome = await pix.confirm();
+          setNotice(go(outcome) ?? { kind: 'none' });
+        } finally {
+          sending.current = false;
+          setBusy(false);
+        }
       }}
     />
   );
@@ -300,7 +313,6 @@ export function PixSentRoute({ navigation, route }: Props<'PixSent'>) {
     <PixSentScreen
       operation={route.params.operation}
       released={route.params.released}
-      releasedAt={route.params.releasedAt}
       onReceipt={() => navigation.navigate('PixReceipt', { operation: route.params.operation })}
       onAnother={() => {
         pix.start();
@@ -352,21 +364,22 @@ export function PixDeniedRoute({ navigation, route }: Props<'PixDenied'>) {
 const TICK_MS = 30_000;
 
 export function PixHeldRoute({ navigation, route }: Props<'PixHeld'>) {
-  const { pix, signals } = useServices();
+  const { pix } = useServices();
   const go = usePixOutcome();
   const [operation, setOperation] = useState(route.params.operation);
-  const [now, setNow] = useState(() => signals.clock());
+  const [now, setNow] = useState(() => pix.now());
   const [offline, setOffline] = useState(false);
+  const [gone, setGone] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      const tick = setInterval(() => setNow(signals.clock()), TICK_MS);
+      const tick = setInterval(() => setNow(pix.now()), TICK_MS);
       const poller = new HeldPoller({
         read: () => pix.refresh(route.params.operation.operation_id),
         onRead: (op) => {
           setOffline(false);
           setOperation(op);
-          setNow(signals.clock());
+          setNow(pix.now());
           const outcome = finalOutcome(op);
           if (outcome) {
             haptic(outcome.kind === 'sent' ? 'success' : 'error');
@@ -376,7 +389,11 @@ export function PixHeldRoute({ navigation, route }: Props<'PixHeld'>) {
         onError: (error) =>
           setOffline(describeError(error, 'read').title === 'common.offline.banner'),
       });
-      void poller.run();
+      void poller.run().then((end) => {
+        // 404: the bank no longer finds it; its state is unknown (QA 5.7 m5). A 401 ends the
+        // session, which the session manager handles.
+        if (end === 'gone') setGone(true);
+      });
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') poller.poke();
       });
@@ -385,7 +402,7 @@ export function PixHeldRoute({ navigation, route }: Props<'PixHeld'>) {
         clearInterval(tick);
         appState.remove();
       };
-    }, [go, pix, route.params.operation.operation_id, signals]),
+    }, [go, pix, route.params.operation.operation_id]),
   );
 
   return (
@@ -394,6 +411,7 @@ export function PixHeldRoute({ navigation, route }: Props<'PixHeld'>) {
       why={route.params.why}
       now={now}
       offline={offline}
+      gone={gone}
       onHome={() => home(navigation)}
       onCancel={() => navigation.navigate('ComingSoon')}
     />

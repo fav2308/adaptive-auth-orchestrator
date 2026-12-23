@@ -4,7 +4,9 @@
  * QA 5.7: the app's real `PixFlow`, bank client, signal builder and `HeldPoller` against a
  * running bank (BANK_DEMO=true) and orchestrator (memory mode, AAO_DEMO_SCENARIOS=true,
  * AAO_SHADOW_SCORING=true, AAO_INSPECT_ENABLED=true). Opt-in: skipped unless
- * ORLA_E2E_BANK_URL and ORLA_E2E_ORCH_URL are set. Everything SYNTHETIC.
+ * ORLA_E2E_BANK_URL, ORLA_E2E_ORCH_URL and ORLA_E2E_ANALYST_KEY (the orchestrator's public
+ * synthetic analyst key, see the root README; kept out of `src/` so the no-keys check of the
+ * app stays strict) are set. Everything SYNTHETIC.
  *
  * Each customer is bound once (a fresh install) and kept for the file: ana (allow, retry,
  * 422, limit), marina (step-up), lucia (10-day account: held Pix, ADR-0028).
@@ -24,9 +26,8 @@ import { fakeSensors, RAW_FIX, RAW_SSID } from '../test/sensors';
 
 const BANK = process.env.ORLA_E2E_BANK_URL;
 const ORCH = process.env.ORLA_E2E_ORCH_URL;
-const live = BANK && ORCH ? describe : describe.skip;
-/** Public SYNTHETIC analyst key of the local orchestrator (README). */
-const ANALYST = 'aaop_demoanalyst_demo-analyst-synthetic-not-secret-000';
+const ANALYST = process.env.ORLA_E2E_ANALYST_KEY;
+const live = BANK && ORCH && ANALYST ? describe : describe.skip;
 const KEY = '6d0c5c3e-0b1a-4c5e-9f00-0000000b0057';
 
 function nodeFetch(url: string, init: RequestInit = {}): Promise<Response> {

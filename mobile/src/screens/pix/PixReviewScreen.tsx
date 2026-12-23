@@ -42,6 +42,7 @@ export function PixReviewScreen({
   notice,
   onConfirm,
   onEdit,
+  editLocked = false,
   onClose,
   onAdjustLimit,
 }: {
@@ -51,6 +52,8 @@ export function PixReviewScreen({
   notice: ReviewNotice;
   onConfirm: () => void;
   onEdit: () => void;
+  /** No answer yet for this draft's send: the amount and recipient cannot change. */
+  editLocked?: boolean;
   onClose: () => void;
   onAdjustLimit: () => void;
 }) {
@@ -153,7 +156,12 @@ export function PixReviewScreen({
             {shown}
           </Text>
         </View>
-        <Button label={t('pix.review.edit')} variant="tertiary" onPress={onEdit} disabled={busy} />
+        <Button
+          label={t('pix.review.edit')}
+          variant="tertiary"
+          onPress={onEdit}
+          disabled={busy || editLocked}
+        />
         <Row label={t('pix.review.label.to')} value={recipient.name} />
         <Row label={t('pix.review.label.cpf')} value={recipient.masked_document} />
         <Row label={t('pix.review.label.bank')} value={recipient.bank} />

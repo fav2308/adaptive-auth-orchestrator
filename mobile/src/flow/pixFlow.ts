@@ -143,10 +143,21 @@ export function finalOutcome(operation: Operation): PixOutcome | null {
 
 const RECENTS_MAX = 5;
 
+/** The send of one draft: its Idempotency-Key is fixed when it is made (PIX-12 opens). */
+interface PendingSend {
+  key: string;
+  amount: Money;
+  send: () => Promise<ActionResult>;
+}
+
 export class PixFlow {
   private draftValue: PixDraft | null = null;
-  /** The send of the current draft, once confirmed: retries reuse it (same key, same body). */
-  private pending: (() => Promise<ActionResult>) | null = null;
+  /** The send of the current draft: every confirm and retry reuses it (same key, same body). */
+  private pending: PendingSend | null = null;
+  /** The pending send ran and got no answer: it may have booked, so only it may be resent. */
+  private unanswered = false;
+  /** The confirm in flight: a second tap waits for it instead of sending again (QA 5.7 B1). */
+  private inflight: Promise<PixOutcome> | null = null;
   /** The last challenge relay call, for "Tentar de novo" with the same key. */
   private last: (() => Promise<PixOutcome>) | null = null;
   private recentList: RecentRecipient[] = [];
@@ -157,9 +168,17 @@ export class PixFlow {
     return this.draftValue;
   }
 
-  /** Whether the next confirm resends a send that got no answer (same key). */
+  /** The bank's clock as the phone best knows it (day or night limits). */
+  now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  /**
+   * Whether the current draft's send got no answer: the next confirm resends the same key,
+   * and the draft may not change ("Alterar" is blocked) until it is answered.
+   */
   get awaitingAnswer(): boolean {
-    return this.pending !== null;
+    return this.unanswered && this.pending !== null && this.matches(this.pending);
   }
 
   /** Recipients of this app session (memory only; never the phone's contacts, Q-P5). */
@@ -167,22 +186,36 @@ export class PixFlow {
     return this.recentList;
   }
 
-  /** A new Pix: forget the draft (an unanswered send stays only with its own draft). */
+  /**
+   * A new Pix: forget the draft. A send without an answer is kept: the same recipient and
+   * amount resume it with the same key instead of a second Pix (QA 5.7 m4).
+   */
   start(): void {
     this.draftValue = null;
-    this.pending = null;
+    if (!this.unanswered) this.pending = null;
     this.last = null;
   }
 
   choose(key: string, recipient: Recipient): void {
     this.draftValue = { key, recipient, amount: null };
-    this.pending = null;
   }
 
   setAmount(amount: Money): void {
     if (!this.draftValue) return;
-    if (this.draftValue.amount !== amount) this.pending = null;
     this.draftValue = { ...this.draftValue, amount };
+  }
+
+  /**
+   * PIX-12 opens: the draft's send and its Idempotency-Key are made now, once, synchronously
+   * (pix.md). An unanswered send of the same recipient and amount is reused.
+   */
+  openReview(): void {
+    const draft = this.draftValue;
+    if (!draft?.amount) return;
+    if (this.pending && this.matches(this.pending)) return;
+    if (this.inflight) return;
+    this.pending = this.prepare(draft.key, draft.amount);
+    this.unanswered = false;
   }
 
   /** PIX-02: the masked recipient of a normalised key. */
@@ -197,62 +230,117 @@ export class PixFlow {
     }
   }
 
-  /** PIX-12 "Enviar Pix" (and its retries): one `pix` decision. */
-  async confirm(): Promise<PixOutcome> {
+  /**
+   * PIX-12 "Enviar Pix" (and its retries): one `pix` decision. A confirm while another is in
+   * flight returns that one's promise: never a second send.
+   */
+  confirm(): Promise<PixOutcome> {
+    if (this.inflight) return this.inflight;
     const draft = this.draftValue;
-    if (!draft?.amount) return invalid();
-    if (!this.pending) this.pending = await this.prepare(draft.key, draft.amount);
-    try {
-      const outcome = pixOutcome(await this.pending());
-      this.pending = null;
-      if (outcome.kind !== 'error') this.remember(draft);
-      return outcome;
-    } catch (error) {
-      return this.sendError(error);
-    }
+    if (!draft?.amount) return Promise.resolve(invalid());
+    this.openReview();
+    const pending = this.pending!;
+    const run = async (): Promise<PixOutcome> => {
+      try {
+        const outcome = pixOutcome(await pending.send());
+        this.answered(pending);
+        if (outcome.kind !== 'error') this.remember(draft);
+        return outcome;
+      } catch (error) {
+        return this.sendError(error, pending);
+      } finally {
+        this.inflight = null;
+      }
+    };
+    this.inflight = run();
+    return this.inflight;
   }
 
   /**
    * One Pix outside the screens (the demo panel's `pix_burst`): the same send path, its own
    * key, tagged with the scenario whatever the panel shows meanwhile.
    */
-  async sendOnce(key: string, amount: Money, scenario?: DemoScenario): Promise<ActionResult> {
-    const send = await this.prepare(key, amount, scenario);
-    return send();
+  sendOnce(key: string, amount: Money, scenario?: DemoScenario): Promise<ActionResult> {
+    return this.prepare(key, amount, scenario).send();
   }
 
-  private async prepare(
-    key: string,
-    amount: Money,
-    scenario?: DemoScenario,
-  ): Promise<() => Promise<ActionResult>> {
-    const signals = await this.deps.signals.build('pix', scenario ? { id: scenario } : undefined);
-    const body: PixBody = { key, amount_brl: amount, ...(signals ? { app_signals: signals } : {}) };
-    let current: UserAction<PixBody> = createAction(body, this.deps.uuid);
-    return async () => {
+  private matches(pending: PendingSend): boolean {
+    const draft = this.draftValue;
+    return draft !== null && pending.key === draft.key && pending.amount === draft.amount;
+  }
+
+  private answered(pending: PendingSend): void {
+    if (this.pending === pending) {
+      this.pending = null;
+      this.unanswered = false;
+    }
+  }
+
+  /**
+   * The send of one Pix. Its Idempotency-Key is drawn now; the body (with the signals) is
+   * built at the first send and then frozen, so every retry sends the same key and bytes.
+   */
+  private prepare(key: string, amount: Money, scenario?: DemoScenario): PendingSend {
+    const idempotencyKey = this.deps.uuid();
+    const tag = scenario ? { id: scenario } : undefined;
+    const build = async (): Promise<UserAction<PixBody>> => {
+      const signals = await this.deps.signals.build('pix', tag);
+      const body: PixBody = {
+        key,
+        amount_brl: amount,
+        ...(signals ? { app_signals: signals } : {}),
+      };
+      return createAction(body, () => idempotencyKey);
+    };
+    let current: Promise<UserAction<PixBody>> | null = null;
+    let resent = false;
+    const send = async (): Promise<ActionResult> => {
+      current ??= build().catch((error: unknown) => {
+        current = null;
+        throw error;
+      });
+      const action = await current;
       try {
-        return await this.deps.client.pix(current);
+        return await this.deps.client.pix(action);
       } catch (error) {
-        if (!isApiError(error, 'INVALID_APP_SIGNALS') || !current.body.app_signals) throw error;
-        // The bank records only successes: this key booked nothing, so a new one is safe.
-        const rest: PixBody = { key: current.body.key, amount_brl: current.body.amount_brl };
-        current = createAction(rest, this.deps.uuid);
-        return this.deps.client.pix(current);
+        if (resent || !isApiError(error, 'INVALID_APP_SIGNALS') || !action.body.app_signals) {
+          throw error;
+        }
+        // The bank checks the signals before anything is booked (and answers a booked key from
+        // its booking): this key booked nothing, so one more send under a new key is safe.
+        resent = true;
+        const next = scenario
+          ? // A scenario Pix keeps its tag: rebuilt (fresh, still tagged), never sent bare.
+            await this.rebuild(key, amount, tag)
+          : createAction<PixBody>({ key, amount_brl: amount }, this.deps.uuid);
+        current = Promise.resolve(next);
+        return this.deps.client.pix(next);
       }
     };
+    return { key, amount, send };
   }
 
-  private sendError(error: unknown): PixOutcome {
+  private async rebuild(
+    key: string,
+    amount: Money,
+    tag: { id: DemoScenario } | undefined,
+  ): Promise<UserAction<PixBody>> {
+    const signals = await this.deps.signals.build('pix', tag);
+    const body: PixBody = { key, amount_brl: amount, ...(signals ? { app_signals: signals } : {}) };
+    return createAction(body, this.deps.uuid);
+  }
+
+  private sendError(error: unknown, pending: PendingSend): PixOutcome {
+    if (mayHaveRun(error)) {
+      // Keep the key for the retry; the draft is locked until an answer comes.
+      if (this.pending === pending) this.unanswered = true;
+      return { kind: 'unconfirmed' };
+    }
+    this.answered(pending);
     if (isApiError(error, 'PIX_LIMIT_EXCEEDED')) {
-      this.pending = null;
-      return { kind: 'over_limit', period: periodAt((this.deps.now ?? Date.now)()) };
+      return { kind: 'over_limit', period: periodAt(this.now()) };
     }
-    if (isApiError(error, 'INSUFFICIENT_FUNDS')) {
-      this.pending = null;
-      return { kind: 'insufficient_funds' };
-    }
-    if (mayHaveRun(error)) return { kind: 'unconfirmed' }; // keep the key for the retry
-    this.pending = null;
+    if (isApiError(error, 'INSUFFICIENT_FUNDS')) return { kind: 'insufficient_funds' };
     return { kind: 'error', error };
   }
 

@@ -79,6 +79,8 @@ export interface Operation {
   created_at: string;
   review_deadline?: string | null;
   result?: OperationResult | null;
+  /** When a review released it, if the bank says (it does not yet; QA 5.7 m6). */
+  released_at?: string | null;
   details: PixDetails & Record<string, unknown>;
 }
 

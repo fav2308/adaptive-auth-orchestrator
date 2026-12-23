@@ -34,17 +34,17 @@ export function digitsToMoney(digits: string): string {
 /**
  * A pasted amount ("1.250,00", "R$ 50", "12.5") as cents digits: the last "," or "." followed
  * by one or two digits is the decimal mark, other marks group thousands; no decimal mark means
- * whole reais. Null when it has no digits.
+ * whole reais. Null when it has no digits or is above the maximum (refused, never cut short).
  */
 export function parsePastedAmount(text: string): string | null {
   const clean = text.replace(/[^\d.,]/g, '');
   if (!/\d/.test(clean)) return null;
   const decimal = /[.,](\d{1,2})$/.exec(clean);
-  if (decimal) {
-    const units = clean.slice(0, decimal.index).replace(/\D/g, '');
-    return normalizeDigits(`${units}${decimal[1]!.padEnd(2, '0')}`);
-  }
-  return normalizeDigits(`${clean.replace(/\D/g, '')}00`);
+  const raw = decimal
+    ? `${clean.slice(0, decimal.index).replace(/\D/g, '')}${decimal[1]!.padEnd(2, '0')}`
+    : `${clean.replace(/\D/g, '')}00`;
+  const digits = raw.replace(/^0+/, '');
+  return digits.length > MAX_AMOUNT_DIGITS ? null : digits;
 }
 
 export interface AmountInputProps {
@@ -74,13 +74,19 @@ export function AmountInput({ digits, onChange, capture, disabled, testID }: Amo
   };
 
   const onChangeText = (text: string) => {
-    const typed = normalizeDigits(text);
-    // A paste into an empty amount reads as an amount ("50" is R$ 50,00), not as cents.
-    if (digits === '' && typed.length > 1) {
-      const pasted = parsePastedAmount(text.replace(shown, ''));
-      if (pasted !== null) return set(pasted);
+    // More than one character at once is a paste: it replaces the amount (read as reais),
+    // never merges with it; an amount above the maximum is refused (QA 5.7 m1, m2).
+    if (text.length - shown.length > 1) {
+      const inserted = text.includes(shown) ? text.replace(shown, '') : text;
+      const pasted = parsePastedAmount(inserted);
+      if (pasted === null) {
+        haptic('error');
+        return;
+      }
+      set(pasted);
+      return;
     }
-    set(typed);
+    set(normalizeDigits(text));
   };
 
   const amountType = typeScale.amountXL!;

@@ -1,7 +1,7 @@
 /**
  * QA 5.7: money entry, Pix idempotency, held polling, outcome routing, tabs. Each
- * `test.failing` is a confirmed bug or a spec deviation; it turns green (and must become a
- * plain `it`) once fixed. Everything SYNTHETIC.
+ * `test.failing` was a confirmed bug or a spec deviation; all four are fixed and are now
+ * plain `it`s. Everything SYNTHETIC.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler, Platform } from 'react-native';
@@ -97,13 +97,13 @@ describe('QA 5.7 amount entry', () => {
     expect(normalizeDigits('0000')).toBe('');
   });
 
-  test.failing('m1: a paste above the maximum is refused, not silently truncated', () => {
+  it('m1: a paste above the maximum is refused, not silently truncated', () => {
     // "R$ 12.345.678,90" becomes R$ 1.234.567,89 today (the last digits are cut).
     const cents = parsePastedAmount('R$ 12.345.678,90');
     expect(cents === null || cents === '1234567890').toBe(true);
   });
 
-  test.failing('m2: a paste into an amount already typed replaces it', async () => {
+  it('m2: a paste into an amount already typed replaces it', async () => {
     const onChange = jest.fn();
     const capture = { change: jest.fn(), complete: jest.fn() } as never;
     await render(
@@ -161,16 +161,13 @@ function flowWith(replies: (ActionResult | { status: number; body: unknown })[])
 }
 
 describe('QA 5.7 Pix idempotency', () => {
-  test.failing(
-    'M1: two confirms of the same draft before the first answer send one Idempotency-Key',
-    async () => {
-      // pix.md PIX-12: the key is made when the review opens; PixFlow makes it on confirm,
-      // after an await, so a re-entrant confirm builds a second action. Live: two Pix booked.
-      const { flow, keys } = flowWith([]);
-      await Promise.all([flow.confirm(), flow.confirm()]);
-      expect(new Set(keys).size).toBe(1);
-    },
-  );
+  it('M1: two confirms of the same draft before the first answer send one Idempotency-Key', async () => {
+    // pix.md PIX-12: the key is made when the review opens; PixFlow makes it on confirm,
+    // after an await, so a re-entrant confirm builds a second action. Live: two Pix booked.
+    const { flow, keys } = flowWith([]);
+    await Promise.all([flow.confirm(), flow.confirm()]);
+    expect(new Set(keys).size).toBe(1);
+  });
 
   it('422 INVALID_APP_SIGNALS: one resend without signals under a new key, never a third', async () => {
     const refused = { status: 422, body: { error: 'INVALID_APP_SIGNALS', message: 'm' } };
@@ -374,7 +371,7 @@ describe('QA 5.7 tabs and the review', () => {
 
   // M1 in the UI: two presses delivered in one JS batch (a busy JS thread) both run onConfirm
   // with the stale busy = false closure, and PixFlow makes a key per confirm.
-  test.failing('M1: a double press on "Enviar Pix" sends one Pix', async () => {
+  it('M1: a double press on "Enviar Pix" sends one Pix', async () => {
     const bank = bankWith(false);
     await start(bank);
     await fireEvent.press(await screen.findByTestId('action-pix'));

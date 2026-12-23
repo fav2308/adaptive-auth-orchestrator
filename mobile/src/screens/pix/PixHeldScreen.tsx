@@ -29,6 +29,7 @@ export function PixHeldScreen({
   why,
   now,
   offline,
+  gone = false,
   onHome,
   onCancel,
 }: {
@@ -36,6 +37,8 @@ export function PixHeldScreen({
   why: WhyCategory | null;
   now: number;
   offline: boolean;
+  /** The bank no longer finds this Pix (404): its state is unknown, never "em análise". */
+  gone?: boolean;
   onHome: () => void;
   onCancel: () => void;
 }) {
@@ -59,6 +62,22 @@ export function PixHeldScreen({
       AccessibilityInfo.announceForAccessibility(t('a11y.pix.held_remaining', { minutes: left }));
     }
   }, [left, t]);
+
+  if (gone) {
+    return (
+      <Screen
+        testID="pix-held-unknown"
+        footer={<Button label={t('common.action.back_home')} onPress={onHome} />}
+      >
+        <CloseButton onPress={onHome} />
+        <Icon name="alert" color="warning" size={40} />
+        <Text variant="title1" accessibilityRole="header">
+          {t('common.error.generic.title')}
+        </Text>
+        <Text color="text2">{t('common.error.generic.body')}</Text>
+      </Screen>
+    );
+  }
 
   return (
     <Screen

@@ -114,9 +114,23 @@ describe('pix_burst', () => {
     ]);
     const client2 = new BankClient({ baseUrl: 'http://bank.test', session, fetchImpl: impl2 });
     const pix2 = new PixFlow({ client: client2, uuid: uuidSequence(), signals: { build } });
-    // Refused signals: resent once without them, under a new key (as on the Pix screens).
+    // Refused signals: resent once under a new key, still tagged pix_burst (rebuilt fresh,
+    // never bare: an untagged burst Pix would read as a real one, QA 5.7 m8).
     expect(await bankPixSender(pix2).send('1.00')).toBe('challenge_required');
-    expect(JSON.parse(calls2[1]!.body!)).not.toHaveProperty('app_signals');
+    expect(JSON.parse(calls2[1]!.body!).app_signals).toEqual(SIGNALS);
+    expect(build).toHaveBeenLastCalledWith('pix', { id: 'pix_burst' });
     expect(calls2[1]!.headers['Idempotency-Key']).not.toBe(calls2[0]!.headers['Idempotency-Key']);
+
+    // Refused again: no third send, and never an untagged one.
+    const refused = {
+      status: 422,
+      body: { error: 'INVALID_APP_SIGNALS', fields: ['app_signals'] },
+    };
+    const { impl: impl3, calls: calls3 } = scriptedFetch([refused, refused]);
+    const client3 = new BankClient({ baseUrl: 'http://bank.test', session, fetchImpl: impl3 });
+    const pix3 = new PixFlow({ client: client3, uuid: uuidSequence(), signals: { build } });
+    expect(await bankPixSender(pix3).send('1.00')).toBe('error');
+    expect(calls3).toHaveLength(2);
+    for (const c of calls3) expect(JSON.parse(c.body!).app_signals).toEqual(SIGNALS);
   });
 });

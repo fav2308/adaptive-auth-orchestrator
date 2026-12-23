@@ -12,15 +12,12 @@ import { Button, CloseButton, haptic, Icon, Screen, Text } from '../../ui';
 export function PixSentScreen({
   operation,
   released,
-  releasedAt,
   onReceipt,
   onAnother,
   onHome,
 }: {
   operation: Operation;
   released: boolean;
-  /** When the app saw the release (the bank does not say). */
-  releasedAt: number | null;
   onReceipt: () => void;
   onAnother: () => void;
   onHome: () => void;
@@ -69,9 +66,10 @@ export function PixSentScreen({
       </Text>
       {released ? (
         <Text color="text2" testID="released-note">
-          {t('pix.sent.released_note', {
-            time: formatTime(releasedAt ?? operation.created_at, locale),
-          })}
+          {operation.released_at
+            ? t('pix.sent.released_note', { time: formatTime(operation.released_at, locale) })
+            : // No release time from the bank: never a made-up one (QA 5.7 m6).
+              t('a11y.pix.held_result_released')}
         </Text>
       ) : null}
     </Screen>

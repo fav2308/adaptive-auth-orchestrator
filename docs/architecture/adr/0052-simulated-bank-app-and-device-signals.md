@@ -505,14 +505,21 @@ around them. Steps 5.2 to 5.9 implement it.
   key in the body, never in a URL) → recipient → cents-first amount pad (`pix_amount`
   cadence: lengths only) → review → `POST /v1/pix` with `app_signals`. CNPJ keys are
   recognised and answered "not found" without a call (the bank has none).
-- **Idempotency on Pix (stricter than the auth flows):** one key per "Enviar Pix". Any
-  answerless failure (network, timeout, 409 in progress, 5xx, an unreadable answer) keeps the
-  same action, and "Tentar de novo" resends the same key and the same bytes, even after leaving
-  the screen. Unlike 5.6, a Pix retry never drops stale signals on its own (that would be a new
-  key and could send the money twice; the bank replays a recorded success before it re-checks
-  freshness). Only a `422 INVALID_APP_SIGNALS` (the bank records only successes, so it proves
-  nothing was booked) is resent once without signals under a new key. A changed amount or
-  recipient is a new action. The challenge relay keeps the same rule per attempt.
+- **Idempotency on Pix (stricter than the auth flows):** one key per draft, drawn
+  synchronously when PIX-12 opens (pix.md); the body with its signals is built at the first
+  send and then frozen. A confirm while another is in flight returns that one's promise, and
+  the button has a ref guard (QA 5.7 B1: two fast taps booked two Pix). Any answerless
+  failure (network, timeout, 409 in progress, 5xx, an unreadable answer) keeps the same
+  action, and "Tentar de novo" resends the same key and the same bytes, even after leaving the
+  screen; meanwhile "Alterar" and the swipe back are blocked, and a new Pix with the same
+  recipient and amount resumes that key instead of making another (QA 5.7 m4). A Pix retry
+  never drops stale signals on its own. Only a `422 INVALID_APP_SIGNALS` is resent once under a
+  new key: without signals, or, for a demo scenario Pix (`pix_burst`), with freshly built
+  signals that keep the scenario tag, so a burst Pix is never sent untagged; a second 422 is
+  an error (QA 5.7 m8). This is safe because the bank now answers a key that already booked
+  from its booking before any funds, limit or signals check, and judges signals freshness at
+  the key's first event time (`call.started_at`), for Pix and credit (QA 5.7 M2, bank
+  change). The challenge relay keeps the same rule per attempt.
 - **Outcomes:** `completed` → PIX-23 and a receipt with the SIMULADO watermark (shared as text,
   watermark first and last); `challenge_required` → the shared challenge shell with the Pix
   context strip, relayed with the session; `denied` → PIX-24 by what happened (A: the policy
@@ -521,7 +528,11 @@ around them. Steps 5.2 to 5.9 implement it.
   refused when the money moved); `in_review` → PIX-25 with "Resposta até HH:MM" and the amount
   "reservado do seu saldo", polling `GET /v1/pix/{id}` at 5, 10, 20, then every 30 s, at once
   when the app returns to the foreground, stopping on a final state, a 401, a 404 or when the
-  screen loses focus; then PIX-23 "Liberado…" or PIX-24 C/D. `422 PIX_LIMIT_EXCEEDED` and
+  screen loses focus; then PIX-23 "Liberado…" or PIX-24 C/D. A 404 while polling shows an
+  unknown state ("Algo não saiu como esperado"), never "em análise" forever (QA 5.7 m5). The
+  release note gives a time only if the bank sends one (`released_at`, not sent today);
+  otherwise it reads "Seu Pix foi liberado e enviado." (QA 5.7 m6). The amount screen and the
+  held screen use the bank-corrected clock, as `PixFlow` does (QA 5.7 m7). `422 PIX_LIMIT_EXCEEDED` and
   `INSUFFICIENT_FUNDS` stay on the review with "Ajustar limite" (day or night by Brasília time).
 - **Home and statement:** every focus reads `/v1/me` and `/v1/me/statement` again (so the
   balance changes after a Pix and after a hold is released); a held Pix shows as a card and as
@@ -534,7 +545,12 @@ around them. Steps 5.2 to 5.9 implement it.
   always tagged `pix_burst`).
 - **Bank changes (small, tested):** `GET /v1/demo` gains `directives: bool` (declared by
   `BANK_DEMO_DIRECTIVES`, default `true`; the panel shows the line again) and OTP challenges
-  gain `masked_phone` ("(11) •••••-0001") on GET, dispatch and attempts.
+  gain `masked_phone` ("(11) •••••-0001") on GET, dispatch and attempts. After QA 5.7: `POST
+  /v1/pix` and `POST /v1/credit/requests` answer a key that already booked from the booking
+  first, and check signals freshness at the key's first event time.
+- **Amount paste:** a paste (more than one character at once) replaces the amount and is read
+  as reais; one above R$ 9.999.999,99 is refused with an error haptic, never cut short (QA 5.7
+  m1, m2).
 - **Open questions (defaults proposed):**
   1. New-account rule (Q-P1): the bank does not expose account age, so the amount screen tells
      *every* account when 24 h of Pix plus this one pass R$ 3,000. Default: as built until the
@@ -549,6 +565,20 @@ around them. Steps 5.2 to 5.9 implement it.
   6. Recent recipients are kept in memory only (lost on restart), at most 5. Default: as built
      (no personal data at rest).
   7. Credit (5.8?) and the "Em breve" actions above: confirm the order for the next steps.
+  8. (QA 5.7 m3) Android back during a deciding send, and the answerless case: pix.md asks
+     for an automatic re-query after 30 s; the app shows "Ainda estamos confirmando" and a
+     manual "Tentar de novo" (same key), and Android back is not intercepted while deciding
+     (the send continues; the same draft resumes its key). Default: as built; an automatic
+     re-query with the same key can follow.
+  9. (QA 5.7 m9) Under policy v5 a `SECURITY_FLOOR_APPLIED` deny maps to `protection_mode`,
+     so the person reads PIX-24 B ("Não conseguimos enviar agora… tente de novo em alguns
+     minutos"), which invites a retry that the floor will deny again. Default: keep B until
+     the bank maps the floor to its own category; the copywriter may want a variant.
+  10. Copy: a released Pix without a release time reuses "Seu Pix foi liberado e enviado."
+      (`a11y.pix.held_result_released`); a visible key such as "Liberado depois da análise."
+      would read better. Default: as built until the copywriter adds one.
+  11. A new Pix with a *different* recipient or amount while another send has no answer
+      replaces that pending send (it is a different Pix the person chose). Default: as built.
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

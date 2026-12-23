@@ -203,6 +203,57 @@ describe('PixFlow: one Idempotency-Key per confirm', () => {
     expect(flow.draft).toBeNull();
   });
 
+  it('the key is fixed when the review opens; a second confirm in flight sends nothing', async () => {
+    const { flow, pixCalls } = setup([ok({ status: 'completed', operation: OP })]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    flow.openReview();
+    flow.openReview(); // the same draft: the same send
+    const a = flow.confirm();
+    const b = flow.confirm();
+    expect(b).toBe(a);
+    await Promise.all([a, b]);
+    expect(pixCalls()).toHaveLength(1);
+    expect(pixCalls()[0]!.headers['Idempotency-Key']).toBe('00000000-0000-4000-8000-000000000001');
+  });
+
+  it('an unanswered send survives a new Pix: the same draft resumes its key (QA 5.7 m4)', async () => {
+    const { flow, pixCalls } = setup([
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    flow.start();
+    expect(flow.awaitingAnswer).toBe(false); // no draft
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    flow.openReview();
+    expect(flow.awaitingAnswer).toBe(true);
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    expect(pixCalls()[1]!.headers['Idempotency-Key']).toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+    // Answered: the same draft again is a new Pix.
+    flow.openReview();
+    await flow.confirm();
+    expect(pixCalls()[2]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+  });
+
+  it('a failed signals build is retried at the next confirm', async () => {
+    const { flow, pixCalls, build } = setup([ok({ status: 'completed', operation: OP })]);
+    build.mockRejectedValueOnce(new Error('sensor'));
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('1.00');
+    expect((await flow.confirm()).kind).toBe('error');
+    expect(pixCalls()).toHaveLength(0);
+    expect((await flow.confirm()).kind).toBe('sent');
+  });
+
   it('422 INVALID_APP_SIGNALS: once more without signals, under a new key; its retry keeps it', async () => {
     const { flow, pixCalls } = setup([
       err(422, 'INVALID_APP_SIGNALS'),

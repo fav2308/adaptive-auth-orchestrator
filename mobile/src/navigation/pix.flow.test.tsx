@@ -212,6 +212,8 @@ describe('Pix end to end', () => {
       await screen.findByText('Ainda estamos confirmando. Seu Pix não será enviado duas vezes.'),
     ).toBeTruthy();
     expect(screen.getByTestId('pix-confirm')).toHaveTextContent('Tentar de novo');
+    // The draft is locked while its send has no answer.
+    expect(screen.getByRole('button', { name: 'Alterar' })).toBeDisabled();
     await fireEvent.press(screen.getByTestId('pix-confirm'));
     expect(await screen.findByTestId('pix-sent')).toBeTruthy();
     const keys = bank.keys('POST /v1/pix');
@@ -363,6 +365,28 @@ describe('Pix end to end', () => {
         await jest.advanceTimersByTimeAsync(120_000);
       });
       expect(reads).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('held, then the bank no longer finds it (404): an unknown state, not "em análise"', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const bank = bankWith({
+      'POST /v1/pix': { status: 200, body: { status: 'in_review', operation: HELD } },
+      'GET /v1/pix/op-held': { status: 404, body: { error: 'OPERATION_NOT_FOUND', message: 'm' } },
+    });
+    try {
+      await start(bank);
+      await toReview('350000');
+      await fireEvent.press(screen.getByTestId('pix-confirm'));
+      await screen.findByTestId('pix-held');
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByTestId('pix-held-unknown')).toBeTruthy();
+      expect(screen.queryByText('Seu Pix está em análise')).toBeNull();
+      expect(screen.getByText('Algo não saiu como esperado')).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
@@ -593,7 +617,13 @@ describe('tabs', () => {
       'GET /v1/security/logins': {
         status: 200,
         body: [
-          { at: '2026-12-23T14:00:00Z', outcome: 'allowed', factor: null, region: 'São Paulo' },
+          {
+            occurred_at: '2026-12-23T14:00:00Z',
+            result: 'ok',
+            factor_family: null,
+            region: 'SP',
+            this_device: true,
+          },
         ],
       },
     });
@@ -619,6 +649,7 @@ describe('tabs', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     await fireEvent.press(await screen.findByTestId('sec-logins'));
     expect(await screen.findByText('Últimos 30 dias')).toBeTruthy();
+    expect(screen.getByText(/SP/)).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     await fireEvent.press(await screen.findByTestId('sec-limits'));
     expect(await screen.findByTestId('sec-limits-screen')).toBeTruthy();

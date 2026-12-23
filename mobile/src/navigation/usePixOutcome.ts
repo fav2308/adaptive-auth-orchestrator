@@ -42,7 +42,6 @@ export function usePixOutcome() {
             params: {
               operation: outcome.operation,
               released: outcome.released,
-              releasedAt: outcome.released ? signals.clock() : null,
             },
           });
           return null;

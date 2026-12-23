@@ -29,7 +29,7 @@ export type RootStackParamList = {
   PixAmount: undefined;
   PixReview: undefined;
   PixChallenge: { challenge: Challenge; context: { amount: Money; name: string } };
-  PixSent: { operation: Operation; released: boolean; releasedAt: number | null };
+  PixSent: { operation: Operation; released: boolean };
   PixReceipt: { operation: Operation };
   PixDenied: { variant: PixDeniedVariant; period: Period };
   PixHeld: { operation: Operation; why: WhyCategory | null };

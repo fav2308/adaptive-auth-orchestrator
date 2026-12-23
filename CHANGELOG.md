@@ -128,6 +128,15 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     breve"); `pix_burst` sends through the same Pix client. Credit is deferred
   - feat(bank): `GET /v1/demo` says `directives` (`BANK_DEMO_DIRECTIVES`, default true) and OTP
     challenges carry `masked_phone` on GET, dispatch and attempts
+  - fix(mobile): QA round on 5.7: the Pix key is made when the review opens and a second
+    confirm in flight sends nothing (two fast taps booked two Pix); an unanswered send locks
+    "Alterar" and is resumed, same key, by the same recipient and amount; a paste replaces
+    the amount and one above the maximum is refused; a held Pix the bank no longer finds shows
+    an unknown state; no made-up release time; the amount screen uses the bank-corrected
+    clock; a `pix_burst` Pix resent after a 422 keeps its scenario tag
+  - fix(bank): a Pix or credit request whose key already booked is answered from the booking
+    before the funds, limit and signals checks, and signals freshness is judged at the key's
+    first event time (a booked Pix whose answer failed could be booked twice)
   - test(mobile): PixFlow idempotency and outcomes, the held-Pix poller, key detection,
     periods, statement rows, the amount pad, every Pix screen, the tabs and Pix end to end
     through the navigator against a fake bank

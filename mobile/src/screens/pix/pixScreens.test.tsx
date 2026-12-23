@@ -96,6 +96,14 @@ describe('AmountInput: cents first', () => {
     expect(screen.getByLabelText('Valor: R$\u00A012.505,03')).toBeTruthy();
   });
 
+  it('a paste above the maximum is refused and keeps the amount', async () => {
+    const c = capture();
+    await renderScreen(<Harness capture={c} />);
+    await fireEvent.press(screen.getByTestId('amount-key-5'));
+    await fireEvent.changeText(screen.getByTestId('amount-field'), 'R$\u00A00,05 12.345.678,90');
+    expect(screen.getByLabelText('Valor: R$\u00A00,05')).toBeTruthy();
+  });
+
   it('helpers', () => {
     expect(normalizeDigits('00a12')).toBe('12');
     expect(digitsToMoney('')).toBe('0.00');
@@ -222,19 +230,25 @@ describe('PIX-23/24/25 outcome screens', () => {
   it('sent: the amount, released note only after a review', async () => {
     const actions = { onReceipt: jest.fn(), onAnother: jest.fn(), onHome: jest.fn() };
     const { rerender } = await renderScreen(
-      <PixSentScreen operation={OP} released={false} releasedAt={null} {...actions} />,
+      <PixSentScreen operation={OP} released={false} {...actions} />,
     );
     expect(screen.getByLabelText('Valor: R$\u00A01.250,00')).toBeTruthy();
     expect(screen.queryByTestId('released-note')).toBeNull();
+    // No release time from the bank: no made-up time.
+    await rerender(<PixSentScreen operation={OP} released {...actions} />);
+    expect(screen.getByTestId('released-note')).toHaveTextContent(
+      'Seu Pix foi liberado e enviado.',
+    );
     await rerender(
       <PixSentScreen
-        operation={OP}
+        operation={{ ...OP, released_at: '2026-12-23T14:40:00' }}
         released
-        releasedAt={Date.parse('2026-12-23T14:40:00Z')}
         {...actions}
       />,
     );
-    expect(screen.getByTestId('released-note')).toHaveTextContent(/^Liberado depois da análise/);
+    expect(screen.getByTestId('released-note')).toHaveTextContent(
+      'Liberado depois da análise, às 14:40.',
+    );
     await fireEvent.press(screen.getByRole('button', { name: 'Fazer outro Pix' }));
     expect(actions.onAnother).toHaveBeenCalled();
   });
