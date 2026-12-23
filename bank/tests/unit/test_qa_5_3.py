@@ -370,3 +370,28 @@ def test_fraud_and_floor_codes_outrank_the_other_categories() -> None:
     assert why_category(["FRAUD_FLAGS", "LOCATION_MISMATCH"]) is WhyCategory.PROTECTION_MODE
     assert why_category(["DEVICE_EMULATOR", "HIGH_VALUE"]) is WhyCategory.PROTECTION_MODE
     assert why_category(["SECURITY_FLOOR_DENY", "DEVICE_NEW"]) is WhyCategory.PROTECTION_MODE
+
+
+@needs_postgres
+async def test_concurrent_credit_requests_cannot_exceed_the_limit(
+    async_bank: tuple[httpx.AsyncClient, FakeOrchestrator, Clock],
+) -> None:
+    """PM, 2026-12-23 (m5): outstanding credit reduces the limit, re-checked under the lock."""
+    client, _, clock = async_bank
+    _, token = await _abind(client, clock)
+    auth = {"Authorization": f"Bearer {token}"}
+    body = {"amount_brl": "10000.00", "installments": 12}  # marina: limit 30 000.00
+    answers = await asyncio.gather(
+        *(
+            client.post(
+                "/v1/credit/requests", json=body, headers={**auth, "Idempotency-Key": str(uuid4())}
+            )
+            for _ in range(6)
+        )
+    )
+    completed = [a for a in answers if a.json().get("status") == "completed"]
+    assert len(completed) == 3, [a.json() for a in answers]
+    offer = await client.get("/v1/credit/offer", headers=auth)
+    assert offer.json()["limit_brl"] == "0.00"
+    me = await client.get("/v1/me", headers=auth)
+    assert me.json()["balance_brl"] == "42500.00"

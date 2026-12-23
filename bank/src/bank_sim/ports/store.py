@@ -36,6 +36,10 @@ class DailyLimitExceededError(Exception):
     """The ledger entries would take today's outgoing Pix above the limit; nothing written."""
 
 
+class CreditLimitExceededError(Exception):
+    """The entries would take the customer's outstanding credit above their limit."""
+
+
 @dataclass(frozen=True)
 class DailyLimit:
     """Checked under the customer's lock with the entries it guards (QA 5.3 M2)."""
@@ -45,6 +49,14 @@ class DailyLimit:
 
 
 _PIX_OUT_KINDS = frozenset({LedgerKind.PIX_OUT, LedgerKind.PIX_HOLD})
+
+
+def credit_disbursed(entries: Iterable[LedgerEntry]) -> Decimal:
+    """Credit disbursed by these entries. No repayment exists yet, so everything disbursed is
+    outstanding (PM, 2026-12-23: outstanding credit reduces the available limit)."""
+    return sum(
+        (e.amount_brl for e in entries if e.kind is LedgerKind.CREDIT_DISBURSEMENT), Decimal(0)
+    )
 
 
 def pix_outgoing(entries: Iterable[LedgerEntry]) -> Decimal:
@@ -119,9 +131,11 @@ class BankStore(Protocol):
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> None:
-        """Raises ``InsufficientFundsError``, ``DailyLimitExceededError`` or
-        ``ConflictError`` (event id taken); nothing is written then."""
+        """Raises ``InsufficientFundsError``, ``DailyLimitExceededError``,
+        ``CreditLimitExceededError`` (outstanding credit plus these entries above
+        ``credit_limit``) or ``ConflictError`` (event id taken); nothing is written then."""
         ...
 
     async def operation_by_event(self, event_id: UUID) -> Operation | None: ...
@@ -135,16 +149,21 @@ class BankStore(Protocol):
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> Operation | None:
         """Compare-and-set the status with its ledger entries; ``None`` if not ``expected``.
-        Raises ``InsufficientFundsError`` or ``DailyLimitExceededError`` (nothing
-        written)."""
+        Raises ``InsufficientFundsError``, ``DailyLimitExceededError`` or
+        ``CreditLimitExceededError`` (nothing written)."""
         ...
 
     async def operation(self, operation_id: UUID) -> Operation | None: ...
     async def operations(self, customer_no: int, limit: int) -> Sequence[Operation]: ...
     async def balance(self, customer_no: int) -> Decimal: ...
     async def ledger(self, customer_no: int, limit: int) -> Sequence[LedgerEntry]: ...
+    async def credit_outstanding(self, customer_no: int) -> Decimal:
+        """Credit disbursed to the customer (see ``credit_disbursed``)."""
+        ...
+
     async def pix_out_since(self, customer_no: int, since: datetime) -> Decimal:
         """Outgoing Pix (sent and held) since ``since``."""
         ...

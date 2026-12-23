@@ -24,9 +24,11 @@ from bank_sim.domain.models import (
 )
 from bank_sim.ports.store import (
     ConflictError,
+    CreditLimitExceededError,
     DailyLimit,
     DailyLimitExceededError,
     InsufficientFundsError,
+    credit_disbursed,
     pix_outgoing,
 )
 
@@ -216,6 +218,15 @@ class MemoryStore:
         if spent + pix_outgoing(entries) > limit.max_brl:
             raise DailyLimitExceededError
 
+    def _check_credit(
+        self, customer_no: int, entries: Sequence[LedgerEntry], limit: Decimal | None
+    ) -> None:
+        if limit is None:
+            return
+        outstanding = credit_disbursed(e for e in self._ledger if e.customer_no == customer_no)
+        if outstanding + credit_disbursed(entries) > limit:
+            raise CreditLimitExceededError
+
     async def create_operation(
         self,
         operation: Operation,
@@ -223,6 +234,7 @@ class MemoryStore:
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> None:
         async with self._lock:
             if any(o.event_id == operation.event_id for o in self._operations.values()):
@@ -230,6 +242,7 @@ class MemoryStore:
             if require_funds:
                 self._check_funds(operation.customer_no, entries)
             self._check_limit(operation.customer_no, entries, daily_limit)
+            self._check_credit(operation.customer_no, entries, credit_limit)
             self._operations[operation.operation_id] = operation
             self._ledger.extend(entries)
 
@@ -245,6 +258,7 @@ class MemoryStore:
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> Operation | None:
         async with self._lock:
             operation = self._operations[operation_id]
@@ -253,6 +267,7 @@ class MemoryStore:
             if require_funds:
                 self._check_funds(operation.customer_no, entries)
             self._check_limit(operation.customer_no, entries, daily_limit)
+            self._check_credit(operation.customer_no, entries, credit_limit)
             updated = operation.model_copy(update=changes)
             self._operations[operation_id] = updated
             self._ledger.extend(entries)
@@ -274,6 +289,9 @@ class MemoryStore:
     async def ledger(self, customer_no: int, limit: int) -> Sequence[LedgerEntry]:
         found = [e for e in self._ledger if e.customer_no == customer_no]
         return list(reversed(found))[:limit]
+
+    async def credit_outstanding(self, customer_no: int) -> Decimal:
+        return credit_disbursed(e for e in self._ledger if e.customer_no == customer_no)
 
     async def pix_out_since(self, customer_no: int, since: datetime) -> Decimal:
         return pix_outgoing(

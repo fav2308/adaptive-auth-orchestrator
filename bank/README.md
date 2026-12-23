@@ -23,7 +23,9 @@ passwords, OTP code and capture references below are public on purpose.
 - **Pix:** allow, step-up, deny or review (the amount is held). No decision (orchestrator
   unreachable) is a deny. The ledger moves only on allow, a passed challenge or a released
   review.
-- **Credit:** offer, simulation, then a request (`credit_request` decision).
+- **Credit:** offer, simulation, then a request (`credit_request` decision). Outstanding
+  credit reduces the available limit (no repayment yet, so everything disbursed counts);
+  the offer shows what is left, and a request above it answers `422 CREDIT_OUT_OF_RANGE`.
 - **Security center:** bound devices, recent logins (state-level region only), Pix limits.
 - **`why_category`:** six customer-safe categories, never reason codes: `new_device`,
   `new_place`, `high_value`, `recent_change`, `new_account`, `protection_mode`.
@@ -43,6 +45,8 @@ app sent them once they pass validation. The CPF goes only on onboarding
 | What | Value |
 |---|---|
 | Customers (handle) | `marina`, `joao`, `ana`, `pedro`, `lucia` (`lucia` is a 10-day-old account) |
+| Seeded balances / credit limits (R$) | marina 12,500.00 / 30,000.00; joao 3,200.50 / 10,000.00; ana 48,000.00 / 30,000.00; pedro 750.00 / 5,000.00; lucia 5,000.00 / 8,000.00 |
+| New account (onboarding) | opening credit R$ 1,000.00 (`BANK_OPENING_BALANCE_BRL`), credit limit R$ 5,000.00 |
 | Password of every seeded customer | `2468` |
 | OTP code (SMS, WhatsApp) | `123456` |
 | Transactional password factor | `2468` |

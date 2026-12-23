@@ -50,9 +50,11 @@ from bank_sim.domain.models import (
 from bank_sim.domain.synthetic import IDENTITY_POOL
 from bank_sim.ports.store import (
     ConflictError,
+    CreditLimitExceededError,
     DailyLimit,
     DailyLimitExceededError,
     InsufficientFundsError,
+    credit_disbursed,
     pix_outgoing,
 )
 
@@ -464,8 +466,10 @@ class PostgresStore:
         entries: Sequence[LedgerEntry],
         require_funds: bool,
         daily_limit: DailyLimit | None,
+        credit_limit: Decimal | None = None,
     ) -> None:
-        """Under the customer's lock: check the balance and today's Pix, then append."""
+        """Under the customer's lock: check the balance, today's Pix and the outstanding
+        credit, then append."""
         if require_funds:
             after = await self._balance_in(conn, customer_no) + sum(
                 (e.amount_brl for e in entries), Decimal(0)
@@ -476,6 +480,10 @@ class PostgresStore:
             spent = await self._pix_out_in(conn, customer_no, daily_limit.since)
             if spent + pix_outgoing(entries) > daily_limit.max_brl:
                 raise DailyLimitExceededError
+        if credit_limit is not None:
+            outstanding = await self._credit_in(conn, customer_no)
+            if outstanding + credit_disbursed(entries) > credit_limit:
+                raise CreditLimitExceededError
         for entry in entries:
             await conn.execute(insert(ledger_t).values(**_ledger_values(entry)))
 
@@ -486,6 +494,7 @@ class PostgresStore:
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> None:
         try:
             async with self._engine.begin() as conn:
@@ -493,7 +502,9 @@ class PostgresStore:
                 await conn.execute(
                     insert(operation_t).values(**operation.model_dump(mode="python"))
                 )
-                await self._append(conn, operation.customer_no, entries, require_funds, daily_limit)
+                await self._append(
+                    conn, operation.customer_no, entries, require_funds, daily_limit, credit_limit
+                )
         except IntegrityError:
             raise ConflictError("event id already used") from None
 
@@ -513,6 +524,7 @@ class PostgresStore:
         *,
         require_funds: bool,
         daily_limit: DailyLimit | None = None,
+        credit_limit: Decimal | None = None,
     ) -> Operation | None:
         async with self._engine.begin() as conn:
             row = (
@@ -525,7 +537,9 @@ class PostgresStore:
             if row is None or row.status != expected.value:
                 return None
             await self._lock_customer(conn, row.customer_no)
-            await self._append(conn, row.customer_no, entries, require_funds, daily_limit)
+            await self._append(
+                conn, row.customer_no, entries, require_funds, daily_limit, credit_limit
+            )
             values = {k: (v.value if hasattr(v, "value") else v) for k, v in changes.items()}
             updated = (
                 await conn.execute(
@@ -583,6 +597,22 @@ class PostgresStore:
         sums = {LedgerKind(kind): Decimal(total) for kind, total in rows}
         out = -sums.get(LedgerKind.PIX_OUT, Decimal(0)) - sums.get(LedgerKind.PIX_HOLD, Decimal(0))
         return out - sums.get(LedgerKind.PIX_HOLD_RELEASE, Decimal(0))
+
+    @staticmethod
+    async def _credit_in(conn: AsyncConnection, customer_no: int) -> Decimal:
+        total = (
+            await conn.execute(
+                select(func.coalesce(func.sum(ledger_t.c.amount_brl), 0)).where(
+                    ledger_t.c.customer_no == customer_no,
+                    ledger_t.c.kind == LedgerKind.CREDIT_DISBURSEMENT.value,
+                )
+            )
+        ).scalar_one()
+        return Decimal(total)
+
+    async def credit_outstanding(self, customer_no: int) -> Decimal:
+        async with self._engine.connect() as conn:
+            return await self._credit_in(conn, customer_no)
 
     async def pix_out_since(self, customer_no: int, since: datetime) -> Decimal:
         async with self._engine.connect() as conn:

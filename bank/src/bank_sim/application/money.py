@@ -66,6 +66,7 @@ from bank_sim.ports.orchestrator import (
 )
 from bank_sim.ports.store import (
     ConflictError,
+    CreditLimitExceededError,
     DailyLimit,
     DailyLimitExceededError,
     InsufficientFundsError,
@@ -162,12 +163,18 @@ async def _record(
     *,
     require_funds: bool,
     daily_limit: DailyLimit | None,
+    credit_limit: Decimal | None = None,
 ) -> Operation:
-    """Record the operation; one the balance or today's limit no longer covers is denied.
-    A retry after a crash past this point finds the operation already there (QA 5.3 M3)."""
+    """Record the operation; one the balance, today's Pix limit or the credit limit no
+    longer covers is denied (``limit_exceeded``). A retry after a crash past this point
+    finds the operation already there (QA 5.3 M3)."""
     try:
         await ctx.store.create_operation(
-            operation, entries, require_funds=require_funds, daily_limit=daily_limit
+            operation,
+            entries,
+            require_funds=require_funds,
+            daily_limit=daily_limit,
+            credit_limit=credit_limit,
         )
         return operation
     except ConflictError:
@@ -177,7 +184,7 @@ async def _record(
         return existing
     except InsufficientFundsError:
         result = "insufficient_funds"
-    except DailyLimitExceededError:
+    except (DailyLimitExceededError, CreditLimitExceededError):
         result = "limit_exceeded"
     denied = operation.model_copy(update={"status": OperationStatus.DENIED, "result": result})
     return await _record(ctx, denied, [], require_funds=False, daily_limit=None)
@@ -238,6 +245,7 @@ async def _book(
             entries,
             require_funds=require_funds,
             daily_limit=daily_limit_at(ctx, now) if is_pix and entries else None,
+            credit_limit=None if is_pix else auth.customer.credit_limit_brl,
         )
     await log_event(
         ctx,
@@ -334,15 +342,23 @@ async def send_pix(
 
 
 class CreditOffer(BaseModel):
+    #: What is left of the customer's credit limit: the limit less outstanding credit
+    #: (PM, 2026-12-23).
     limit_brl: Money
     min_amount_brl: Money
     monthly_rate_pct: Money
     installment_choices: list[int]
 
 
-def credit_offer(ctx: BankContext, auth: Authenticated) -> CreditOffer:
+async def available_credit(ctx: BankContext, auth: Authenticated) -> Decimal:
+    """The credit limit less outstanding credit (everything disbursed: no repayment yet)."""
+    outstanding = await ctx.store.credit_outstanding(auth.customer.customer_no)
+    return max(auth.customer.credit_limit_brl - outstanding, Decimal(0))
+
+
+async def credit_offer(ctx: BankContext, auth: Authenticated) -> CreditOffer:
     return CreditOffer(
-        limit_brl=auth.customer.credit_limit_brl,
+        limit_brl=await available_credit(ctx, auth),
         min_amount_brl=MIN_AMOUNT,
         monthly_rate_pct=ctx.settings.credit_monthly_rate * 100,
         installment_choices=list(INSTALLMENT_CHOICES),
@@ -356,13 +372,16 @@ class SimulationRequest(BaseModel):
     installments: int
 
 
-def simulate_credit(ctx: BankContext, auth: Authenticated, req: SimulationRequest) -> Simulation:
+async def simulate_credit(
+    ctx: BankContext, auth: Authenticated, req: SimulationRequest
+) -> Simulation:
+    limit = await available_credit(ctx, auth)
     try:
         return simulate(
             req.amount_brl,
             req.installments,
             monthly_rate=ctx.settings.credit_monthly_rate,
-            limit=auth.customer.credit_limit_brl,
+            limit=limit,
             today=ctx.clock().date(),
         )
     except CreditOutOfRangeError as exc:
@@ -376,7 +395,7 @@ class CreditRequest(SimulationRequest):
 async def request_credit(
     ctx: BankContext, call: Call, auth: Authenticated, req: CreditRequest
 ) -> dict[str, Any]:
-    sim = simulate_credit(ctx, auth, req)
+    sim = await simulate_credit(ctx, auth, req)
     ctx.check_signals(req.app_signals)
     decision = await _decision_or_none(
         ctx, call, auth, "credit_request", req.amount_brl, req.app_signals
@@ -395,9 +414,17 @@ async def request_credit(
 # --- Finishing (challenge relay) and reviews ---------------------------------------------
 
 
+async def _credit_limit_of(ctx: BankContext, customer_no: int) -> Decimal:
+    customer = await ctx.store.customer(customer_no)
+    if customer is None:  # pragma: no cover - operations only exist for customers
+        return Decimal(0)
+    return customer.credit_limit_brl
+
+
 async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation | None:
     """A passed challenge: book the Pix (if the balance and today's limit still cover it,
-    checked under the customer's lock, QA 5.3 M2) or the loan."""
+    checked under the customer's lock, QA 5.3 M2) or the loan (if the credit limit, less
+    outstanding credit, still covers it)."""
     op = await ctx.store.operation(operation_id)
     if op is None:  # pragma: no cover - a pending action always has its operation
         return None
@@ -417,10 +444,11 @@ async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation 
             [entry],
             require_funds=is_pix,
             daily_limit=daily_limit_at(ctx, now) if is_pix else None,
+            credit_limit=None if is_pix else await _credit_limit_of(ctx, op.customer_no),
         )
     except InsufficientFundsError:
         result = "insufficient_funds"
-    except DailyLimitExceededError:
+    except (DailyLimitExceededError, CreditLimitExceededError):
         result = "limit_exceeded"
     if result is not None:
         changes = {"status": OperationStatus.DENIED, "result": result, "updated_at": now}
@@ -499,7 +527,20 @@ async def refresh_operation(ctx: BankContext, auth: Authenticated, operation_id:
                 )
             ]
     changes: dict[str, Any] = {"status": status, "result": review.status, "updated_at": now}
-    done = await ctx.store.transition_operation(
-        op.operation_id, OperationStatus.IN_REVIEW, changes, entries, require_funds=False
-    )
+    disburses = not is_pix and status is OperationStatus.COMPLETED
+    try:
+        done = await ctx.store.transition_operation(
+            op.operation_id,
+            OperationStatus.IN_REVIEW,
+            changes,
+            entries,
+            require_funds=False,
+            credit_limit=auth.customer.credit_limit_brl if disburses else None,
+        )
+    except CreditLimitExceededError:
+        # Released, but other credit has used the limit meanwhile: nothing is disbursed.
+        changes = {"status": OperationStatus.DENIED, "result": "limit_exceeded", "updated_at": now}
+        done = await ctx.store.transition_operation(
+            op.operation_id, OperationStatus.IN_REVIEW, changes, [], require_funds=False
+        )
     return done or await ctx.store.operation(operation_id) or op

@@ -308,7 +308,7 @@ async def get_pix(operation_id: UUID, auth: Auth, ctx: Ctx) -> OperationOut:
 
 @router.get("/credit/offer", response_model=money.CreditOffer, tags=["credit"], responses={401: {}})
 async def credit_offer(auth: Auth, ctx: Ctx) -> money.CreditOffer:
-    return money.credit_offer(ctx, auth)
+    return await money.credit_offer(ctx, auth)
 
 
 @router.post(
@@ -316,7 +316,7 @@ async def credit_offer(auth: Auth, ctx: Ctx) -> money.CreditOffer:
 )
 async def simulate_credit(body: money.SimulationRequest, auth: Auth, ctx: Ctx) -> Simulation:
     """A read: nothing is recorded."""
-    return money.simulate_credit(ctx, auth, body)
+    return await money.simulate_credit(ctx, auth, body)
 
 
 @router.post(

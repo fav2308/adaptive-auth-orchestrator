@@ -77,6 +77,11 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   an orchestrator case ends denied (`not_reviewed`); the pickers exist only in demo mode;
   sessions have a 12-hour absolute lifetime; an idempotency takeover refreshes its claim, and
   a replay never hands back an ended session (`401 SESSION_EXPIRED`)
+- feat(bank): outstanding credit reduces the available limit (PM, 2026-12-23):
+  `GET /credit/offer` returns the remaining limit, a request above it answers
+  `422 CREDIT_OUT_OF_RANGE`, and the limit is re-checked under the customer's lock at booking,
+  challenge completion and review release (`result = limit_exceeded`); ADR-0052 5.3 notes
+  PM-approved 2026-12-23
 - `app_signals.source=scenario` is refused with `422 INVALID_APP_SIGNALS` unless the consumer
   has `demo = true`, `AAO_DEMO_SCENARIOS=true` and the environment is not production (QA
   finding M1 on 5.2a: an end user could otherwise opt their events out of learning)

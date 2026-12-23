@@ -301,7 +301,24 @@ around them. Steps 5.2 to 5.9 implement it.
   parallel with enrichment, and counted in the SLA budget. The baseline exists only with
   `AAO_SHADOW_SCORING=true`.
 
-## Implementation notes (5.3, proposed for PM approval)
+## Implementation notes (5.3, PM-approved 2026-12-23)
+- **PM decisions (2026-12-23).**
+  - Money: the 5 seeded customers keep their own SYNTHETIC balances (marina R$ 12,500.00,
+    joao R$ 3,200.50, ana R$ 48,000.00, pedro R$ 750.00, lucia R$ 5,000.00); an account
+    opened through onboarding starts with an opening credit of R$ 1,000.00 and a credit
+    limit of R$ 5,000.00.
+  - Pix limits R$ 5,000 per Pix and R$ 20,000 per day, the same at night.
+  - Password lockout after 3 failures for 15 minutes; every seeded customer uses `2468`.
+  - Credit at 2.49% a month, no IOF. **Outstanding credit reduces the available limit**
+    (m5): with no repayment yet, everything disbursed is outstanding. `GET /credit/offer`
+    returns the remaining limit, a simulation or request above it answers
+    `422 CREDIT_OUT_OF_RANGE`, and the limit is checked again under the customer's lock when
+    the money moves (an allowed request, a passed challenge, a released review); a request
+    the limit no longer covers is denied with `result = limit_exceeded`.
+  - Sessions: 12-hour absolute lifetime on top of the 10-minute idle timeout.
+  - The compose demo keeps the seeded `policy-v1`; the PM activates `policy-v4`/`v5` with
+    the CLI.
+  - `SECURITY_FLOOR_APPLIED` stays out of `protection_mode`.
 - **Device credential.** At binding (and onboarding) the app sends `device_secret` once; at
   login it sends `device_secret_sha256`. The bank stores `credential_hmac` =
   HMAC-SHA256(`BANK_DEVICE_KEY`, digest), never the digest itself, hashes what the app sends

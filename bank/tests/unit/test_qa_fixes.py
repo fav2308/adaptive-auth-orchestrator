@@ -220,3 +220,50 @@ async def test_a_takeover_refreshes_the_claim() -> None:
     assert owned and taken.started_at == t0 and taken.claimed_at == t1
     _, again = await store.idempotency_begin("s", "k", "f", t1 + timedelta(seconds=5), 30)
     assert not again
+
+
+# --- m5 (PM, 2026-12-23): outstanding credit reduces the available limit ------------------
+
+
+def _credit(bank: Bank, token: str, amount: str) -> Any:
+    body = {"amount_brl": amount, "installments": 12}
+    return bank.post("/v1/credit/requests", body, token=token)
+
+
+def test_outstanding_credit_reduces_the_offer_and_refuses_above_it(bank: Bank) -> None:
+    _, token = bound_session(bank, "pedro")  # limit 5,000.00
+    assert bank.get("/v1/credit/offer", token=token).json()["limit_brl"] == "5000.00"
+    assert _credit(bank, token, "3000.00").json()["status"] == "completed"
+    assert bank.get("/v1/credit/offer", token=token).json()["limit_brl"] == "2000.00"
+    over = _credit(bank, token, "2000.01")
+    assert over.status_code == 422 and over.json()["error"] == "CREDIT_OUT_OF_RANGE"
+    sim = bank.post(
+        "/v1/credit/simulations", {"amount_brl": "2000.01", "installments": 12}, token=token
+    )
+    assert sim.status_code == 422
+    assert _credit(bank, token, "2000.00").json()["status"] == "completed"
+    assert bank.get("/v1/credit/offer", token=token).json()["limit_brl"] == "0.00"
+
+
+def test_a_step_up_credit_rechecks_the_limit_when_its_challenge_passes(bank: Bank) -> None:
+    _, token = bound_session(bank, "pedro")
+    bank.fake.plan("step_up", "otp_whatsapp")
+    held = _credit(bank, token, "4000.00").json()
+    assert _credit(bank, token, "3000.00").json()["status"] == "completed"
+    done = attempt(bank, held["challenge"]["challenge_id"], "otp_whatsapp", "123456", token)
+    assert done.json()["status"] == "denied"
+    assert done.json()["operation"]["result"] == "limit_exceeded"
+    assert balance(bank, token) == "3750.00"
+
+
+def test_a_released_credit_review_rechecks_the_limit(bank: Bank) -> None:
+    _, token = bound_session(bank, "pedro")
+    bank.fake.plan("manual_review")
+    held = _credit(bank, token, "4000.00").json()
+    event = UUID(bank.fake.decision_bodies[-1]["event_id"])
+    assert _credit(bank, token, "3000.00").json()["status"] == "completed"
+    bank.fake.reviews[event] = "released"
+    op = held["operation"]["operation_id"]
+    final = bank.get(f"/v1/credit/requests/{op}", token=token).json()
+    assert final["status"] == "denied" and final["result"] == "limit_exceeded"
+    assert balance(bank, token) == "3750.00"
