@@ -289,3 +289,29 @@ describe('captures and why fallbacks', () => {
     );
   });
 });
+
+describe('QA 5.7b Q9: the security_floor sentence only inside a Pix', () => {
+  const ROUTINE = 'Esta é uma confirmação de rotina para este Pix.';
+  const PRECAUTION = 'Por precaução, estamos fazendo uma checagem a mais agora.';
+  const floor: Challenge = { ...OTP, why_category: 'security_floor' };
+
+  it.each(['login', 'binding'] as const)(
+    'origin %s: security_floor reads as protection_mode',
+    async (origin) => {
+      await renderScreen(<ChallengeScreen {...props({ challenge: floor, origin })} />);
+      expect(screen.getByTestId('challenge-why')).toHaveTextContent(PRECAUTION);
+      expect(screen.queryByText(ROUTINE)).toBeNull();
+    },
+  );
+
+  it('origin pix: the routine sentence', async () => {
+    await renderScreen(<ChallengeScreen {...props({ challenge: floor, origin: 'pix' })} />);
+    expect(screen.getByTestId('challenge-why')).toHaveTextContent(ROUTINE);
+  });
+
+  it('origin pix: an unknown category still reads protection_mode', async () => {
+    const unknown = { ...OTP, why_category: 'brand_new' } as unknown as Challenge;
+    await renderScreen(<ChallengeScreen {...props({ challenge: unknown, origin: 'pix' })} />);
+    expect(screen.getByTestId('challenge-why')).toHaveTextContent(PRECAUTION);
+  });
+});

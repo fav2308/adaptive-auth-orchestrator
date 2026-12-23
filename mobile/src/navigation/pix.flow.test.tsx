@@ -835,3 +835,60 @@ describe('Pix follow-ups (ADR-0052 5.7 Q8, Q9, Q11)', () => {
     expect(bank.bodies('POST /v1/pix')[1]).toMatchObject({ amount_brl: '200.00' });
   });
 });
+
+describe('QA 5.7b Q8: the hold never traps the person', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('Android: close works while unanswered, and no back handler outlives the review', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const handlers: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
+    });
+    const bank = bankWith({
+      'POST /v1/pix': { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } },
+    });
+    await start(bank);
+    const baseline = handlers.length;
+    await toReview('15000');
+    expect(handlers.length).toBe(baseline);
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    await screen.findByTestId('unconfirmed');
+    expect(handlers.length).toBe(baseline + 1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    expect(handlers.length).toBe(baseline);
+    // Back to the same draft, then the answer arrives: the hold is released on the result.
+    bank.on('POST /v1/pix', { status: 200, body: { status: 'completed', operation: OP } });
+    await toReview('15000');
+    expect(handlers.length).toBe(baseline + 1);
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    expect(handlers.length).toBe(baseline);
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a send answered with an error releases the hold', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const handlers: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
+    });
+    const bank = bankWith({
+      'POST /v1/pix': { status: 422, body: { error: 'INVALID_AMOUNT', message: 'm' } },
+    });
+    await start(bank);
+    const baseline = handlers.length;
+    await toReview('15000');
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    await act(async () => undefined);
+    expect(screen.getByTestId('pix-review')).toBeTruthy();
+    expect(screen.queryByTestId('unconfirmed')).toBeNull();
+    expect(handlers.length).toBe(baseline);
+    expect(screen.getByRole('button', { name: 'Fechar' })).not.toBeDisabled();
+  });
+});
