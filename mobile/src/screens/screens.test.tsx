@@ -7,7 +7,6 @@ import { BoundScreen } from './BoundScreen';
 import { ComingSoonScreen } from './ComingSoonScreen';
 import { CustomerPickerScreen } from './CustomerPickerScreen';
 import { DeniedScreen } from './DeniedScreen';
-import { HomeScreen } from './HomeScreen';
 import { PasswordScreen } from './PasswordScreen';
 import { ReplaceDeviceScreen } from './ReplaceDeviceScreen';
 import { ReviewScreen } from './ReviewScreen';
@@ -334,63 +333,5 @@ describe('Denied and review', () => {
     expect(screen.getByText('Vamos analisar seu pedido')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     expect(back).toHaveBeenCalled();
-  });
-});
-
-describe('Home (minimal)', () => {
-  const base = {
-    firstName: 'Marina',
-    hidden: false,
-    onToggleHidden: jest.fn(),
-    onRetry: jest.fn(),
-    onSignOut: jest.fn(),
-  };
-
-  it('balance with SIMULADO and an accessible amount', async () => {
-    await renderScreen(<HomeScreen {...base} balance={{ kind: 'ready', balance: '12500.00' }} />);
-    expect(screen.getByRole('header', { name: 'Olá, Marina' })).toBeTruthy();
-    expect(screen.getByTestId('synthetic-badge')).toBeTruthy();
-    expect(screen.getByText('R$\u00A012.500,00')).toBeTruthy();
-    expect(screen.getByLabelText('Saldo: R$\u00A012.500,00')).toBeTruthy();
-  });
-
-  it('hide toggle is a switch; hidden balance is read as hidden', async () => {
-    const toggle = jest.fn();
-    await renderScreen(
-      <HomeScreen
-        {...base}
-        hidden
-        onToggleHidden={toggle}
-        balance={{ kind: 'ready', balance: '1.00' }}
-      />,
-    );
-    const sw = screen.getByRole('switch', { name: 'Ocultar saldo' });
-    expect(sw).toBeChecked();
-    expect(screen.getByLabelText('Saldo oculto')).toBeTruthy();
-    expect(screen.queryByText('R$\u00A01,00')).toBeNull();
-    await fireEvent.press(sw);
-    expect(toggle).toHaveBeenCalled();
-  });
-
-  it('loading and error states', async () => {
-    const retry = jest.fn();
-    const { rerender } = await renderScreen(<HomeScreen {...base} balance={{ kind: 'loading' }} />);
-    expect(screen.getByLabelText('Carregando')).toBeTruthy();
-    await rerender(<HomeScreen {...base} onRetry={retry} balance={{ kind: 'error' }} />);
-    expect(screen.getByText('Não conseguimos mostrar seu saldo agora.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Tentar de novo' }));
-    expect(retry).toHaveBeenCalled();
-  });
-
-  it('sign out asks first', async () => {
-    const signOut = jest.fn();
-    const alert = jest
-      .spyOn(Alert, 'alert')
-      .mockImplementation((_t, _m, buttons) => buttons?.[1]?.onPress?.());
-    await renderScreen(<HomeScreen {...base} onSignOut={signOut} balance={{ kind: 'loading' }} />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Sair' }));
-    expect(alert).toHaveBeenCalledWith('Sair desta conta?', expect.any(String), expect.any(Array));
-    expect(signOut).toHaveBeenCalled();
-    alert.mockRestore();
   });
 });

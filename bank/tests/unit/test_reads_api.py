@@ -87,3 +87,21 @@ def test_a_422_never_echoes_a_signal_value(bank: Bank) -> None:
     )
     assert missing.status_code == 422
     assert "header.Idempotency-Key" in missing.json()["fields"]
+
+
+def test_demo_status_says_whether_the_orchestrator_applies_directives(
+    fake: FakeOrchestrator,
+) -> None:
+    for declared in (True, False):
+        for bank in make_bank(fake, demo=True, demo_directives=declared):
+            assert bank.get("/v1/demo").json()["directives"] is declared
+
+
+def test_masked_phone_shows_only_the_area_code_and_the_last_digits() -> None:
+    from bank_sim.domain.phone import mask_phone
+
+    assert mask_phone("+5511555000001") == "(11) •••••-0001"
+    assert mask_phone("+551133334444") == "(11) ••••-4444"
+    assert mask_phone("+1555000001") is None
+    assert mask_phone("+55115") is None
+    assert mask_phone("+55abc") is None

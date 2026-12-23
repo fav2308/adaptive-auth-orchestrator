@@ -140,6 +140,7 @@ describe('QA 5.6 pix_burst tagging', () => {
     await start(bank, { onboarded: true, remembered: true });
     await tapPin('2468');
     await screen.findByTestId('home');
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     for (let i = 0; i < 7; i++) await fireEvent.press(await screen.findByTestId('version-taps'));
     await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
     await fireEvent.press(screen.getByRole('button', { name: 'Rodar' }));

@@ -318,14 +318,17 @@ async def send_pix(
     recipient = lookup_key(KeyLookupRequest(key=req.key))
     customer_no = auth.customer.customer_no
     amount = req.amount_brl
-    if amount > await ctx.store.balance(customer_no):
-        raise BankError(422, "INSUFFICIENT_FUNDS", "the amount is above the available balance")
-    spent = await ctx.store.pix_out_since(customer_no, local_midnight(call.started_at))
-    try:
-        check_limits(pix_limits(ctx), amount, spent, call.started_at)
-    except PixLimitExceededError as exc:
-        raise BankError(422, "PIX_LIMIT_EXCEEDED", str(exc)) from None
-    ctx.check_signals(req.app_signals)
+    # A try that booked this key and then failed (QA 5.7 M2): answer from the booking, never
+    # re-check funds, limits or signals freshness, which the booking itself changed.
+    if await ctx.store.operation_by_event(call.event_id) is None:
+        if amount > await ctx.store.balance(customer_no):
+            raise BankError(422, "INSUFFICIENT_FUNDS", "the amount is above the available balance")
+        spent = await ctx.store.pix_out_since(customer_no, local_midnight(call.started_at))
+        try:
+            check_limits(pix_limits(ctx), amount, spent, call.started_at)
+        except PixLimitExceededError as exc:
+            raise BankError(422, "PIX_LIMIT_EXCEEDED", str(exc)) from None
+        ctx.check_signals(req.app_signals, at=call.started_at)
     decision = await _decision_or_none(ctx, call, auth, "pix", amount, req.app_signals)
     details = {
         "recipient_name": recipient.name,
@@ -395,17 +398,23 @@ class CreditRequest(SimulationRequest):
 async def request_credit(
     ctx: BankContext, call: Call, auth: Authenticated, req: CreditRequest
 ) -> dict[str, Any]:
-    sim = await simulate_credit(ctx, auth, req)
-    ctx.check_signals(req.app_signals)
+    booked = await ctx.store.operation_by_event(call.event_id)
+    if booked is None:
+        sim = await simulate_credit(ctx, auth, req)
+        ctx.check_signals(req.app_signals, at=call.started_at)
+        details: dict[str, Any] = {
+            "installments": sim.installments,
+            "installment_brl": f"{sim.installment_brl}",
+            "total_brl": f"{sim.total_brl}",
+            "first_due_date": sim.first_due_date.isoformat(),
+        }
+    else:
+        # Booked by an earlier try of this key that then failed (QA 5.7 M2): answer from the
+        # booking; what is left of the limit already counts it.
+        details = booked.details
     decision = await _decision_or_none(
         ctx, call, auth, "credit_request", req.amount_brl, req.app_signals
     )
-    details = {
-        "installments": sim.installments,
-        "installment_brl": f"{sim.installment_brl}",
-        "total_brl": f"{sim.total_brl}",
-        "first_due_date": sim.first_due_date.isoformat(),
-    }
     return await _book(
         ctx, call, auth, OperationKind.CREDIT, req.amount_brl, details, decision, req.app_signals
     )

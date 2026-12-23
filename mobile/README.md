@@ -6,8 +6,8 @@ the orchestrator and never holds any API key. **Everything is SYNTHETIC**: the a
 "SIMULADO" marker, and every customer, CPF, balance and code is fake.
 
 Step 5.5: the base of the app and login from start to finish. Step 5.6: the on-device sensors
-that fill `app_signals`, the consent and permission screens and the demo scenario panel. Pix
-comes in 5.7.
+that fill `app_signals`, the consent and permission screens and the demo scenario panel. Step
+5.7: the tabs (Início, Pix, Segurança, Você) and Pix end to end. Credit comes in a later step.
 
 ## Run it
 
@@ -58,11 +58,11 @@ What to try:
   confirmar seu acesso agora" screen (LOG-05). "Tentar de novo" sends the same request again,
   with the same `Idempotency-Key`; the answer then shows on the screen that made the call.
 - **Signals:** after the first login the app explains location (ONB-11) and typing rhythm
-  (ONB-12) before any system dialog. "Você" is not built yet, so Home has the entry "O que
-  lemos do seu celular" (SEC-40): the switches, and "Ver o que foi enviado no último acesso"
-  with the exact values of the last `app_signals`.
+  (ONB-12) before any system dialog. Segurança → "O que lemos do seu celular" (SEC-40) has the
+  switches, and "Ver o que foi enviado no último acesso" with the exact values of the last
+  `app_signals`.
 - **Demo scenarios** (bank in demo mode only): long-press the Orla mark for 2 s on the welcome
-  or unlock screen, or tap "Versão 0.1.0" on Home 7 times. Turn on `travel` before logging in
+  or unlock screen, or tap "Versão 0.1.0" in Você 7 times. Turn on `travel` before logging in
   and the login is tagged `source: "scenario"` with a far geohash; a yellow "DEMO" strip stays
   above every screen until "Desligar". `new_device` forgets this phone's install id and goes
   back to the customer picker; `pix_burst` (after login) sends 5 real Pix of R$ 700,00 to a
@@ -169,6 +169,40 @@ What to try:
 - **SEC-40** has a switch for location, the Wi-Fi code and the rhythm; off sends `null`. If
   location was denied in the system, it offers to ask again or to open the settings.
 
+### Pix walkthrough (5.7)
+
+Log in as any customer, then:
+
+1. **Allow.** Início → Pix (or the Pix tab → Enviar). Type a synthetic key: a phone such as
+   `(11) 98765-4321`, an e-mail, a valid CPF or a random key; the field says which type it
+   sees. "Continuar" looks the key up (`POST /v1/pix/keys/lookup`) and shows the masked
+   recipient ("Primeiro Pix para esta pessoa" the first time). Type `5000` on the pad: amounts
+   fill from the cents, so that is R$ 50,00. Review, "Enviar Pix": "Pix enviado", then
+   "Ver comprovante" (SIMULADO watermark; "Compartilhar" sends text with the watermark). Back
+   on Início the balance and "Atividade recente" have changed.
+2. **Step-up.** What asks for a confirmation is the orchestrator's policy; a larger amount
+   (e.g. R$ 4.000,00) or the demo panel's `travel` or `sim_swap` usually does. The challenge
+   opens with the strip "Confirme que é você para enviar ·
+   R$ … · nome". For a code, the app sends it and shows "Por SMS para (11) •••••-0001"; the
+   DEMO block shows `123456`. A wrong code counts down the attempts; a failed challenge ends on
+   "Este Pix não foi enviado" with "Seu dinheiro continua na sua conta."
+3. **Held.** Pix that add up to more than R$ 3.000 in 24 h on a new account (`lucia`, 10
+   days old, and the accounts opened in the app) go to review: "Seu Pix está em análise", "Resposta até HH:MM"
+   and the amount "reservado do seu saldo". Resolve it in the operator dashboard's review
+   queue; the app checks at 5, 10, 20 s and then every 30 s (and at once when it comes
+   back to the foreground) and moves to "Pix enviado · Liberado depois da análise" or to
+   "Este Pix não foi enviado". Left alone, the review expires: "O tempo da análise acabou".
+4. **Limits.** Above R$ 5.000 per Pix the amount screen blocks with "Acima do seu limite de
+   Pix durante o dia" (or "à noite", 20h–6h Brasília) and "Ajustar limite" (read-only in 5.7).
+5. **No answer.** Stop the bank while a Pix is being sent: the review says "Ainda estamos
+   confirmando. Seu Pix não será enviado duas vezes." and the button becomes "Tentar de novo",
+   which resends the same `Idempotency-Key`; start the bank again and retry.
+6. **Orchestrator down.** Stop the `api` container: a Pix is denied calmly ("Não conseguimos
+   enviar agora", variant B), never sent.
+
+Segurança lists the trusted phones, recent logins and Pix limits; actions there that the bank
+does not support yet show "Em breve". Você has appearance, language, sign out and the version.
+
 ## Expo Go limits (found in 5.6)
 
 - **iPhone: no Wi-Fi name.** Expo Go has no Wi-Fi entitlement, so `wifi_hash` is always `null`
@@ -193,11 +227,16 @@ mobile/
   App.tsx                 -> src/Root.tsx (fonts, bootstrap, providers, navigator)
   src/api/                bank client, error mapping, idempotency, session
   src/device/             install credential, secure-store and crypto ports, base64url
-  src/flow/               AuthFlow (login, binding, challenge; no React), bootstrap, services
-  src/navigation/         native stack, routes (screens wired to the flow), outcome -> route
+  src/flow/               AuthFlow (login, binding, challenge; no React), PixFlow (one
+                          Idempotency-Key per confirm), HeldPoller, prefs, bootstrap
+  src/pix/                key detection, day/night period, statement rows (pure)
+  src/navigation/         native stack, routes (screens wired to the flow), outcome -> route,
+                          tabs.tsx (tab bar + security routes), pixRoutes.tsx
   src/screens/            prop-driven screens: splash, welcome, picker, password, binding,
                           replace phone, challenge (OTP, face, password), 503, denied, review,
-                          bound, home
+                          bound, home and statement, Você, security/ (hub, devices,
+                          logins, limits), pix/ (hub, key, recipient, amount, review,
+                          sent, receipt, denied, held)
   src/ui/                 tokens-only components: Button, Text, Banner, PinPad, OtpInput, ...
   src/i18n/ src/theme/ src/format/
   src/signals/            app-signals-v1: sensor ports and Expo adapters, cadence, geohash,
@@ -220,6 +259,9 @@ cd mobile && npm test   # Jest only (headless, every native module and the bank 
   - the signals: geohash and HMAC known vectors, cadence statistics, the allowlist, the
     builder (permissions, switches, scenarios), a privacy test over every request body;
   - the consent, permission, SEC-40 and demo panel screens;
+  - Pix: every outcome screen, one `Idempotency-Key` per confirm reused on retry, the 422
+    resend, the held-Pix polling and its stop conditions, the amount pad (cents first, max,
+    paste), the statement refresh after a Pix, the tabs, amounts read as currency;
   - render and accessibility tests of every screen;
   - end-to-end flows through the real navigator against a fake bank.
 - The coverage floor is 90% of statements, branches, functions and lines (CLAUDE.md).

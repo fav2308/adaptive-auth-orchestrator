@@ -1,5 +1,10 @@
-import type { BoundDevice, Challenge, WhyCategory } from '../api/types';
+import type { BoundDevice, Challenge, Money, Operation, WhyCategory } from '../api/types';
 import type { DeniedVariant, Origin } from '../flow/authFlow';
+import type { PixDeniedVariant } from '../flow/pixFlow';
+import type { Period } from '../pix/period';
+
+/** The tab bar (README navigation map): Início, Pix, Segurança, Você. */
+export type TabName = 'home' | 'pix' | 'security' | 'you';
 
 /** Route params carry no secret: passwords and flow tokens stay in `PendingLogin`. */
 export type RootStackParamList = {
@@ -14,7 +19,24 @@ export type RootStackParamList = {
   Denied: { variant: DeniedVariant; why: WhyCategory | null };
   Review: undefined;
   Bound: undefined;
-  Home: undefined;
+  /** The tab container; `tab` picks the tab (Início by default). */
+  Home: { tab?: TabName } | undefined;
+  /** HOME-02. */
+  Statement: undefined;
+  /** Pix send (pix.md). The draft (key, recipient, amount) lives in `PixFlow`, in memory. */
+  PixKey: undefined;
+  PixRecipient: { firstTime: boolean };
+  PixAmount: undefined;
+  PixReview: undefined;
+  PixChallenge: { challenge: Challenge; context: { amount: Money; name: string } };
+  PixSent: { operation: Operation; released: boolean };
+  PixReceipt: { operation: Operation };
+  PixDenied: { variant: PixDeniedVariant; period: Period };
+  PixHeld: { operation: Operation; why: WhyCategory | null };
+  /** Security center reads (SEC-10, SEC-15, SEC-20). */
+  SecDevices: undefined;
+  SecLogins: undefined;
+  SecLimits: undefined;
   /** ONB-02, once per install, before anything is read. */
   Privacy: undefined;
   /** ONB-11 and ONB-12, after the first login or binding on this install. */

@@ -22,7 +22,6 @@ import {
   ComingSoonRoute,
   CustomerPickerRoute,
   DeniedRoute,
-  HomeRoute,
   PasswordRoute,
   ReplaceDeviceRoute,
   ReviewRoute,
@@ -35,6 +34,19 @@ import {
   PrivacyRoute,
   SignalsRoute,
 } from './signalRoutes';
+import {
+  PixAmountRoute,
+  PixChallengeRoute,
+  PixDeniedRoute,
+  PixHeldRoute,
+  PixKeyRoute,
+  PixReceiptRoute,
+  PixRecipientRoute,
+  PixReviewRoute,
+  PixSentRoute,
+  StatementRoute,
+} from './pixRoutes';
+import { HomeRoute, SecDevicesRoute, SecLimitsRoute, SecLoginsRoute } from './tabs';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -172,6 +184,36 @@ export function RootNavigator() {
             />
             <Stack.Screen name="Bound" component={BoundRoute} options={{ gestureEnabled: false }} />
             <Stack.Screen name="Home" component={HomeRoute} options={{ gestureEnabled: false }} />
+            <Stack.Screen name="Statement" component={StatementRoute} />
+            <Stack.Screen name="PixKey" component={PixKeyRoute} />
+            <Stack.Screen name="PixRecipient" component={PixRecipientRoute} />
+            <Stack.Screen name="PixAmount" component={PixAmountRoute} />
+            <Stack.Screen name="PixReview" component={PixReviewRoute} />
+            <Stack.Screen
+              name="PixChallenge"
+              component={PixChallengeRoute}
+              options={{ gestureEnabled: false }}
+            />
+            {/* Final screens: no back gesture; close goes Home (README "Back behaviour"). */}
+            <Stack.Screen
+              name="PixSent"
+              component={PixSentRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen name="PixReceipt" component={PixReceiptRoute} />
+            <Stack.Screen
+              name="PixDenied"
+              component={PixDeniedRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen
+              name="PixHeld"
+              component={PixHeldRoute}
+              options={{ gestureEnabled: false }}
+            />
+            <Stack.Screen name="SecDevices" component={SecDevicesRoute} />
+            <Stack.Screen name="SecLogins" component={SecLoginsRoute} />
+            <Stack.Screen name="SecLimits" component={SecLimitsRoute} />
           </Stack.Navigator>
         </NavigationContainer>
       </TouchCapture>

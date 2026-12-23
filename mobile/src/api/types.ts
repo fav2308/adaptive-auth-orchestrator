@@ -35,6 +35,8 @@ export interface Challenge {
   switch_reason?: SwitchReason | null;
   /** Demo mode only: the code the OTP simulator accepts. */
   demo_otp_code?: string | null;
+  /** OTP factors, once read or sent: where the code goes, masked ("(11) •••••-0001"). */
+  masked_phone?: string | null;
 }
 
 export interface SessionInfo {
@@ -45,15 +47,109 @@ export interface SessionInfo {
   password_set: boolean;
 }
 
+export type OperationStatus = 'awaiting_challenge' | 'completed' | 'denied' | 'in_review';
+
+/**
+ * Why an operation ended as it did: a review verdict (`released`, `denied`, `expired`), a
+ * credit review that never existed (`not_reviewed`), or money that no longer covered it at
+ * booking (`insufficient_funds`, `limit_exceeded`).
+ */
+export type OperationResult =
+  | 'released'
+  | 'denied'
+  | 'expired'
+  | 'not_reviewed'
+  | 'insufficient_funds'
+  | 'limit_exceeded'
+  | (string & {});
+
+/** What the bank keeps of a Pix's recipient (SYNTHETIC, masked). */
+export interface PixDetails {
+  recipient_name?: string;
+  recipient_key_type?: PixKeyType;
+  recipient_masked_key?: string;
+  recipient_bank?: string;
+}
+
 export interface Operation {
   operation_id: string;
   kind: 'pix' | 'credit';
-  status: 'awaiting_challenge' | 'completed' | 'denied' | 'in_review';
+  status: OperationStatus;
   amount_brl: Money;
   created_at: string;
   review_deadline?: string | null;
-  result?: string | null;
-  details: Record<string, unknown>;
+  result?: OperationResult | null;
+  /** When a review released it, if the bank says (it does not yet; QA 5.7 m6). */
+  released_at?: string | null;
+  details: PixDetails & Record<string, unknown>;
+}
+
+export type PixKeyType = 'cpf' | 'phone' | 'email' | 'random';
+
+/** `POST /v1/pix/keys/lookup`: the SYNTHETIC recipient, as the DICT would show it. */
+export interface Recipient {
+  key_type: PixKeyType;
+  masked_key: string;
+  name: string;
+  masked_document: string;
+  bank: string;
+}
+
+export type LedgerKind =
+  | 'opening_credit'
+  | 'pix_out'
+  | 'pix_hold'
+  | 'pix_hold_release'
+  | 'credit_disbursement'
+  | (string & {});
+
+export interface StatementLine {
+  kind: LedgerKind;
+  amount_brl: Money;
+  created_at: string;
+  operation_id: string | null;
+}
+
+/** `GET /v1/me/statement`: the balance, ledger lines and the recent operations. */
+export interface Statement {
+  balance_brl: Money;
+  lines: StatementLine[];
+  operations: Operation[];
+}
+
+export interface DeviceInfo {
+  binding_id: string;
+  bound_at: string;
+  last_seen_at: string;
+  this_device: boolean;
+  unbound_at?: string | null;
+}
+
+/** `GET /v1/security/devices`: trusted installs (at most `max_trusted`) and previous ones. */
+export interface Devices {
+  max_trusted: number;
+  trusted: DeviceInfo[];
+  previous: DeviceInfo[];
+}
+
+/** `GET /v1/security/logins`: one login of the last 30 days, a state-level region at most. */
+export interface LoginLine {
+  occurred_at: string;
+  result: 'ok' | 'confirmed' | 'blocked' | (string & {});
+  factor_family: 'password' | 'code' | 'face' | null;
+  region: string | null;
+  this_device: boolean;
+}
+
+export interface PeriodLimit {
+  per_pix_brl: Money;
+  per_day_brl: Money;
+}
+
+/** `GET /v1/security/pix-limits`: day (6h to 20h) and night, Brasília time. */
+export interface PixLimits {
+  day: PeriodLimit;
+  night: PeriodLimit;
 }
 
 export interface ActionResult {
@@ -92,8 +188,8 @@ export interface DemoStatus {
   demo: boolean;
   scenarios: string[];
   /**
-   * Whether the orchestrator applies scenario directives. Not sent by the bank yet (only the
-   * English `directives_note`); the panel shows the line only when it is a boolean.
+   * Whether the orchestrator accepts scenario events and applies their directives (bank
+   * `BANK_DEMO_DIRECTIVES`, since 5.7). The panel shows the line only when it is a boolean.
    */
   directives?: boolean | null;
   directives_note: string;

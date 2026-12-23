@@ -42,7 +42,7 @@ function clockTime(at: string | number, locale: string): string {
 
 export function DemoPanelRoute({ navigation }: Props) {
   const services = useServices();
-  const { scenarios, client, flow, pending, store, signals, demo, uuid } = services;
+  const { scenarios, client, flow, pending, store, signals, demo } = services;
   const { t, locale } = useI18n();
   const [active, setActive] = useState<ActiveScenario | null>(scenarios.current);
   const [toast, setToast] = useState<string | null>(null);
@@ -195,7 +195,7 @@ export function DemoPanelRoute({ navigation }: Props) {
       }}
       onRunBurst={() => {
         const run = new PixBurst({
-          sender: bankPixSender(client, signals.builder, uuid),
+          sender: bankPixSender(services.pix),
           clock: signals.clock,
           onResult: onBurstResult,
         });

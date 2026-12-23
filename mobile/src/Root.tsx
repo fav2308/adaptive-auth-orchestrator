@@ -13,6 +13,7 @@ import { bankUrl, dashboardUrl, demoPanelFlag } from './config';
 import { expoCrypto, expoSecureStore } from './device/expo';
 import { AppServicesProvider, type AppServices } from './flow/AppServices';
 import { bootstrap, type BootstrapDeps } from './flow/bootstrap';
+import { PrefsProviders } from './flow/PrefsProviders';
 import { I18nProvider } from './i18n/I18nProvider';
 import { RootNavigator } from './navigation/RootNavigator';
 import type { StartRoute } from './navigation/types';
@@ -65,7 +66,9 @@ export function Root({ deps = defaultDeps }: { deps?: () => BootstrapDeps }) {
           <StatusBar style="auto" />
           {ready && services ? (
             <AppServicesProvider key={boot.round} value={services}>
-              <RootNavigator />
+              <PrefsProviders>
+                <RootNavigator />
+              </PrefsProviders>
             </AppServicesProvider>
           ) : (
             <SplashScreen failed={failed} />

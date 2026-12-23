@@ -121,9 +121,13 @@ class BankContext:
         except (VerificationError, InvalidHashError):
             return False
 
-    def check_signals(self, signals: AppSignals | None) -> None:
+    def check_signals(self, signals: AppSignals | None, at: datetime | None = None) -> None:
+        """Validate ``app_signals`` as of ``at`` (the call's event time, so a retry of the same
+        key is judged as its first try was), else now."""
         try:
-            check_app_signals(signals, now=self.clock(), demo=self.settings.demo)
+            check_app_signals(
+                signals, now=at if at is not None else self.clock(), demo=self.settings.demo
+            )
         except InvalidAppSignalsError as exc:
             raise invalid_signals(str(exc)) from None
 

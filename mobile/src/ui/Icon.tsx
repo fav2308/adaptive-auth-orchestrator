@@ -42,6 +42,27 @@ const PATHS = {
   ],
   wave: ['M3 12h3l2-5 3 10 3-8 2 3h5'],
   sim: ['M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M9 11h6v6H9z'],
+  home: ['M4 11l8-7 8 7', 'M6 9.5V20h12V9.5', 'M10 20v-5h4v5'],
+  /** Our own "arrows exchange" glyph next to the word Pix, never the official symbol (Q-B2). */
+  exchange: ['M5 9h13', 'M14 5l4 4-4 4', 'M19 15H6', 'M10 19l-4-4 4-4'],
+  user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20a7.5 7.5 0 0 1 15 0'],
+  chevron: ['M9 5l7 7-7 7'],
+  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
+  arrowOut: ['M7 17L17 7', 'M9 7h8v8'],
+  arrowIn: ['M17 7L7 17', 'M15 17H7V9'],
+  copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'],
+  card: ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h4'],
+  coins: [
+    'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3z',
+    'M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5',
+    'M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+  ],
+  umbrella: ['M3 12a9 9 0 0 1 18 0z', 'M12 12v7a2 2 0 0 1-4 0'],
+  barcode: ['M4 5v14', 'M7 5v14', 'M11 5v14', 'M14 5v14', 'M17 5v14', 'M20 5v14'],
+  alert: ['M12 3l10 18H2L12 3z', 'M12 10v5', 'M12 18h.01'],
+  key: ['M14 10a4 4 0 1 0-4 4', 'M10 14l-6 6', 'M6 18l2 2', 'M14 10l6-6'],
+  qr: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h2v2h-2z', 'M18 18h2v2h-2z'],
+  share: ['M12 3v12', 'M8 7l4-4 4 4', 'M5 13v7h14v-7'],
 } as const;
 
 export type IconName = keyof typeof PATHS;

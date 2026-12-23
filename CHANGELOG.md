@@ -113,6 +113,33 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     (permissions, switches, scenarios, salt), the Expo adapters, the new screens, and end-to-end
     flows including a privacy test that no coordinate, SSID or keystroke reaches a request
     body or a log (411 tests, coverage 97% statements, 94% branches)
+  - feat(mobile): tabs and Pix end to end (ADR-0052, step 5.7, notes proposed for PM
+    approval): Início, Pix, Segurança, Você (SEC-40 moves to Segurança; the version line, sign
+    out, appearance and language to Você); Pix key lookup, cents-first amount pad with
+    `pix_amount` cadence, review and confirm with `app_signals`; one `Idempotency-Key` per
+    confirm, reused by "Tentar de novo" after any answerless failure (stale signals are never
+    dropped on a Pix retry; only a 422 `INVALID_APP_SIGNALS` is resent without them under a new
+    key); every outcome: sent and a SIMULADO receipt, the challenge shell with the Pix context
+    and the masked phone, PIX-24 variants by what happened, a held Pix with "Resposta até
+    HH:MM", the amount reserved and polling with backoff until released, denied or expired;
+    limit (day/night) and balance refusals; the new-account review rule told up front;
+    Home balance and recent activity refreshed on every focus, the held card, the statement
+    with filters; Security devices, logins and Pix limits (read-only, other actions "Em
+    breve"); `pix_burst` sends through the same Pix client. Credit is deferred
+  - feat(bank): `GET /v1/demo` says `directives` (`BANK_DEMO_DIRECTIVES`, default true) and OTP
+    challenges carry `masked_phone` on GET, dispatch and attempts
+  - fix(mobile): QA round on 5.7: the Pix key is made when the review opens and a second
+    confirm in flight sends nothing (two fast taps booked two Pix); an unanswered send locks
+    "Alterar" and is resumed, same key, by the same recipient and amount; a paste replaces
+    the amount and one above the maximum is refused; a held Pix the bank no longer finds shows
+    an unknown state; no made-up release time; the amount screen uses the bank-corrected
+    clock; a `pix_burst` Pix resent after a 422 keeps its scenario tag
+  - fix(bank): a Pix or credit request whose key already booked is answered from the booking
+    before the funds, limit and signals checks, and signals freshness is judged at the key's
+    first event time (a booked Pix whose answer failed could be booked twice)
+  - test(mobile): PixFlow idempotency and outcomes, the held-Pix poller, key detection,
+    periods, statement rows, the amount pad, every Pix screen, the tabs and Pix end to end
+    through the navigator against a fake bank
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device

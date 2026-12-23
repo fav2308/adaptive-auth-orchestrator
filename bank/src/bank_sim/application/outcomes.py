@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from bank_sim.application.core import BankContext, SessionOut
 from bank_sim.domain.models import Operation
 from bank_sim.domain.money import Money
+from bank_sim.domain.phone import mask_phone
 from bank_sim.domain.why import SwitchReason, WhyCategory, switch_reason
 from bank_sim.ports.orchestrator import ChallengeView, Decision
 
@@ -48,6 +49,9 @@ class ChallengeOut(BaseModel):
     switch_reason: SwitchReason | None = None
     #: Demo mode only: the code the orchestrator's OTP simulator accepts. Never in production.
     demo_otp_code: str | None = None
+    #: OTP factors only: where the code goes, masked (``(11) •••••-0001``), for the design's
+    #: "Por SMS para ..." line. Set on the challenge views (read, dispatch, attempt).
+    masked_phone: str | None = None
 
 
 class OperationOut(BaseModel):
@@ -94,7 +98,10 @@ def challenge_from_decision(ctx: BankContext, decision: Decision, why: WhyCatego
     )
 
 
-def challenge_from_view(ctx: BankContext, view: ChallengeView, why: WhyCategory) -> ChallengeOut:
+def challenge_from_view(
+    ctx: BankContext, view: ChallengeView, why: WhyCategory, phone: str | None = None
+) -> ChallengeOut:
+    otp = view.active_factor in OTP_FACTORS
     return ChallengeOut(
         challenge_id=view.challenge_id,
         factor=view.active_factor,
@@ -105,6 +112,7 @@ def challenge_from_view(ctx: BankContext, view: ChallengeView, why: WhyCategory)
         why_category=why,
         switch_reason=switch_reason(view.reason_codes),
         demo_otp_code=demo_code(ctx, view.active_factor),
+        masked_phone=mask_phone(phone) if otp and phone else None,
     )
 
 

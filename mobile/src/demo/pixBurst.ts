@@ -5,10 +5,8 @@
  * `PIX_VELOCITY_1H` is in the shadow scorer only. A step-up is not answered here: it is logged
  * and left to expire.
  */
-import type { BankClient } from '../api/client';
-import { createAction } from '../api/idempotency';
-import type { ActionStatus, PixBody } from '../api/types';
-import type { AppSignalsBuilder } from '../signals/appSignals';
+import type { ActionStatus } from '../api/types';
+import type { PixFlow } from '../flow/pixFlow';
 
 /** A SYNTHETIC random Pix key (never a real person's). */
 export const BURST_KEY = '6d0c5c3e-0b1a-4c5e-9f00-0000000b0057';
@@ -29,22 +27,15 @@ export interface PixSender {
   send(amount: string): Promise<BurstOutcome>;
 }
 
-export function bankPixSender(
-  client: BankClient,
-  signals: AppSignalsBuilder,
-  uuid: () => string,
-): PixSender {
+/**
+ * The real Pix path of the app (`PixFlow`: one key per Pix, the 422 INVALID_APP_SIGNALS resend),
+ * always tagged `pix_burst`, even if the scenario changes while the burst runs.
+ */
+export function bankPixSender(pix: PixFlow): PixSender {
   return {
     async send(amount) {
-      // Always tagged pix_burst, even if the scenario changes while the burst runs.
-      const built = await signals.build('pix', { id: 'pix_burst' });
-      const body: PixBody = {
-        key: BURST_KEY,
-        amount_brl: amount,
-        ...(built ? { app_signals: built } : {}),
-      };
       try {
-        const result = await client.pix(createAction(body, uuid));
+        const result = await pix.sendOnce(BURST_KEY, amount, 'pix_burst');
         return result.status;
       } catch {
         return 'error';

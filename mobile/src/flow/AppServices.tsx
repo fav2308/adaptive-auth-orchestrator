@@ -8,11 +8,17 @@ import type { SecureStorePort } from '../device/ports';
 import type { StartRoute } from '../navigation/types';
 import { SignalsProvider, type SignalServices } from '../signals/SignalsContext';
 import type { ActionKind, AuthFlow, FlowOutcome } from './authFlow';
+import type { PixFlow } from './pixFlow';
+import type { AppPrefs } from './prefs';
 import { PendingStore, RetryMailbox } from './pending';
 
 export interface AppServices {
   client: BankClient;
   flow: AuthFlow;
+  /** Pix send, its challenge relay and the held-Pix reads (5.7). */
+  pix: PixFlow;
+  /** Appearance and language (Você). */
+  prefs: AppPrefs;
   store: SecureStorePort;
   credential: DeviceCredential;
   /** Demo mode status from the bank (null outside demo mode or offline at start). */

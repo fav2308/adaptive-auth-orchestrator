@@ -171,6 +171,7 @@ describe('consent and permissions (ONB-02, ONB-11, ONB-12)', () => {
 
     // Sign out and in again: geo denied, typing and touch null; the login still goes through.
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.[1]?.onPress?.());
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     await fireEvent.press(screen.getByRole('button', { name: 'Sair' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Já tenho conta' }));
     await fireEvent.press(await screen.findByRole('button', { name: /^Marina, CPF/ }));
@@ -265,7 +266,9 @@ describe('demo panel (DEMO-01)', () => {
     expect(screen.queryByTestId('demo-banner')).toBeNull();
     await tapPin('2468');
     expect(await screen.findByTestId('home')).toBeTruthy();
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     expect(screen.queryByTestId('version-taps')).toBeNull();
+    expect(screen.getByText(/^Versão \d/)).toBeTruthy();
     const [login] = bank.bodies('POST /v1/sessions');
     expect(login.app_signals.source).toBe('device');
     expect(login.app_signals.geo.geohash).toBe('6gycf');
@@ -373,6 +376,8 @@ describe('demo panel (DEMO-01)', () => {
     const bank = bankWith(true);
     await start(bank, { remembered: true });
     await tapPin('2468');
+    // SEC-40 lives in the Security tab now (5.7).
+    await fireEvent.press(await screen.findByTestId('tab-security'));
     await fireEvent.press(await screen.findByTestId('open-signals'));
     expect(await screen.findByRole('header', { name: 'O que lemos do seu celular' })).toBeTruthy();
     await fireEvent.press(
@@ -385,6 +390,7 @@ describe('demo panel (DEMO-01)', () => {
     expect(screen.getByTestId('switch-geo').props.value).toBe(false);
     await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
 
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     const version = await screen.findByTestId('version-taps');
     for (let i = 0; i < 7; i++) await fireEvent.press(version);
     expect(await screen.findByTestId('demo-panel')).toBeTruthy();
@@ -397,6 +403,7 @@ describe('demo panel (DEMO-01)', () => {
     });
     await start(bank, { remembered: true });
     await tapPin('2468');
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     await fireEvent.press(await screen.findByTestId('version-taps'));
     for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByTestId('version-taps'));
     await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
@@ -422,6 +429,7 @@ describe('demo panel (DEMO-01)', () => {
     });
     await start(bank, { remembered: true });
     await tapPin('2468');
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     for (let i = 0; i < 7; i++) await fireEvent.press(await screen.findByTestId('version-taps'));
     await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
     await fireEvent.press(screen.getByRole('button', { name: 'Rodar' }));
@@ -474,6 +482,7 @@ describe('demo panel (DEMO-01)', () => {
     const { store } = await start(bank, { remembered: true });
     await tapPin('2468');
     await act(async () => undefined);
+    await fireEvent.press(await screen.findByTestId('tab-you'));
     await fireEvent.press(await screen.findByTestId('version-taps'));
     for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByTestId('version-taps'));
     await fireEvent.press(await screen.findByRole('button', { name: 'Trocar cliente' }));
