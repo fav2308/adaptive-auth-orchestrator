@@ -94,6 +94,20 @@ def test_pix_deny_and_unreachable_are_denied_never_queued(bank: Bank) -> None:
     assert events[0]["outcome"] == "unavailable"
 
 
+def test_a_floor_only_pix_gets_the_neutral_security_floor_category(bank: Bank) -> None:
+    """ADR-0052 5.7 Q9: ``SECURITY_FLOOR_APPLIED`` alone is routine, not protection mode."""
+    _, token = bound_session(bank)
+    bank.fake.plan("step_up", "transactional_password", codes=["SECURITY_FLOOR_APPLIED"])
+    stepped = pix(bank, token).json()
+    assert stepped["status"] == "challenge_required"
+    assert stepped["why_category"] == "security_floor"
+    assert stepped["challenge"]["why_category"] == "security_floor"
+    bank.fake.plan("deny", codes=["SECURITY_FLOOR_APPLIED"])
+    denied = pix(bank, token).json()
+    assert denied["status"] == "denied" and denied["why_category"] == "security_floor"
+    assert balance(bank, token) == "12500.00"
+
+
 def test_pix_with_refused_signals_is_a_client_error(bank: Bank) -> None:
     _, token = bound_session(bank)
     bank.fake.reject = (422, "INVALID_APP_SIGNALS")

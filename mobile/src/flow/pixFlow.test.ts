@@ -121,6 +121,10 @@ describe('pixOutcome: every ActionResult a Pix can get', () => {
     [null, 'protection_mode', undefined, 'b'],
     [{ ...OP, status: 'denied' }, 'new_place', undefined, 'a'],
     [null, null, undefined, 'a'],
+    // 5.7 Q9: the floor alone is its own neutral variant; a failed challenge is still C.
+    [{ ...OP, status: 'denied' }, 'security_floor', undefined, 'floor'],
+    [null, 'security_floor', undefined, 'floor'],
+    [{ ...OP, status: 'denied' }, 'security_floor', 'failed', 'c'],
   ] as const)('denied variant %#', (op, why, challenge, variant) => {
     expect(deniedVariant(op as Operation | null, why, challenge)).toBe(variant);
   });
@@ -242,6 +246,128 @@ describe('PixFlow: one Idempotency-Key per confirm', () => {
     expect(pixCalls()[2]!.headers['Idempotency-Key']).not.toBe(
       pixCalls()[0]!.headers['Idempotency-Key'],
     );
+  });
+
+  it('a different draft over an unanswered send is flagged before it replaces it (5.7 Q11)', async () => {
+    const { flow, pixCalls } = setup([
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false); // nothing pending yet
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    expect(flow.replacesUnanswered).toBe(false); // the same draft resumes its key
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    expect(flow.replacesUnanswered).toBe(false); // no amount yet
+    flow.setAmount('151.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false);
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    // Confirmed: the review has its own key; the first send is parked until this one is sent,
+    // so the draft still counts as replacing it.
+    flow.openReview();
+    expect(flow.replacesUnanswered).toBe(true);
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    expect(pixCalls()[1]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+    expect(flow.replacesUnanswered).toBe(false);
+  });
+
+  it("a different Pix while a closed review's send runs waits for it, then its own key (5.7b)", async () => {
+    let releaseFirst: () => void = () => undefined;
+    const { flow, pixCalls } = setup([
+      new Error('offline'),
+      ok({ status: 'completed', operation: OP }),
+      ok({ status: 'completed', operation: OP }),
+    ]);
+    const firstDone = new Promise<void>((r) => (releaseFirst = r));
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    const first = flow.confirm().finally(releaseFirst);
+    // "X", then a different Pix: the dialog would ask, the first send is still running.
+    flow.start();
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('20.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    const second = flow.confirm();
+    expect(second).not.toBe(first);
+    expect(await first).toEqual({ kind: 'unconfirmed' });
+    await firstDone;
+    expect(await second).toMatchObject({ kind: 'sent' });
+    expect(pixCalls()[1]!.headers['Idempotency-Key']).not.toBe(
+      pixCalls()[0]!.headers['Idempotency-Key'],
+    );
+    // B reached the bank: the first is given up; the same draft again is a new Pix.
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false);
+    await flow.confirm();
+    expect(new Set(pixCalls().map((c) => c.headers['Idempotency-Key'])).size).toBe(3);
+  });
+
+  it('QA 5.7b M1: the replaced send is parked until the new Pix may have reached the bank', async () => {
+    const { flow, pixCalls } = setup([
+      new Error('offline'), // A: no answer
+      err(422, 'PIX_LIMIT_EXCEEDED'), // B: refused before any booking, A stays parked
+      ok({ status: 'completed', operation: OP }), // A again: its own key
+    ]);
+    const key = (i: number) => pixCalls()[i]!.headers['Idempotency-Key'];
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    flow.start();
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('9000.00');
+    flow.openReview();
+    expect(flow.awaitingAnswer).toBe(false);
+    expect(await flow.confirm()).toMatchObject({ kind: 'over_limit' });
+    // A third draft still asks first; the first one resumes its key, unanswered.
+    flow.start();
+    flow.choose('b@exemplo.test', RECIPIENT);
+    flow.setAmount('10.00');
+    expect(flow.replacesUnanswered).toBe(true);
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    expect(flow.replacesUnanswered).toBe(false);
+    flow.openReview();
+    expect(flow.awaitingAnswer).toBe(true);
+    expect(await flow.confirm()).toMatchObject({ kind: 'sent' });
+    expect(key(2)).toBe(key(0));
+    expect(key(1)).not.toBe(key(0));
+  });
+
+  it('QA 5.7b M1: once the new Pix may have reached the bank, the replaced send is given up', async () => {
+    const { flow, pixCalls } = setup([
+      new Error('offline'), // A: no answer
+      new Error('offline'), // B: no answer either, it may have booked: A is given up
+      ok({ status: 'completed', operation: OP }), // A again: a new Pix under a new key
+    ]);
+    const key = (i: number) => pixCalls()[i]!.headers['Idempotency-Key'];
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    await flow.confirm();
+    flow.start();
+    flow.choose('a@exemplo.test', RECIPIENT);
+    flow.setAmount('20.00');
+    flow.openReview();
+    expect(await flow.confirm()).toEqual({ kind: 'unconfirmed' });
+    flow.start();
+    flow.choose('+5511987654321', RECIPIENT);
+    flow.setAmount('150.00');
+    // B is now the unanswered one: going back to A asks first.
+    expect(flow.replacesUnanswered).toBe(true);
+    flow.openReview();
+    expect(flow.awaitingAnswer).toBe(false);
+    await flow.confirm();
+    expect(new Set([key(0), key(1), key(2)]).size).toBe(3);
   });
 
   it('a failed signals build is retried at the next confirm', async () => {

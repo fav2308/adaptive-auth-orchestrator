@@ -27,8 +27,10 @@ passwords, OTP code and capture references below are public on purpose.
   credit reduces the available limit (no repayment yet, so everything disbursed counts);
   the offer shows what is left, and a request above it answers `422 CREDIT_OUT_OF_RANGE`.
 - **Security center:** bound devices, recent logins (state-level region only), Pix limits.
-- **`why_category`:** six customer-safe categories, never reason codes: `new_device`,
-  `new_place`, `high_value`, `recent_change`, `new_account`, `protection_mode`.
+- **`why_category`:** seven customer-safe categories, never reason codes: `new_device`,
+  `new_place`, `high_value`, `recent_change`, `new_account`, `protection_mode`, and
+  `security_floor` for a step-up or deny whose only reason is `SECURITY_FLOOR_APPLIED`
+  (the routine floor of the event type; a binding stays `new_device`).
 - **Demo mode** (`BANK_DEMO=true`, refused in production): scenario signals accepted, the
   demo OTP code returned with OTP challenges, the pickers (`/v1/customers`,
   `/v1/onboarding/identities`), `/v1/demo` and `/v1/demo/events`. `GET /v1/demo` also says
@@ -101,7 +103,7 @@ Every action answers an `ActionResult`:
 ```json
 {
   "status": "completed | challenge_required | denied | in_review",
-  "why_category": "new_device | new_place | high_value | recent_change | new_account | protection_mode | null",
+  "why_category": "new_device | new_place | high_value | recent_change | new_account | protection_mode | security_floor | null",
   "challenge": {"challenge_id": "...", "factor": "otp_sms", "status": "pending", "dispatched": false,
                 "remaining_attempts": 3, "expires_at": "...", "why_category": "new_place",
                 "switch_reason": "send_failed | sim | otp_suspended | null", "demo_otp_code": "123456 | null",

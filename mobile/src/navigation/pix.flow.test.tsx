@@ -4,7 +4,7 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Alert, Share } from 'react-native';
+import { Alert, BackHandler, Platform, Share } from 'react-native';
 
 import type { Challenge, Operation, Recipient, Statement } from '../api/types';
 import { loadOrCreateCredential, saveAccount } from '../device/credential';
@@ -673,5 +673,307 @@ describe('tabs', () => {
     await fireEvent.press(await screen.findByRole('radio', { name: 'English' }));
     expect(await screen.findByRole('tab', { name: 'You' })).toBeTruthy();
     expect(store.data.get('orla.pref.locale')).toBe('en-US');
+  });
+});
+
+describe('Pix follow-ups (ADR-0052 5.7 Q8, Q9, Q11)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Android back handlers, newest last (BackHandler runs the newest first). */
+  function androidBack() {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const handlers: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
+    });
+    return handlers;
+  }
+
+  it('Q8: Android back is swallowed while the send is in flight and while it has no answer', async () => {
+    const handlers = androidBack();
+    const bank = bankWith();
+    let release: (() => void) | null = null;
+    let n = 0;
+    bank.on('POST /v1/pix', () =>
+      ++n === 1
+        ? { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } }
+        : { status: 200, body: { status: 'completed', operation: OP } },
+    );
+    const gated: typeof fetch = async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/v1/pix')) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return bank.impl(input, init);
+    };
+    await start({ ...bank, impl: gated });
+    await toReview('15000');
+    const before = handlers.length;
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    // In flight: a back handler that swallows the press.
+    expect(handlers.length).toBe(before + 1);
+    expect(handlers.at(-1)!()).toBe(true);
+    await act(async () => release!());
+    expect(
+      await screen.findByText('Ainda estamos confirmando. Seu Pix não será enviado duas vezes.'),
+    ).toBeTruthy();
+    // No answer: still held, and the manual retry resends the same key.
+    expect(handlers.at(-1)!()).toBe(true);
+    expect(screen.getByTestId('pix-review')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await act(async () => release!());
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  /** A bank whose `POST /v1/pix` waits until the test releases it. */
+  function gatedBank(reply: () => { status: number; body?: unknown }) {
+    const bank = bankWith();
+    bank.on('POST /v1/pix', reply);
+    const gates: (() => void)[] = [];
+    const impl: typeof fetch = async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/v1/pix')) {
+        await new Promise<void>((resolve) => gates.push(resolve));
+      }
+      return bank.impl(input, init);
+    };
+    return { bank: { ...bank, impl }, release: () => gates.shift()?.() };
+  }
+
+  it('"X" while the send is in flight goes Home; a reopened same draft joins that send', async () => {
+    const { bank, release } = gatedBank(() => ({
+      status: 200,
+      body: { status: 'completed', operation: OP },
+    }));
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    const close = screen.getByRole('button', { name: 'Fechar' });
+    expect(close).toBeEnabled();
+    await fireEvent.press(close);
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    // The same Pix again while the first send still runs: "Enviar Pix" joins it.
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await act(async () => release());
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    expect(bank.keys('POST /v1/pix')).toHaveLength(1);
+  });
+
+  it('a late answer after "X" navigates nowhere; the same draft then resumes its key', async () => {
+    let n = 0;
+    const { bank, release } = gatedBank(() =>
+      ++n === 1
+        ? { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } }
+        : { status: 200, body: { status: 'completed', operation: OP } },
+    );
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    await act(async () => release());
+    // No answer came: Home stays, no review or error pops up.
+    expect(screen.getByTestId('home')).toBeTruthy();
+    expect(screen.queryByTestId('pix-review')).toBeNull();
+    await toReview('15000');
+    expect(screen.getByTestId('unconfirmed')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await act(async () => release());
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a late "sent" after "X" does not open the sent screen over Home', async () => {
+    const { bank, release } = gatedBank(() => ({
+      status: 200,
+      body: { status: 'completed', operation: OP },
+    }));
+    await start(bank);
+    await toReview('15000');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('pix-confirm'));
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    await screen.findByTestId('home');
+    await act(async () => release());
+    expect(screen.getByTestId('home')).toBeTruthy();
+    expect(screen.queryByTestId('pix-sent')).toBeNull();
+  });
+
+  it('Q9: a floor-only step-up gets the routine sentence; a floor-only deny the floor variant', async () => {
+    const bank = bankWith({
+      'POST /v1/pix': {
+        status: 200,
+        body: {
+          status: 'challenge_required',
+          why_category: 'security_floor',
+          challenge: { ...OTP, dispatched: true, why_category: 'security_floor' },
+        },
+      },
+    });
+    await start(bank);
+    await toReview('15000');
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    expect(await screen.findByTestId('challenge-why')).toHaveTextContent(
+      'Esta é uma confirmação de rotina para este Pix.',
+    );
+    expect(
+      screen.queryByText('Por precaução, estamos fazendo uma checagem a mais agora.'),
+    ).toBeNull();
+    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, b) => b?.[1]?.onPress?.());
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    await screen.findByTestId('pix-review');
+    bank.on('POST /v1/pix', {
+      status: 200,
+      body: {
+        status: 'denied',
+        why_category: 'security_floor',
+        operation: { ...OP, status: 'denied' },
+      },
+    });
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    expect(await screen.findByTestId('pix-denied-floor')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Não conseguimos concluir este Pix' })).toBeTruthy();
+    expect(screen.queryByTestId('money-safe')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Não fui eu: proteger minha conta' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Falar com a gente' }));
+    expect(await screen.findByTestId('coming-soon')).toBeTruthy();
+  });
+
+  /** A send that gets no answer, then the review is closed (the send stays pending). */
+  async function unansweredThenHome(bank: ReturnType<typeof bankWith>) {
+    await start(bank);
+    await toReview('15000');
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    await screen.findByTestId('unconfirmed');
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByTestId('home')).toBeTruthy();
+  }
+
+  it('Q11: a different Pix over an unanswered send asks first; cancel opens the statement', async () => {
+    const bank = bankWith({
+      'POST /v1/pix': { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } },
+    });
+    await unansweredThenHome(bank);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((title, body, buttons) => {
+      expect(title).toBe('Começar um novo Pix?');
+      expect(body).toBe(
+        'Ainda não temos a resposta do Pix anterior, e ele pode já ter sido enviado. Confira seu extrato antes de fazer outro.',
+      );
+      expect(buttons?.map((b) => b.text)).toEqual(['Conferir o Pix anterior', 'Fazer o novo Pix']);
+      buttons?.[0]?.onPress?.();
+    });
+    await fireEvent.press(await screen.findByTestId('action-pix'));
+    await fireEvent.changeText(await screen.findByTestId('pix-key-input'), '(11) 98765-4321');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sim, continuar' }));
+    await screen.findByTestId('pix-amount');
+    for (const d of '20000') await fireEvent.press(screen.getByTestId(`amount-key-${d}`));
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('statement')).toBeTruthy();
+    expect(bank.keys('POST /v1/pix')).toHaveLength(1);
+  });
+
+  it('Q11: confirming starts the new Pix under a new key; the same draft resumes without asking', async () => {
+    const bank = bankWith({
+      'POST /v1/pix': { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } },
+    });
+    await unansweredThenHome(bank);
+    const alert = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation((_t, _m, buttons) => buttons?.[1]?.onPress?.());
+    // The same recipient and amount: no dialog, the review resumes the pending key.
+    await toReview('15000');
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByTestId('unconfirmed')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    await screen.findByTestId('home');
+    // A different amount: the dialog, then "Fazer o novo Pix" opens a fresh review.
+    bank.on('POST /v1/pix', { status: 200, body: { status: 'completed', operation: OP } });
+    await toReview('20000');
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('unconfirmed')).toBeNull();
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(bank.bodies('POST /v1/pix')[1]).toMatchObject({ amount_brl: '200.00' });
+  });
+});
+
+describe('QA 5.7b Q8: the hold never traps the person', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('Android: close works while unanswered, and no back handler outlives the review', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const handlers: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
+    });
+    const bank = bankWith({
+      'POST /v1/pix': { status: 502, body: { error: 'BAD_GATEWAY', message: 'm' } },
+    });
+    await start(bank);
+    const baseline = handlers.length;
+    await toReview('15000');
+    expect(handlers.length).toBe(baseline);
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    await screen.findByTestId('unconfirmed');
+    expect(handlers.length).toBe(baseline + 1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Fechar' }));
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    expect(handlers.length).toBe(baseline);
+    // Back to the same draft, then the answer arrives: the hold is released on the result.
+    bank.on('POST /v1/pix', { status: 200, body: { status: 'completed', operation: OP } });
+    await toReview('15000');
+    expect(handlers.length).toBe(baseline + 1);
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    expect(await screen.findByTestId('pix-sent')).toBeTruthy();
+    expect(handlers.length).toBe(baseline);
+    const keys = bank.keys('POST /v1/pix');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a send answered with an error releases the hold', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const handlers: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
+    });
+    const bank = bankWith({
+      'POST /v1/pix': { status: 422, body: { error: 'INVALID_AMOUNT', message: 'm' } },
+    });
+    await start(bank);
+    const baseline = handlers.length;
+    await toReview('15000');
+    await fireEvent.press(screen.getByTestId('pix-confirm'));
+    await act(async () => undefined);
+    expect(screen.getByTestId('pix-review')).toBeTruthy();
+    expect(screen.queryByTestId('unconfirmed')).toBeNull();
+    expect(handlers.length).toBe(baseline);
+    expect(screen.getByRole('button', { name: 'Fechar' })).not.toBeDisabled();
   });
 });

@@ -29,11 +29,13 @@ import { periodAt, type Period } from '../pix/period';
 import type { AppSignalsBuilder, DemoScenario } from '../signals/appSignals';
 
 /**
- * PIX-24 variants: A deny by score or floor; B protection mode, or no decision at all (the bank
- * could not reach the orchestrator); C challenge failed or expired, or the review said no;
- * D the review ran out of time. `limit` and `funds`: the money no longer fit at booking.
+ * PIX-24 variants: A deny by score (or a floor with other reasons); B protection mode, or no
+ * decision at all (the bank could not reach the orchestrator); C challenge failed or expired,
+ * or the review said no; D the review ran out of time. `floor`: the security floor was the only
+ * reason (5.7 Q9), neutral and without a retry. `limit` and `funds`: the money no longer fit
+ * at booking.
  */
-export type PixDeniedVariant = 'a' | 'b' | 'c' | 'd' | 'limit' | 'funds';
+export type PixDeniedVariant = 'a' | 'b' | 'c' | 'd' | 'floor' | 'limit' | 'funds';
 
 export type PixOutcome =
   | { kind: 'sent'; operation: Operation; released: boolean }
@@ -101,6 +103,8 @@ export function deniedVariant(
   if (challengeStatus === 'failed' || challengeStatus === 'expired') return 'c';
   // No decision (the bank could not reach the orchestrator) also comes as protection mode.
   if (why === 'protection_mode') return 'b';
+  // Only the routine floor: a retry would be denied again, so no "Tentar de novo" (5.7 Q9).
+  if (why === 'security_floor') return 'floor';
   return 'a';
 }
 
@@ -156,8 +160,16 @@ export class PixFlow {
   private pending: PendingSend | null = null;
   /** The pending send ran and got no answer: it may have booked, so only it may be resent. */
   private unanswered = false;
+  /**
+   * An unanswered send that a different draft's review took over (5.7 Q11, QA 5.7b M1). It is
+   * parked, not dropped, until the new draft's send may have reached the bank: until then the
+   * first recipient and amount resume it under its own key.
+   */
+  private replaced: PendingSend | null = null;
   /** The confirm in flight: a second tap waits for it instead of sending again (QA 5.7 B1). */
   private inflight: Promise<PixOutcome> | null = null;
+  /** The send the confirm in flight is making (the review may be closed meanwhile, 5.7b). */
+  private inflightSend: PendingSend | null = null;
   /** The last challenge relay call, for "Tentar de novo" with the same key. */
   private last: (() => Promise<PixOutcome>) | null = null;
   private recentList: RecentRecipient[] = [];
@@ -179,6 +191,15 @@ export class PixFlow {
    */
   get awaitingAnswer(): boolean {
     return this.unanswered && this.pending !== null && this.matches(this.pending);
+  }
+
+  /**
+   * A different draft (recipient or amount) while an earlier send has no answer: opening its
+   * review would replace that send, which may have gone through. The app asks first (5.7 Q11).
+   */
+  get replacesUnanswered(): boolean {
+    const earlier = this.replaced ?? this.inflightSend ?? (this.unanswered ? this.pending : null);
+    return earlier !== null && Boolean(this.draftValue?.amount) && !this.matches(earlier);
   }
 
   /** Recipients of this app session (memory only; never the phone's contacts, Q-P5). */
@@ -207,13 +228,22 @@ export class PixFlow {
 
   /**
    * PIX-12 opens: the draft's send and its Idempotency-Key are made now, once, synchronously
-   * (pix.md). An unanswered send of the same recipient and amount is reused.
+   * (pix.md). An unanswered send of the same recipient and amount is reused; a different draft
+   * parks it (`replaced`) instead of dropping it, and the first draft takes it back.
    */
   openReview(): void {
     const draft = this.draftValue;
     if (!draft?.amount) return;
     if (this.pending && this.matches(this.pending)) return;
     if (this.inflight) return;
+    if (this.replaced && this.matches(this.replaced)) {
+      // Back to the first Pix before the new one was sent: same key, still unanswered.
+      this.pending = this.replaced;
+      this.replaced = null;
+      this.unanswered = true;
+      return;
+    }
+    if (this.unanswered && this.pending) this.replaced = this.pending;
     this.pending = this.prepare(draft.key, draft.amount);
     this.unanswered = false;
   }
@@ -235,14 +265,24 @@ export class PixFlow {
    * flight returns that one's promise: never a second send.
    */
   confirm(): Promise<PixOutcome> {
-    if (this.inflight) return this.inflight;
     const draft = this.draftValue;
+    if (this.inflight) {
+      // The same Pix (also from a review reopened after "X", 5.7b): join it, never a second send.
+      if (!draft?.amount || !this.inflightSend || this.matches(this.inflightSend)) {
+        return this.inflight;
+      }
+      // A different Pix while the closed review's send is still running: it goes after that
+      // one has an answer (or none), so the first send is resumed or parked, never lost.
+      return this.inflight.then(() => this.confirm());
+    }
     if (!draft?.amount) return Promise.resolve(invalid());
     this.openReview();
     const pending = this.pending!;
     const run = async (): Promise<PixOutcome> => {
       try {
         const outcome = pixOutcome(await pending.send());
+        // The new Pix reached the bank: the person chose it over the parked one.
+        this.replaced = null;
         this.answered(pending);
         if (outcome.kind !== 'error') this.remember(draft);
         return outcome;
@@ -250,8 +290,10 @@ export class PixFlow {
         return this.sendError(error, pending);
       } finally {
         this.inflight = null;
+        this.inflightSend = null;
       }
     };
+    this.inflightSend = pending;
     this.inflight = run();
     return this.inflight;
   }
@@ -332,6 +374,8 @@ export class PixFlow {
 
   private sendError(error: unknown, pending: PendingSend): PixOutcome {
     if (mayHaveRun(error)) {
+      // It may have reached the bank: the parked send is given up for this one.
+      this.replaced = null;
       // Keep the key for the retry; the draft is locked until an answer comes.
       if (this.pending === pending) this.unanswered = true;
       return { kind: 'unconfirmed' };

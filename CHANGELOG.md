@@ -140,6 +140,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - test(mobile): PixFlow idempotency and outcomes, the held-Pix poller, key detection,
     periods, statement rows, the amount pad, every Pix screen, the tabs and Pix end to end
     through the navigator against a fake bank
+  - feat(bank): `why_category = security_floor` for a decision whose only reason is
+    `SECURITY_FLOOR_APPLIED` (a binding stays `new_device`; ADR-0052 5.7b, PM Q9)
+  - feat(mobile): Pix follow-ups of 5.7 (ADR-0052 5.7b): no iOS swipe or Android back on the
+    review while a send is in flight or has no answer (Q8); the floor-only category reads
+    "Esta é uma confirmação de rotina para este Pix." and a floor-only deny shows the neutral
+    PIX-24 floor variant, with "Falar com a gente" only (Q9); a different Pix over an
+    unanswered send asks first, "Conferir o Pix anterior" opens the statement (Q11); a
+    released Pix without a release time shows "Liberado depois da análise." (Q10); copy synced
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device
