@@ -12,6 +12,8 @@ and the app says so with the "SIMULADO" / "SIMULATED" marker.
 
 ## 1. Brand line (Q-B3)
 
+**Decided by the PM on 2026-12-23: "Protege sem complicar." / "Protection without the hassle."**
+
 | Option | pt-BR | en-US | Read |
 |---|---|---|---|
 | **A (chosen)** | **Protege sem complicar.** | **Protection without the hassle.** | Says the product promise (adaptive friction) in plain words. Verb first, no ambiguity. |
@@ -166,7 +168,9 @@ Every explainer has the same four parts, in this order, and the same labels ever
   confirmações". For the rhythm signal, which today feeds only the shadow scorer, do not claim
   more confirmations: "O app continua funcionando normalmente."
 - Cite the legal basis only where it helps trust (ONB-12: LGPD art. 11, II, g). Never invent a
-  retention period or a right the product does not implement.
+  retention period or a right the product does not implement. The retention period is the
+  PM's (2026-12-23): derived summaries are kept for up to 90 days without use, then deleted
+  (`onb.privacy.retention`).
 
 ## 9. Demo panel voice
 

@@ -77,6 +77,7 @@
   "onb.privacy.leaves.title": "Only this leaves your phone",
   "onb.privacy.leaves.body": "Summaries and scrambled codes. Never exact coordinates, your Wi-Fi network name or what you type.",
   "onb.privacy.purpose": "What for: to confirm it’s you and protect your money from scams.",
+  "onb.privacy.retention": "How long: we keep these summaries for up to 90 days without use. After that, they are deleted.",
   "onb.privacy.control": "You can turn location and typing rhythm off anytime in Security.",
   "onb.privacy.notice_link": "Privacy notice",
   "onb.privacy.terms_link": "Terms of use",

@@ -77,6 +77,7 @@
   "onb.privacy.leaves.title": "Só sai do celular",
   "onb.privacy.leaves.body": "Resumos e códigos embaralhados. Nunca coordenadas exatas, o nome da rede Wi-Fi ou o que você digita.",
   "onb.privacy.purpose": "Para quê: confirmar que é você e proteger seu dinheiro contra golpes.",
+  "onb.privacy.retention": "Por quanto tempo: guardamos esses resumos por até 90 dias sem uso. Depois disso, eles são apagados.",
   "onb.privacy.control": "Você pode desligar a localização e o ritmo de digitação quando quiser, em Segurança.",
   "onb.privacy.notice_link": "Aviso de privacidade",
   "onb.privacy.terms_link": "Termos de uso",

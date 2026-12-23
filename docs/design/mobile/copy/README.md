@@ -19,16 +19,16 @@ Checked by reading, without a script (the session had no shell to run `python -m
 
 | Check | pt-BR.json | en-US.json |
 |---|---|---|
-| Keys | 761 | 761 |
-| Well-formed `"key": "value"` lines | 761 | 761 |
+| Keys | 762 | 762 |
+| Well-formed `"key": "value"` lines | 762 | 762 |
 | Entry without a trailing comma | 1 (the last one) | 1 (the last one) |
 | Key list, in order | identical | identical |
 | Section anchors on the same line (`common.scam.pressure` 54, `onb.ready.cta` 171, `pix.receipt.copied` 379, `chal.why_sheet.link` 510, `a11y.demo.banner` 772, and 11 more) | yes | yes |
 
 Keys per prefix (counted in pt-BR.json; en-US.json has the same ordered list): common 53 ·
-onb 116 · login 50 · home 53 · pix 102 · credit 60 · chal 69 · sec 136 · demo 33 · show 55 ·
-a11y 34 (total 761).
+onb 117 · login 50 · home 53 · pix 102 · credit 60 · chal 69 · sec 136 · demo 33 · show 55 ·
+a11y 34 (total 762).
 
 Before merging, the engineer should run the same check by machine, for example:
 `python -c "import json;a=json.load(open('pt-BR.json'));b=json.load(open('en-US.json'));print(len(a),len(b),set(a)^set(b))"`
-and expect `761 761 set()`.
+and expect `762 762 set()`.
