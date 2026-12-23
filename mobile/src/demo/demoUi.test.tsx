@@ -10,7 +10,7 @@ import { SignalsProvider, TouchCapture, type SignalServices } from '../signals/S
 import { unavailableSensors } from '../signals/sensors';
 import { SignalSettings } from '../signals/settings';
 import { TouchRecorder } from '../signals/touch';
-import { MemoryStore, nodeCrypto } from '../test/fakes';
+import { MemoryStore, nodeCrypto, seedOnboarded } from '../test/fakes';
 import { renderScreen } from '../test/render';
 import { DemoTrigger, haptic, PinPad, Shake, VersionTaps } from '../ui';
 import { DemoBanner } from './DemoBanner';
@@ -175,6 +175,8 @@ describe('DEMO banner and entry points', () => {
       }),
     );
     expect(open).toHaveBeenCalled();
+    // A 28 pt strip with a 48 pt touch target.
+    expect(screen.getByTestId('demo-banner').props.hitSlop).toEqual({ top: 10, bottom: 10 });
   });
 
   it('the mark: a 2 s long-press with a warning haptic, and an accessibility action', async () => {
@@ -275,6 +277,7 @@ describe('haptics and the shake', () => {
 describe('PinPad cadence capture and touch capture', () => {
   async function services(): Promise<SignalServices> {
     const store = new MemoryStore();
+    await seedOnboarded(store); // consent given, ONB-12 shown
     const settings = await SignalSettings.load(store);
     let now = 1000;
     const typing = new TypingRegistry();
@@ -357,6 +360,24 @@ describe('PinPad cadence capture and touch capture', () => {
       interval_mean_ms: 150,
       interval_stdev_ms: 0,
     });
+  });
+
+  it('nothing is counted before the consent and ONB-12', async () => {
+    const s = await services();
+    const fresh = await SignalSettings.load(new MemoryStore());
+    await renderScreen(
+      <SignalsProvider value={{ ...s, settings: fresh }}>
+        <TouchCapture>
+          <PinPad onComplete={jest.fn()} captureCadence="password" />
+        </TouchCapture>
+      </SignalsProvider>,
+    );
+    await fireEvent(screen.getByTestId('touch-capture'), 'touchStart', {});
+    await fireEvent(screen.getByTestId('touch-capture'), 'touchStart', {});
+    for (const key of ['1', '2', '3', '4'])
+      await fireEvent.press(screen.getByRole('button', { name: key }));
+    expect(s.touch.snapshot(2000)).toBeNull();
+    expect(s.typing.latest('password', 10_000)).toBeNull();
   });
 
   it('outside a provider the capture is a no-op', async () => {

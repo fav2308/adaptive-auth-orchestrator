@@ -50,6 +50,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<AppServices> {
     session: new SessionManager(deps.clock),
     fetchImpl: deps.fetchImpl,
     maxAttempts: 2,
+    clock,
   });
 
   let demo: DemoStatus | null = null;
@@ -75,6 +76,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<AppServices> {
     // A scenario is sent only while the bank is in demo mode (it refuses it otherwise).
     scenario: () => (demoEnabled ? scenarios.current : null),
     lastSent,
+    serverOffsetMs: () => client.serverOffsetMs,
   });
 
   const flow = new AuthFlow({
@@ -82,6 +84,7 @@ export async function bootstrap(deps: BootstrapDeps): Promise<AppServices> {
     credential,
     uuid,
     signals: deps.signals ?? builder,
+    now: () => clock() + client.serverOffsetMs,
     onSession: (session) =>
       saveAccount(deps.store, { handle: session.handle, firstName: session.firstName }),
   });

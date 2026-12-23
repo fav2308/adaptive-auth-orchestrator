@@ -102,6 +102,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
   - fix(mobile): `EXPO_PUBLIC_BANK_URL` was never read on a phone (Expo inlines only literal
     `process.env.EXPO_PUBLIC_*` reads); new `EXPO_PUBLIC_DASHBOARD_URL` and
     `EXPO_PUBLIC_DEMO_PANEL`
+  - fix(mobile): QA round on 5.6: nothing is measured before ONB-02 and ONB-12, and no
+    location fix or Wi-Fi hash before ONB-11 even with the OS permission granted (ADR-0052 §7);
+    a running `pix_burst` stops on off or a scenario switch and its Pix are always tagged
+    `pix_burst`; the panel's taps are dropped on swipe-down and Android back; the DEMO banner has
+    a 48 pt target; `collected_at` follows the bank's `Date` header, and a 422
+    `INVALID_APP_SIGNALS` or a stale 503 retry is resent once without `app_signals` under a new
+    key (signals never fail a request, ADR-0052 §5)
   - test(mobile): geohash and HMAC known vectors, cadence statistics, the allowlist, the builder
     (permissions, switches, scenarios, salt), the Expo adapters, the new screens, and end-to-end
     flows including a privacy test that no coordinate, SSID or keystroke reaches a request

@@ -32,6 +32,8 @@ export function PrivacyRoute({ navigation }: Props<'Privacy'>) {
     <PrivacyScreen
       onAccept={async () => {
         await signals.settings.acceptConsent();
+        // Nothing before the consent counts (ADR-0052 §7).
+        signals.touch.reset();
         const start = startAt ?? (account ? 'Password' : 'Welcome');
         navigation.reset({
           index: 0,
@@ -79,6 +81,7 @@ export function PermissionRhythmRoute({ navigation }: Props<'PermissionRhythm'>)
       onToggle={(on) => void signals.settings.setPref('rhythm', on)}
       onContinue={async () => {
         await signals.settings.markExplained('rhythm');
+        signals.touch.reset();
         navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
       }}
     />

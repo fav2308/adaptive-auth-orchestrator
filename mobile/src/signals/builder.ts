@@ -41,6 +41,8 @@ export interface SignalsBuilderDeps {
   /** The active scenario, already gated on demo mode (null outside demo mode). */
   scenario: () => ActiveScenario | null;
   lastSent: LastSent;
+  /** How far the bank's clock is ahead of the phone's (from its `Date` header). */
+  serverOffsetMs?: () => number;
 }
 
 /** Which typed field rides on which decision (typing is measured only on these two inputs). */
@@ -82,16 +84,17 @@ export class DeviceSignalsBuilder implements AppSignalsBuilder {
 
   constructor(private readonly deps: SignalsBuilderDeps) {}
 
-  async build(flow: SignalFlow): Promise<AppSignalsV1 | null> {
+  async build(flow: SignalFlow, scenarioOverride?: ActiveScenario): Promise<AppSignalsV1 | null> {
     const { settings, clock } = this.deps;
-    const scenario = this.deps.scenario();
+    const scenario = scenarioOverride ?? this.deps.scenario();
     const [geo, network, device] = await Promise.all([
       safe(() => this.geo(scenario)),
       safe(() => this.network(scenario)),
       safe(() => this.device()),
     ]);
     const now = clock();
-    const rhythm = settings.prefs.rhythm;
+    // Measured only once ONB-12 was shown and while its switch is on (ADR-0052 §7).
+    const rhythm = settings.rhythmActive();
     const field = TYPED[flow];
     const typing = rhythm && field ? this.deps.typing.latest(field, now) : null;
     const touch = rhythm ? this.deps.touch.snapshot(now) : null;
@@ -102,16 +105,20 @@ export class DeviceSignalsBuilder implements AppSignalsBuilder {
       schema_version: SCHEMA_VERSION,
       source: scenario ? 'scenario' : 'device',
       ...(scenario ? { scenario: scenario.id } : {}),
-      collected_at: new Date(now).toISOString(),
+      collected_at: new Date(now + this.offset()).toISOString(),
       typing,
       touch,
       geo,
       network,
       device,
     };
-    const signals = sanitizeAppSignals(candidate, now);
+    const signals = sanitizeAppSignals(candidate, now + this.offset());
     if (signals) this.deps.lastSent.set(signals);
     return signals;
+  }
+
+  private offset(): number {
+    return this.deps.serverOffsetMs?.() ?? 0;
   }
 
   private async geo(scenario: ActiveScenario | null): Promise<GeoSignals | null> {
@@ -120,6 +127,11 @@ export class DeviceSignalsBuilder implements AppSignalsBuilder {
       return { geohash: farCell(scenario.cell).geohash, permission: 'granted' };
     }
     if (!this.deps.settings.prefs.geo) return null;
+    // Nothing is read before ONB-11 explained it, even if the OS already granted location
+    // (in Expo Go the grant can come from another project).
+    if (!this.deps.settings.current.explained.location) {
+      return { geohash: null, permission: 'unavailable' };
+    }
     const { location } = this.deps.sensors;
     const permission = await location.permission();
     if (permission.status === 'denied') return { geohash: null, permission: 'denied' };
@@ -140,7 +152,9 @@ export class DeviceSignalsBuilder implements AppSignalsBuilder {
     const reading = await this.deps.sensors.network.read();
     if (reading.kind !== 'wifi') return { kind: reading.kind, wifi_hash: null };
     const ssid = reading.ssid?.length ? reading.ssid : null;
-    if (!ssid || !this.deps.settings.prefs.wifi) return { kind: 'wifi', wifi_hash: null };
+    // The Wi-Fi name is explained on ONB-11 too: no hash before it.
+    const allowed = this.deps.settings.prefs.wifi && this.deps.settings.current.explained.location;
+    if (!ssid || !allowed) return { kind: 'wifi', wifi_hash: null };
     const hash = await safe(async () => wifiHash(await this.installSalt(), ssid, this.deps.crypto));
     return { kind: 'wifi', wifi_hash: hash };
   }

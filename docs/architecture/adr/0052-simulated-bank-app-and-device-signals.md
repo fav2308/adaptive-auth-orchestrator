@@ -443,13 +443,17 @@ around them. Steps 5.2 to 5.9 implement it.
   the latest 256 intervals; population standard deviation; fewer than 2 intervals (typing) or
   2 taps (touch) is `null`. The password entry rides on the login and on the binding that
   follows it (kept in memory up to 5 minutes). Touch counts every touch start on the app's
-  screens (timestamps only) since the last decision; the demo panel's own taps are dropped.
+  screens (timestamps only) since the last decision; the demo panel's own taps are dropped
+  however it closes (button, swipe down, Android back).
 - **Location:** when-in-use only, one fix per action (a last-known fix up to 2 minutes old,
-  else one low-accuracy fix with a 3 s timeout). Never asked before ONB-11, so until then `geo`
-  is `{geohash: null, permission: "unavailable"}`. Services off with permission granted is also
+  else one low-accuracy fix with a 3 s timeout). Never asked and never read before ONB-11, even
+  when the OS already granted it (in Expo Go the grant can come from another project), so until
+  then `geo` is `{geohash: null, permission: "unavailable"}` and `wifi_hash` is `null`. Services off with permission granted is also
   `unavailable`; a failed fix is `granted` with `geohash: null`.
-- **Consent order:** ONB-02 once per install before anything is read (installs from 5.5 see it
-  at their next launch). ONB-11 and ONB-12 come after the first login or binding on the
+- **Consent order (as §7 requires):** ONB-02 once per install before anything is read
+  (installs from 5.5 see it at their next launch); nothing is measured until ONB-12 (typing and
+  touch need consent, ONB-12 shown and its switch on; the touch window restarts at each step);
+  no location or Wi-Fi hash before ONB-11. ONB-11 and ONB-12 come after the first login or binding on the
   install (LOG-15). The switches (location, Wi-Fi hash, rhythm; on by default) live in
   secure-store as booleans; SEC-40 changes them. The last payload is kept in memory only.
 - **Demo panel:** reachable (long-press 2 s on the mark, 7 taps on the version, an
@@ -463,23 +467,30 @@ around them. Steps 5.2 to 5.9 implement it.
 - **Haptics and motion:** `selection` on each pad key, `success` on a bound phone, `warning` on
   opening the panel, `error` plus one 4 pt shake on a wrong password or code; the shake is
   skipped with reduced motion.
+- **Clock and bad signals (§5, never fail a request):** `collected_at` is stamped on the bank's
+  clock, from the offset of its `Date` header (ignored under 2 s). A 422 `INVALID_APP_SIGNALS`
+  is sent once more without `app_signals`, and a 503 retried after the signals went stale
+  (4.5 min) drops them; both under a new `Idempotency-Key`, since the body changed. A quick
+  retry still resends the same key and body.
 - **Fix found on the way:** Expo inlines only literal `process.env.EXPO_PUBLIC_*` reads, so
   5.5's `bankUrl(process.env)` never saw `EXPO_PUBLIC_BANK_URL` on a phone. `config.ts` now
   reads each variable by name (checked in an exported bundle).
 - **Open questions (defaults proposed):**
-  1. A 503 retried after more than 5 minutes resends the frozen body, whose `collected_at` is
-     then stale: the bank answers 422 and the person taps again (new key). Default: keep the
-     frozen body (idempotency first).
+  1. Resolved (QA M5): a stale or refused signal set is dropped and resent under a new key, see
+     "Clock and bad signals" above.
   2. The demo panel build flag: default on unless `EXPO_PUBLIC_DEMO_PANEL=0` (the bank's demo
      mode is the real gate), instead of off unless `=1` (Q-D1).
-  3. Closing the panel stops a running `pix_burst`; a step-up inside the burst is left to
+  3. A running `pix_burst` stops on off, on a switch to another scenario and when the panel
+     closes; its Pix are always tagged `pix_burst`. A step-up inside the burst is left to
      expire. Default: as built.
-  4. Typing and touch are measured from ONB-02 on, before ONB-12 is shown (legal basis art. 11,
-     II, g; on by default). Alternative: nothing until ONB-12.
+  4. Resolved (QA M1-M3): nothing measured until ONB-12 / no location before ONB-11 (as ADR §7
+     requires).
   5. SEC-40 and the version line sit on Home until the Security and "Você" tabs exist (5.7).
   6. Missing copy, rendered without new keys for now: the notice and terms pages (they open
      "Em breve"), "physical unknown" and "Wi-Fi without code" in SEC-40 (shown as "—").
-  7. Bank change requested: `GET /v1/demo` should say whether the orchestrator accepts
+  7. For 5.7 (Security tab): the ONB-02 line `onb.privacy.control` points to the controls; it
+     stays as written now and is checked against where SEC-40 lands.
+  8. Bank change requested: `GET /v1/demo` should say whether the orchestrator accepts
      scenarios (`directives: bool`); today the panel hides that line, and with the
      orchestrator's flag off a scenario event answers 422.
 

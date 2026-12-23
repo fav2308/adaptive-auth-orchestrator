@@ -2,6 +2,7 @@
  * DEMO-01 wired to the services: the scenario store, the bank's demo endpoints, the Pix burst
  * and the tools (switch customer, new install, reset).
  */
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -85,8 +86,22 @@ export function DemoPanelRoute({ navigation }: Props) {
       .read()
       .then((reading) => setOffline(reading.kind === 'offline'))
       .catch(() => undefined);
-    return () => runner.current?.stop();
+    return () => {
+      runner.current?.stop();
+      signals.touch.reset();
+    };
   }, [fetchEvents, signals]);
+
+  // Taps on the panel are not the customer's rhythm: dropped however the panel closes
+  // (the close button, a swipe down, Android back).
+  useFocusEffect(useCallback(() => () => signals.touch.reset(), [signals]));
+
+  /** A burst stops with its scenario: turned off, or another one turned on. */
+  const stopBurst = useCallback(() => {
+    runner.current?.stop();
+    runner.current = null;
+    setBurst(null);
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -135,6 +150,7 @@ export function DemoPanelRoute({ navigation }: Props) {
       ]);
       return;
     }
+    if (id !== 'pix_burst') stopBurst();
     applied(await scenarios.activate(id, cell));
   };
 
@@ -168,7 +184,10 @@ export function DemoPanelRoute({ navigation }: Props) {
       events={[...local, ...events]}
       apiUrl={services.baseUrl}
       onActivate={(id, cell) => void activate(id, cell)}
-      onOff={() => void scenarios.off()}
+      onOff={() => {
+        stopBurst();
+        void scenarios.off();
+      }}
       onNextCell={async () => {
         const index = FAR_CELLS.findIndex((c) => c.id === farCell(active?.cell).id);
         const next = FAR_CELLS[(index + 1) % FAR_CELLS.length]!;
@@ -192,9 +211,7 @@ export function DemoPanelRoute({ navigation }: Props) {
         });
       }}
       onStopBurst={() => {
-        runner.current?.stop();
-        runner.current = null;
-        setBurst(null);
+        stopBurst();
         void loadEvents();
       }}
       onOpenEvent={(eventId) =>
@@ -221,11 +238,7 @@ export function DemoPanelRoute({ navigation }: Props) {
         pending.clear();
         services.restart?.();
       }}
-      onClose={() => {
-        // Taps on the panel are not the customer's rhythm.
-        signals.touch.reset();
-        navigation.goBack();
-      }}
+      onClose={() => navigation.goBack()}
     />
   );
 }

@@ -60,7 +60,7 @@ export type SignalFlow = 'login' | 'binding' | 'onboarding' | 'pix' | 'credit';
 export interface AppSignalsBuilder {
   /** The signals for one user action, or `null` to send none. Built once per action, so a
    * retry with the same Idempotency-Key resends the exact same body. */
-  build(flow: SignalFlow): Promise<AppSignalsV1 | null>;
+  build(flow: SignalFlow, scenarioOverride?: { id: DemoScenario }): Promise<AppSignalsV1 | null>;
 }
 
 /** Sends none (the field is omitted): tests and tools that need no signals. */

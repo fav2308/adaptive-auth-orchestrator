@@ -36,7 +36,8 @@ export function bankPixSender(
 ): PixSender {
   return {
     async send(amount) {
-      const built = await signals.build('pix');
+      // Always tagged pix_burst, even if the scenario changes while the burst runs.
+      const built = await signals.build('pix', { id: 'pix_burst' });
       const body: PixBody = {
         key: BURST_KEY,
         amount_brl: amount,

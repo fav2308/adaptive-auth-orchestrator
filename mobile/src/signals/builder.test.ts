@@ -1,6 +1,6 @@
 import { base64UrlDecode, toHex } from '../device/encoding';
 import { ScenarioStore, type ActiveScenario } from '../demo/scenarios';
-import { MemoryStore, nodeCrypto } from '../test/fakes';
+import { MemoryStore, nodeCrypto, seedOnboarded } from '../test/fakes';
 import { fakeSensors, RAW_FIX, RAW_SSID } from '../test/sensors';
 import { DeviceSignalsBuilder, osMajor, plainSemver } from './builder';
 import { CadenceRecorder, TypingRegistry } from './cadence';
@@ -14,8 +14,10 @@ const NOW = Date.parse('2026-12-23T12:00:00Z');
 async function setup(
   sensorOverrides: Parameters<typeof fakeSensors>[0] = {},
   scenario: ActiveScenario | null = null,
+  { onboarded = true, offset = 0 }: { onboarded?: boolean; offset?: number } = {},
 ) {
   const store = new MemoryStore();
+  if (onboarded) await seedOnboarded(store); // consent given, ONB-11 and ONB-12 shown
   const settings = await SignalSettings.load(store);
   const typing = new TypingRegistry();
   const touch = new TouchRecorder();
@@ -32,6 +34,7 @@ async function setup(
     touch,
     scenario: () => current,
     lastSent,
+    serverOffsetMs: () => offset,
   });
   const typePin = () => {
     const r = new CadenceRecorder();
@@ -98,6 +101,42 @@ describe('DeviceSignalsBuilder', () => {
       expect(json).not.toContain(raw);
     }
     expect(json).not.toMatch(/"(lat|lon|latitude|longitude|ssid|bssid|keys|text)"/);
+  });
+
+  it('before ONB-02/11/12: no rhythm, no location fix, no Wi-Fi hash (ADR-0052 §7)', async () => {
+    const s = await setup({}, null, { onboarded: false });
+    s.typePin();
+    s.touch.tap(NOW - 200);
+    s.touch.tap(NOW - 100);
+    const out = (await s.builder.build('login'))!;
+    expect(out.typing).toBeNull();
+    expect(out.touch).toBeNull();
+    expect(out.geo).toEqual({ geohash: null, permission: 'unavailable' });
+    expect(out.network).toEqual({ kind: 'wifi', wifi_hash: null });
+    expect(s.sensors.calls.fix).toBe(0);
+    expect(await s.store.get(SIGNAL_KEYS.wifiSalt)).toBeNull();
+    // Consent alone is not enough for the rhythm: ONB-12 must have been shown.
+    await s.settings.acceptConsent();
+    await s.settings.markExplained('location');
+    s.typePin();
+    expect((await s.builder.build('login'))!.typing).toBeNull();
+    await s.settings.markExplained('rhythm');
+    s.typePin();
+    expect((await s.builder.build('login'))!.typing).not.toBeNull();
+  });
+
+  it('stamps collected_at on the bank clock when the phone clock is off', async () => {
+    const s = await setup({}, null, { offset: -90_000 });
+    const out = (await s.builder.build('login'))!;
+    expect(out.collected_at).toBe('2026-12-23T11:58:30.000Z');
+  });
+
+  it('a scenario override (the burst) tags the event whatever is active', async () => {
+    const s = await setup({}, null);
+    expect((await s.builder.build('pix', { id: 'pix_burst' }))!).toMatchObject({
+      source: 'scenario',
+      scenario: 'pix_burst',
+    });
   });
 
   it('the Wi-Fi salt is created once per install and reused', async () => {

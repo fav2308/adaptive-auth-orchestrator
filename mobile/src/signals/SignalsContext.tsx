@@ -67,7 +67,7 @@ export function useCadenceCapture(field: TypedField | undefined): CadenceCapture
   const services = useContext(SignalsContext);
   const recorder = useRef(new CadenceRecorder());
   if (!services || !field) return NOOP;
-  const on = () => services.settings.prefs.rhythm;
+  const on = () => services.settings.rhythmActive();
   return {
     change(previous, next) {
       if (on()) recorder.current.change(previous, next, services.clock());
@@ -90,7 +90,7 @@ export function TouchCapture({ children }: { children: ReactNode }) {
       style={{ flex: 1 }}
       testID="touch-capture"
       onTouchStart={() => {
-        if (services?.settings.prefs.rhythm) services.touch.tap(services.clock());
+        if (services?.settings.rhythmActive()) services.touch.tap(services.clock());
       }}
     >
       {children}

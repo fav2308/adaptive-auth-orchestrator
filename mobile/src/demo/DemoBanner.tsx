@@ -2,11 +2,12 @@ import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n/I18nProvider';
-import { demo, space } from '../theme';
+import { demo, layout, space } from '../theme';
 import { Mono, Stripes } from './DemoUi';
 
 /** demo-panel.md: the 28 pt strip under the status bar. */
 export const DEMO_BANNER_HEIGHT = 28;
+const BANNER_SLOP = (layout.hitTargetMin - DEMO_BANNER_HEIGHT) / 2;
 
 /**
  * The persistent DEMO banner (ADR-0052 §3): part of the layout above every screen (content
@@ -21,6 +22,8 @@ export function DemoBanner({ scenario, onPress }: { scenario: string; onPress: (
         accessibilityRole="button"
         accessibilityLabel={t('a11y.demo.banner', { scenario })}
         onPress={onPress}
+        // 28 pt strip, 48 pt target (layout.hitTargetMin).
+        hitSlop={{ top: BANNER_SLOP, bottom: BANNER_SLOP }}
         testID="demo-banner"
         style={{
           minHeight: DEMO_BANNER_HEIGHT,

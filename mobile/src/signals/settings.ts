@@ -95,6 +95,14 @@ export class SignalSettings {
     this.update({ ...this.state, explained: { ...this.state.explained, [which]: true } });
   }
 
+  /**
+   * Typing and touch are measured only after the ONB-02 consent and once ONB-12 explained
+   * them, and while its switch is on (ADR-0052 §7, ONB-12 "explained here before use").
+   */
+  rhythmActive(): boolean {
+    return this.state.consent && this.state.explained.rhythm && this.state.prefs.rhythm;
+  }
+
   /** The next permission explainer to show after a login on this install, if any. */
   pendingExplainer(): Explainer | null {
     if (!this.state.explained.location) return 'location';

@@ -307,3 +307,38 @@ describe('challenges', () => {
     expect(calls[0]!.headers.Authorization).toBe('Bearer tok');
   });
 });
+
+describe('bank clock offset (Date header)', () => {
+  function withDate(date: string | null) {
+    const impl = (async () =>
+      new Response(JSON.stringify(null), {
+        status: 404,
+        headers: date ? { Date: date } : {},
+      })) as typeof fetch;
+    return new BankClient({
+      baseUrl: 'http://bank',
+      session: new SessionManager(),
+      fetchImpl: impl,
+      clock: () => Date.parse('2026-12-23T12:00:00.000Z'),
+    });
+  }
+
+  it('learns how far the bank is ahead, beyond the tolerance', async () => {
+    const client = withDate('Wed, 23 Dec 2026 11:58:00 GMT');
+    expect(client.serverOffsetMs).toBe(0);
+    await client.demo();
+    expect(client.serverOffsetMs).toBe(-119_500);
+  });
+
+  it('a small difference or no header is no correction', async () => {
+    const near = withDate('Wed, 23 Dec 2026 12:00:01 GMT');
+    await near.demo();
+    expect(near.serverOffsetMs).toBe(0);
+    const none = withDate(null);
+    await none.demo();
+    expect(none.serverOffsetMs).toBe(0);
+    const bad = withDate('yesterday');
+    await bad.demo();
+    expect(bad.serverOffsetMs).toBe(0);
+  });
+});

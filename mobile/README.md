@@ -160,6 +160,11 @@ What to try:
   what leaves the phone, what for, for how long, and that it can be turned off.
 - **ONB-11 location** and **ONB-12 rhythm** come after the first login or binding, before any
   system dialog. "Agora não" and a "no" keep the app working.
+- Nothing is measured before its screen: no typing or touch before ONB-02 and ONB-12, no
+  location fix or Wi-Fi code before ONB-11, even if the system already granted location.
+- Signals never fail a request: `collected_at` follows the bank's clock (its `Date` header);
+  if the bank still refuses them (422 `INVALID_APP_SIGNALS`), or a retry comes after they went
+  stale, the call is sent once more without them under a new `Idempotency-Key`.
 - Location is asked "when in use" only. The geohash needs only approximate location.
 - **SEC-40** has a switch for location, the Wi-Fi code and the rhythm; off sends `null`. If
   location was denied in the system, it offers to ask again or to open the settings.

@@ -9,6 +9,7 @@ import { AccessibilityInfo, Alert, Linking } from 'react-native';
 import { SCENARIO_KEY } from '../demo/scenarios';
 import { loadOrCreateCredential, saveAccount, STORE_KEYS } from '../device/credential';
 import { Root } from '../Root';
+import { navigationRef } from './RootNavigator';
 import { validateAppSignals } from '../signals/schema';
 import { SIGNAL_KEYS } from '../signals/settings';
 import { fakeBank } from '../test/bank';
@@ -412,6 +413,39 @@ describe('demo panel (DEMO-01)', () => {
     expect(bank.keys('POST /v1/pix')[0]).toMatch(/^[0-9a-f-]{36}$/);
     await fireEvent.press(screen.getByRole('button', { name: 'Parar' }));
     expect(screen.getByRole('button', { name: 'Rodar' })).toBeTruthy();
+  });
+
+  it('switching to another scenario stops a running burst', async () => {
+    const bank = bankWith(true, {
+      'POST /v1/pix': { status: 200, body: { status: 'completed' } },
+      'GET /v1/demo/events': { status: 200, body: [] },
+    });
+    await start(bank, { remembered: true });
+    await tapPin('2468');
+    for (let i = 0; i < 7; i++) await fireEvent.press(await screen.findByTestId('version-taps'));
+    await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Rodar' }));
+    expect(await screen.findByText('1/5 enviados')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('scenario-sim_swap'));
+    expect(await screen.findByText('cenário ativo: sim_swap')).toBeTruthy();
+    expect(screen.queryByText(/enviados/)).toBeNull();
+    // The stopped burst ends its wait at once and sends nothing more.
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(bank.bodies('POST /v1/pix')).toHaveLength(1);
+  });
+
+  it('taps on the panel are dropped however it closes (swipe down, Android back)', async () => {
+    const bank = bankWith(true);
+    await start(bank, { remembered: true });
+    await fireEvent(await screen.findByTestId('demo-trigger'), 'longPress');
+    expect(await screen.findByTestId('demo-panel')).toBeTruthy();
+    for (let i = 0; i < 3; i++)
+      await fireEvent(screen.getByTestId('touch-capture'), 'touchStart', {});
+    await act(async () => navigationRef.goBack());
+    expect(await screen.findByTestId('password')).toBeTruthy();
+    await tapPin('2468');
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    expect(bank.bodies('POST /v1/sessions')[0].app_signals.touch).toBeNull();
   });
 
   it('new_device: a fresh install id after a confirmation, back to the picker', async () => {

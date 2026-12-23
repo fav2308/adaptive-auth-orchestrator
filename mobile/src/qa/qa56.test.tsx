@@ -90,114 +90,99 @@ async function firstLogin(touchesOnPrivacy = 0) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('QA 5.6 consent order', () => {
-  test.failing(
-    'touches before the ONB-02 consent are not measured (5.6 note: "before anything is read")',
-    async () => {
-      const bank = bankWith(false);
-      await start(bank, { onboarded: false });
-      await firstLogin(3);
-      const [login] = bank.bodies('POST /v1/sessions');
-      // Today: touch = {tap_count: 3, ...}, taken on ONB-02 before the box was ticked.
-      expect(login.app_signals.touch).toBeNull();
-    },
-  );
+  it('touches before the ONB-02 consent are not measured (5.6 note: "before anything is read")', async () => {
+    const bank = bankWith(false);
+    await start(bank, { onboarded: false });
+    await firstLogin(3);
+    const [login] = bank.bodies('POST /v1/sessions');
+    // Today: touch = {tap_count: 3, ...}, taken on ONB-02 before the box was ticked.
+    expect(login.app_signals.touch).toBeNull();
+  });
 
-  test.failing(
-    'typing cadence is not sent before ONB-12 was shown (ONB-12 "explained here before use"; ADR q4)',
-    async () => {
-      const bank = bankWith(false);
-      await start(bank, { onboarded: false });
-      await firstLogin();
-      const [login] = bank.bodies('POST /v1/sessions');
-      // Today: typing = {field: password, sample_size: 3, ...} on the very first login, before the
-      // person ever saw ONB-12 or its switch.
-      expect(login.app_signals.typing).toBeNull();
-    },
-  );
+  it('typing cadence is not sent before ONB-12 was shown (ONB-12 "explained here before use"; ADR q4)', async () => {
+    const bank = bankWith(false);
+    await start(bank, { onboarded: false });
+    await firstLogin();
+    const [login] = bank.bodies('POST /v1/sessions');
+    // Today: typing = {field: password, sample_size: 3, ...} on the very first login, before the
+    // person ever saw ONB-12 or its switch.
+    expect(login.app_signals.typing).toBeNull();
+  });
 
-  test.failing(
-    'no location fix before ONB-11, even when the OS permission is already granted (5.6 note)',
-    async () => {
-      const bank = bankWith(false);
-      // Expo Go shares one location permission across projects: it can already be granted.
-      const sensors = fakeSensors({ permission: { status: 'granted', canAskAgain: true } });
-      await start(bank, { onboarded: false, sensors });
-      await firstLogin();
-      const [login] = bank.bodies('POST /v1/sessions');
-      expect(sensors.calls.fix).toBe(0);
-      expect(login.app_signals.geo).toEqual({ geohash: null, permission: 'unavailable' });
-    },
-  );
+  it('no location fix before ONB-11, even when the OS permission is already granted (5.6 note)', async () => {
+    const bank = bankWith(false);
+    // Expo Go shares one location permission across projects: it can already be granted.
+    const sensors = fakeSensors({ permission: { status: 'granted', canAskAgain: true } });
+    await start(bank, { onboarded: false, sensors });
+    await firstLogin();
+    const [login] = bank.bodies('POST /v1/sessions');
+    expect(sensors.calls.fix).toBe(0);
+    expect(login.app_signals.geo).toEqual({ geohash: null, permission: 'unavailable' });
+  });
 });
 
 describe('QA 5.6 pix_burst tagging', () => {
-  test.failing(
-    'turning the scenario off during a burst stops it: no Pix leaves untagged',
-    async () => {
-      // Hold the 20 s wait between Pix so the test decides when the next one goes.
-      const real = global.setTimeout;
-      let next: (() => void) | null = null;
-      jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
-        if (ms === 20_000) {
-          next = fn;
-          return 0 as unknown as ReturnType<typeof setTimeout>;
-        }
-        return real(fn, ms);
-      }) as typeof setTimeout);
+  it('turning the scenario off during a burst stops it: no Pix leaves untagged', async () => {
+    // Hold the 20 s wait between Pix so the test decides when the next one goes.
+    const real = global.setTimeout;
+    let next: (() => void) | null = null;
+    jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === 20_000) {
+        next = fn;
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }
+      return real(fn, ms);
+    }) as typeof setTimeout);
 
-      const bank = bankWith(true, {
-        'POST /v1/pix': { status: 200, body: { status: 'completed' } },
-      });
-      await start(bank, { onboarded: true, remembered: true });
-      await tapPin('2468');
-      await screen.findByTestId('home');
-      for (let i = 0; i < 7; i++) await fireEvent.press(await screen.findByTestId('version-taps'));
-      await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
-      await fireEvent.press(screen.getByRole('button', { name: 'Rodar' }));
-      expect(await screen.findByText('1/5 enviados')).toBeTruthy();
+    const bank = bankWith(true, {
+      'POST /v1/pix': { status: 200, body: { status: 'completed' } },
+    });
+    await start(bank, { onboarded: true, remembered: true });
+    await tapPin('2468');
+    await screen.findByTestId('home');
+    for (let i = 0; i < 7; i++) await fireEvent.press(await screen.findByTestId('version-taps'));
+    await fireEvent.press(await screen.findByTestId('scenario-pix_burst'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Rodar' }));
+    expect(await screen.findByText('1/5 enviados')).toBeTruthy();
 
-      // The person turns the scenario off; the Stop button disappears with it.
-      await fireEvent.press(screen.getByRole('button', { name: 'Desligar' }));
-      expect(await screen.findByText('nenhum cenário ativo')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Parar' })).toBeNull();
+    // The person turns the scenario off; the Stop button disappears with it.
+    await fireEvent.press(screen.getByRole('button', { name: 'Desligar' }));
+    expect(await screen.findByText('nenhum cenário ativo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Parar' })).toBeNull();
 
-      await act(async () => {
-        (next as (() => void) | null)?.();
-        await new Promise((r) => real(r, 10));
-      });
-      const sources = bank.bodies('POST /v1/pix').map((b) => b.app_signals?.source);
-      // Today: ['scenario', 'device']: a real burst Pix is sent as a normal customer event.
-      expect(sources).toEqual(['scenario']);
-    },
-  );
+    await act(async () => {
+      (next as (() => void) | null)?.();
+      await new Promise((r) => real(r, 10));
+    });
+    const sources = bank.bodies('POST /v1/pix').map((b) => b.app_signals?.source);
+    // Today: ['scenario', 'device']: a real burst Pix is sent as a normal customer event.
+    expect(sources).toEqual(['scenario']);
+  });
 });
 
 describe('QA 5.6 signal contract at the bank', () => {
-  test.failing(
-    'a 422 INVALID_APP_SIGNALS (phone clock ahead) does not fail the login (ADR-0052 §5)',
-    async () => {
-      const replies = [
-        { status: 404, body: { error: 'NOT_FOUND', message: 'm' } },
-        { status: 422, body: { error: 'INVALID_APP_SIGNALS', message: 'm' } },
-        { status: 200, body: { status: 'completed', session: SESSION } },
-      ];
-      const impl = (async () => {
-        const r = replies.shift()!;
-        return new Response(JSON.stringify(r.body), { status: r.status });
-      }) as typeof fetch;
-      const store = new MemoryStore();
-      await seedOnboarded(store);
-      const services = await bootstrap({
-        baseUrl: 'http://bank.test',
-        store,
-        crypto: nodeCrypto,
-        fetchImpl: impl,
-        sensors: fakeSensors().ports,
-        // The phone clock runs 60 s ahead: the client check (its own clock) passes it.
-        clock: () => Date.now() + 60_000,
-      });
-      const out = await services.flow.login('marina', '2468');
-      expect(out.kind).toBe('home');
-    },
-  );
+  it('a 422 INVALID_APP_SIGNALS (phone clock ahead) does not fail the login (ADR-0052 §5)', async () => {
+    const replies = [
+      { status: 404, body: { error: 'NOT_FOUND', message: 'm' } },
+      { status: 422, body: { error: 'INVALID_APP_SIGNALS', message: 'm' } },
+      { status: 200, body: { status: 'completed', session: SESSION } },
+    ];
+    const impl = (async () => {
+      const r = replies.shift()!;
+      return new Response(JSON.stringify(r.body), { status: r.status });
+    }) as typeof fetch;
+    const store = new MemoryStore();
+    await seedOnboarded(store);
+    const services = await bootstrap({
+      baseUrl: 'http://bank.test',
+      store,
+      crypto: nodeCrypto,
+      fetchImpl: impl,
+      sensors: fakeSensors().ports,
+      // The phone clock runs 60 s ahead: the client check (its own clock) passes it.
+      clock: () => Date.now() + 60_000,
+    });
+    const out = await services.flow.login('marina', '2468');
+    expect(out.kind).toBe('home');
+  });
 });
