@@ -49,5 +49,12 @@ def request_fingerprint(secret: bytes, canonical: str) -> str:
     return hmac.new(secret, canonical.encode(), hashlib.sha256).hexdigest()
 
 
+def credential_hmac(key: bytes, login_digest: str) -> str:
+    """What the bank stores for a device credential: an HMAC under the bank's device key of
+    the hex digest the app sends at login. A leaked database alone does not log anyone in
+    (QA 5.3 M1)."""
+    return hmac.new(key, f"device-credential|{login_digest}".encode(), hashlib.sha256).hexdigest()
+
+
 def same_digest(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())

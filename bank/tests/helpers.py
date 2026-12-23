@@ -51,7 +51,12 @@ class Install:
 
 
 def login(
-    bank: Bank, install: Install, handle: str = "marina", password: str = "2468", **extra: Any
+    bank: Bank,
+    install: Install,
+    handle: str = "marina",
+    password: str = "2468",
+    idem: str | None = None,
+    **extra: Any,
 ) -> Any:
     body = {
         "handle": handle,
@@ -61,7 +66,7 @@ def login(
         "app_signals": signals(bank.clock.now),
         **extra,
     }
-    return bank.post("/v1/sessions", body)
+    return bank.post("/v1/sessions", body, key=idem)
 
 
 def bind(

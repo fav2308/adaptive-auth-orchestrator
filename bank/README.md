@@ -16,7 +16,8 @@ passwords, OTP code and capture references below are public on purpose.
   challenge passes (face 1:1 against the bureau selfie with `policy-v4`+).
 - **Login:** handle + 4-digit password + the install's device credential, one `login`
   decision. A new install is a binding (`profile_change`), at most 2 bound installs, with a
-  replace flow. Opaque session token (stored as SHA-256), 10 minutes idle.
+  replace flow. Opaque session token (stored as SHA-256), 10 minutes idle and 12 hours at
+  most. 3 wrong passwords lock it for 15 minutes.
 - **Challenges:** relayed to the orchestrator (`/v1/challenges`); the pending action
   finishes when the challenge passes.
 - **Pix:** allow, step-up, deny or review (the amount is held). No decision (orchestrator
@@ -27,7 +28,8 @@ passwords, OTP code and capture references below are public on purpose.
 - **`why_category`:** six customer-safe categories, never reason codes: `new_device`,
   `new_place`, `high_value`, `recent_change`, `new_account`, `protection_mode`.
 - **Demo mode** (`BANK_DEMO=true`, refused in production): scenario signals accepted, the
-  demo OTP code returned with OTP challenges, `/v1/demo` and `/v1/demo/events`.
+  demo OTP code returned with OTP challenges, the pickers (`/v1/customers`,
+  `/v1/onboarding/identities`), `/v1/demo` and `/v1/demo/events`.
 
 What the bank sends to the orchestrator: `event_id` = UUIDv5 of the `Idempotency-Key` (the
 key itself is forwarded), `subject_id` = `bank-cust-<n>`, `device_id` =
@@ -62,12 +64,12 @@ bad `fields` and never echoes a value.
 
 | Method | Path | Auth | Idempotent | What |
 |---|---|---|---|---|
-| GET | `/onboarding/identities` | none | | the synthetic identity pool (masked) |
+| GET | `/onboarding/identities` | none | | demo mode only: the synthetic identity pool (masked) |
 | POST | `/onboarding/accounts` | none | yes | open an account: `profile_change` decision |
-| GET | `/customers` | none | | the login picker (handle, first name, masked CPF) |
+| GET | `/customers` | none | | demo mode only: the login picker (handle, first name, masked CPF) |
 | POST | `/sessions` | none | yes | log in on a bound install: `login` decision |
 | POST | `/bindings` | none | yes | bind this install (optionally replacing one): `profile_change` |
-| POST | `/sessions/logout` | session | yes | 204 |
+| POST | `/sessions/logout` | session | yes | 204 (a retry with the same key replays it) |
 | PUT | `/me/password` | session | yes | first password after onboarding |
 | GET | `/challenges/{id}` | session or flow token | | the challenge's state |
 | POST | `/challenges/{id}/dispatch` | session or flow token | yes | send the OTP |
@@ -105,7 +107,11 @@ Every action answers an `ActionResult`:
 
 The device credential: on binding (and onboarding) the app sends `device_secret`, 32 random
 bytes in base64url, once; on login it sends `device_secret_sha256`, the hex SHA-256 of those
-bytes. The bank stores only the digest.
+bytes. The bank stores only an HMAC of that digest under `BANK_DEVICE_KEY`, so its database
+alone is not a credential.
+
+A replayed login whose session has since ended answers `401 SESSION_EXPIRED`: log in again
+with a new `Idempotency-Key`.
 
 ## Run
 

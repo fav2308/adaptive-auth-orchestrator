@@ -35,15 +35,10 @@ from tests.helpers import (
 # --- Device credential --------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 M1: the bank stores exactly the value the app sends at login "
-    "(SHA-256 of the secret), so a database leak is a reusable device credential",
-)
 def test_the_stored_device_credential_is_not_what_the_app_sends_at_login(bank: Bank) -> None:
     install, _ = bound_session(bank)
     stored = [
-        b.secret_sha256
+        b.credential_hmac
         for b in asyncio.run(bank.store.bindings(1))
         if b.install_id == install.install_id
     ]
@@ -66,11 +61,6 @@ def small_limits(fake: FakeOrchestrator, store_kind: str) -> Iterator[Bank]:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 M2: a step-up Pix reserves nothing and the limit is not checked again "
-    "when its challenge passes, so step-up Pix together exceed the daily limit",
-)
 def test_step_up_pix_together_cannot_exceed_the_daily_limit(small_limits: Bank) -> None:
     bank = small_limits
     _, token = bound_session(bank)
@@ -90,12 +80,6 @@ def test_step_up_pix_together_cannot_exceed_the_daily_limit(small_limits: Bank) 
 # --- Fail closed on a malformed decision --------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KeyError,
-    reason="QA 5.3 m1: an unknown outcome raises KeyError (500) after the operation was "
-    "recorded, instead of a clean deny; the key is then stuck (see the next test)",
-)
 def test_an_unknown_outcome_is_a_clean_deny(bank: Bank) -> None:
     _, token = bound_session(bank)
     before = balance(bank, token)
@@ -108,20 +92,17 @@ def test_an_unknown_outcome_is_a_clean_deny(bank: Bank) -> None:
 def test_an_unknown_login_outcome_never_opens_a_session(bank: Bank) -> None:
     install, _ = bound_session(bank)
     bank.fake.plan("allow ")
-    # A 500 today (QA 5.3 m1): closed, since no token is ever answered, but not a clean 503.
-    with pytest.raises(KeyError):
-        login(bank, install)
+    # An outcome outside the contract is no decision (QA 5.3 m1): 503, never a session.
+    answer = login(bank, install)
+    assert answer.status_code == 503
+    assert answer.json()["error"] == "ORCHESTRATOR_UNAVAILABLE"
+    bank.fake.plan("allow")
+    assert login(bank, install).json()["status"] == "completed"
 
 
 # --- A crash after booking ------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 M3: if anything fails after the operation is booked, the record is "
-    "aborted and every retry with the same key hits ConflictError (500) forever; the "
-    "customer never learns that the Pix went out",
-)
 def test_a_retry_after_a_crash_past_the_booking_replays_once(
     bank: Bank, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,11 +131,6 @@ def test_a_retry_after_a_crash_past_the_booking_replays_once(
 # --- Logout idempotency ---------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 m2: logout demands an Idempotency-Key but records nothing; a retry with "
-    "the same key answers 401 instead of replaying the 204",
-)
 def test_a_logout_retry_with_the_same_key_replays(bank: Bank) -> None:
     _, token = bound_session(bank)
     key = str(uuid4())
@@ -339,11 +315,6 @@ async def test_concurrent_pix_never_overdraw(
 
 
 @needs_postgres
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 M2: the daily Pix limit is read before the decision and outside the "
-    "customer lock, so concurrent Pix each pass it",
-)
 async def test_concurrent_pix_cannot_exceed_the_daily_limit(
     async_bank: tuple[httpx.AsyncClient, FakeOrchestrator, Clock],
 ) -> None:
@@ -370,11 +341,6 @@ async def test_concurrent_pix_cannot_exceed_the_daily_limit(
 
 
 @needs_postgres
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 M4: the lock is read before the (slow) argon2 check and the counter "
-    "only after it, so concurrent guesses all get a verdict",
-)
 async def test_concurrent_wrong_passwords_get_at_most_the_allowed_guesses(
     async_bank: tuple[httpx.AsyncClient, FakeOrchestrator, Clock],
 ) -> None:
@@ -398,11 +364,6 @@ async def test_concurrent_wrong_passwords_get_at_most_the_allowed_guesses(
 # --- why_category priority (ADR-0052 5.3 notes) ----------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA 5.3 m3: the 5.3 notes rank protection_mode (floor, fraud) first, but fraud "
-    "and floor codes are not in its set, so another code present wins",
-)
 def test_fraud_and_floor_codes_outrank_the_other_categories() -> None:
     from bank_sim.domain.why import WhyCategory, why_category
 

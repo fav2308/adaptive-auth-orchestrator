@@ -19,6 +19,7 @@ from bank_sim.application.core import (
 )
 from bank_sim.application.outcomes import ActionResult, ChallengeOut, OperationOut, operation_out
 from bank_sim.domain.credit import Simulation
+from bank_sim.domain.ids import sha256_hex
 from bank_sim.domain.pix import PixLimits, Recipient
 
 router = APIRouter(prefix="/v1")
@@ -76,9 +77,16 @@ async def _idempotent(
 # --- Onboarding and access ---------------------------------------------------------------
 
 
-@router.get("/onboarding/identities", response_model=list[access.IdentityOut], tags=["onboarding"])
+@router.get(
+    "/onboarding/identities",
+    response_model=list[access.IdentityOut],
+    tags=["onboarding"],
+    dependencies=[Depends(demo_only)],
+    responses={404: {}},
+)
 async def list_identities(ctx: Ctx) -> list[access.IdentityOut]:
-    """The SYNTHETIC identities a new customer picks from (no CPF is ever typed in)."""
+    """Demo mode only: the SYNTHETIC identities a new customer picks from (no CPF is ever
+    typed in)."""
     return await access.identities(ctx)
 
 
@@ -101,9 +109,16 @@ async def open_account(
     )
 
 
-@router.get("/customers", response_model=list[access.CustomerCard], tags=["access"])
+@router.get(
+    "/customers",
+    response_model=list[access.CustomerCard],
+    tags=["access"],
+    dependencies=[Depends(demo_only)],
+    responses={404: {}},
+)
 async def list_customers(ctx: Ctx) -> list[access.CustomerCard]:
-    """Customers with an account (handle, first name, masked CPF), for a new phone."""
+    """Demo mode only: customers with an account (handle, first name, masked CPF), the demo
+    picker for a new phone (QA 5.3 m6)."""
     return await access.customer_cards(ctx)
 
 
@@ -142,9 +157,27 @@ async def bind_install(body: access.BindRequest, key: IdempotencyKey, ctx: Ctx) 
 
 
 @router.post("/sessions/logout", tags=["access"], status_code=204, responses={401: {}})
-async def logout(auth: Auth, key: IdempotencyKey, ctx: Ctx) -> Response:
-    await ctx.store.revoke_session(auth.session.token_sha256, ctx.clock())
-    return Response(status_code=204)
+async def logout(token: Bearer, key: IdempotencyKey, ctx: Ctx) -> Response:
+    """End the session. A retry with the same key replays the 204 (QA 5.3 m2)."""
+    if not token:
+        raise BankError(401, "UNAUTHENTICATED", "a session token is required")
+
+    async def revoke(call: Call) -> dict[str, Any]:
+        auth = await authenticate(ctx, token)
+        await ctx.store.revoke_session(auth.session.token_sha256, ctx.clock())
+        return {}
+
+    answer = await run_idempotent(
+        ctx,
+        scope=f"logout:{sha256_hex(token)}",
+        key=str(key),
+        request={"op": "logout"},
+        operation=revoke,
+    )
+    return Response(
+        status_code=204,
+        headers={"Idempotent-Replayed": "true" if answer.replayed else "false"},
+    )
 
 
 @router.put("/me/password", tags=["access"], responses={401: {}, 409: {}, 422: {}})

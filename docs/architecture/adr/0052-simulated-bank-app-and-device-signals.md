@@ -303,10 +303,14 @@ around them. Steps 5.2 to 5.9 implement it.
 
 ## Implementation notes (5.3, proposed for PM approval)
 - **Device credential.** At binding (and onboarding) the app sends `device_secret` once; at
-  login it sends `device_secret_sha256`, compared in constant time with the stored digest.
-  The raw secret never crosses the wire after binding. Trade-off: if the bank database
-  leaks, the digest is enough to log in from a copy of the install id (pass-the-hash), but
-  the password is still needed. A challenge-response with a hardware-backed key is deferred.
+  login it sends `device_secret_sha256`. The bank stores `credential_hmac` =
+  HMAC-SHA256(`BANK_DEVICE_KEY`, digest), never the digest itself, hashes what the app sends
+  at login the same way and compares in constant time (QA 5.3 M1). A pending bind or
+  onboarding holds the verifier only until it ends, then it is cleared. A leaked database
+  alone is therefore not a device credential; a leaked database plus the device key still
+  is. Migration `0002` unbinds installs bound before the fix (their digest was stored in
+  clear and cannot be converted without the key), so they bind again. A challenge-response
+  with a hardware-backed (e.g. Ed25519) key stays a later ADR.
 - **Tokens.** Session and flow tokens are an HMAC of (purpose, scope, idempotency key) under
   `BANK_SERVER_SECRET`, so a replayed request returns the same token without storing it; only
   the SHA-256 is stored. A flow token lets a customer without a session (onboarding, binding,
@@ -315,27 +319,56 @@ around them. Steps 5.2 to 5.9 implement it.
   HMAC (a 4-digit password inside cannot be brute-forced back). Only successful answers are
   recorded, so a 503 can be retried with the same key. A record stuck in progress for more
   than 30 s is taken over with its original event time, so the orchestrator replays the same
-  decision.
+  decision; the takeover refreshes `claimed_at`, so a second retry cannot take it over at
+  once. A retry after a crash past the booking finds the operation by its `event_id` and
+  answers from it (and recreates a missing pending challenge row), never booking twice
+  (QA 5.3 M3). A replay that would hand back a session token checks the session first: if
+  it was logged out, revoked or timed out, the replay answers `401 SESSION_EXPIRED` rather
+  than re-issuing a session, since a new session needs a new decision (QA 5.3 m7). Logout
+  is idempotent too: a retry with the same key replays the 204.
 - **Onboarding selfie.** The bank keeps no selfie and calls no face provider: the face check
   is the orchestrator's `face_bureau_match` challenge, which `policy-v4`+ asks on a
   `profile_change` without an enrolled face. Under `policy-v1`..`v3` onboarding has no selfie.
 - **Simulator profiles.** The bank's ids get pinned, deterministic profiles by longest prefix
   (`bank-dev-*` clean device, `bank-cust-*` no SIM change, `bank-cust-5` a 10-day-old
-  account, onboarding subjects 101–120 without a face). The `travel` and `sim_swap`
+  account, onboarding subjects 101–120 without a face). The profiles match on the id alone,
+  so they apply to any consumer that sends such an id, not only `bank-app` (simulators
+  only; a real adapter never reads them). An onboarding subject leaves "no face" once its
+  bureau selfie passes: the simulator enrolls the face and that wins over the profile. Known
+  demo limit: that enrollment lives in the orchestrator process and is lost on restart. The `travel` and `sim_swap`
   directives are applied only by simulators that implement the steerable ports; the audit
   gets a `demo_directive` section when one applies.
 - **`why_category`.** Reason codes map to six categories with this priority:
-  `protection_mode` (degraded, outage, floor, fraud) > `recent_change` > `new_account` >
+  `protection_mode` (degraded or unavailable signals; `FRAUD_FLAGS`, `DEVICE_EMULATOR`,
+  `DEVICE_ROOTED`, `APP_DEVICE_EMULATOR`, `APP_DEVICE_ROOTED`; `SECURITY_FLOOR_DENY`,
+  `SECURITY_FLOOR_BLOCK`) > `recent_change` > `new_account` >
   `new_device` > `new_place` > `high_value`; an unknown set falls back to
-  `protection_mode`. A binding is `new_device` unless `protection_mode` or `recent_change`
-  applies.
+  `protection_mode`. `SECURITY_FLOOR_APPLIED` is not in `protection_mode`: it is the normal
+  floor of an event type (every binding, a high-value Pix) and the other codes explain it.
+  A binding is `new_device` unless `protection_mode` or `recent_change` applies.
 - **Pix outcomes at the bank.** A step-up books only after the challenge passes; a failed
   Pix challenge is a deny (the design showed review). A review holds the amount
   (`pix_hold`) and the bank polls `/v1/decisions/{event_id}/review`: released books it,
-  denied or expired releases the hold. A held Pix cannot be cancelled yet.
+  denied or expired releases the hold. A held Pix cannot be cancelled yet. A credit request
+  whose challenge failed goes to review (`review_origin = challenge`); if the orchestrator
+  answers 404 for its review, it is final: denied with `result = not_reviewed`, nothing
+  disbursed (QA 5.3 m4).
+- **Daily Pix limit.** Checked before the decision (a fast 422), then again under the
+  customer's lock when the money moves: at booking (allow, or the hold of a review) and when
+  a step-up Pix's challenge passes. A Pix the limit no longer covers is denied with
+  `result = limit_exceeded` (QA 5.3 M2). Holds count; a released hold turned into a Pix
+  counts once.
+- **Malformed answers.** An outcome, challenge status or review status outside the contract
+  is no decision: login answers 503, a Pix or credit is denied (QA 5.3 m1).
 - **Regions.** The security center shows a state name from the geohash's nearest state
   capital (within 600 km); the geohash itself is not stored.
 - **Password attempts.** 3 failures lock the password for 15 minutes (`423 PASSWORD_LOCKED`).
+  Each attempt is counted atomically before the argon2 check, so concurrent guesses cannot
+  all get a verdict; a correct password resets the count (QA 5.3 M4).
+- **Sessions.** 10 minutes idle and an absolute lifetime of 12 hours
+  (`BANK_SESSION_MAX_HOURS`), whichever comes first (QA 5.3 m7).
+- **Demo pickers.** `GET /v1/customers` and `GET /v1/onboarding/identities` exist only in demo
+  mode (404 otherwise): the picker is a demo feature (QA 5.3 m6).
 - **Demo event log.** `bank_event_log` is written only in demo mode and shows categories,
   never reason codes.
 - **Contract.** A committed snapshot of the 5 orchestrator operations the bank calls; the

@@ -66,6 +66,17 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     `make bank-install`, `make bank-test`, `make bank-up`; CI job `bank`
 
 ### Security
+- fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device
+  credential is stored as an HMAC under `BANK_DEVICE_KEY` and cleared from pending rows once
+  they end (installs bound before are unbound and bind again); the daily Pix limit is
+  checked again under the customer's lock when the money moves, step-up Pix included
+  (`result = limit_exceeded`); a retry after a crash past the booking answers from the
+  recorded operation; password attempts are counted atomically before argon2; an outcome
+  outside the contract is no decision (503 or deny); logout replays its 204; fraud and
+  denying-floor codes rank as `protection_mode`; a challenge-originated credit review without
+  an orchestrator case ends denied (`not_reviewed`); the pickers exist only in demo mode;
+  sessions have a 12-hour absolute lifetime; an idempotency takeover refreshes its claim, and
+  a replay never hands back an ended session (`401 SESSION_EXPIRED`)
 - `app_signals.source=scenario` is refused with `422 INVALID_APP_SIGNALS` unless the consumer
   has `demo = true`, `AAO_DEMO_SCENARIOS=true` and the environment is not production (QA
   finding M1 on 5.2a: an end user could otherwise opt their events out of learning)

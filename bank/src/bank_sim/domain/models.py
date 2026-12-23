@@ -59,8 +59,9 @@ class Binding(BaseModel):
     binding_id: UUID
     customer_no: int
     install_id: UUID
-    #: SHA-256 of the 32-byte device secret; the secret itself is never stored.
-    secret_sha256: str
+    #: HMAC-SHA256 under ``BANK_DEVICE_KEY`` of the digest the app sends at login, so the
+    #: stored value is not itself a credential (QA 5.3 M1); the secret is never stored.
+    credential_hmac: str
     bound_at: datetime
     last_seen_at: datetime
     unbound_at: datetime | None = None
@@ -112,7 +113,8 @@ class Pending(BaseModel):
     #: The flow token of an action without a session (onboarding, binding), as SHA-256.
     flow_token_sha256: str | None = None
     install_id: UUID | None = None
-    secret_sha256: str | None = None
+    #: The install's credential verifier until the binding is made; cleared when it ends.
+    credential_hmac: str | None = None
     replace_binding_id: UUID | None = None
     #: Was it a demo scenario event (marker only, for the demo log).
     scenario: str | None = None
@@ -146,9 +148,13 @@ class Operation(BaseModel):
     updated_at: datetime
     why_category: WhyCategory | None = None
     review_deadline: datetime | None = None
-    #: ``released``, ``denied`` or ``expired`` once a review ended; ``insufficient_funds``
-    #: when a passed challenge found the balance short.
+    #: ``released``, ``denied`` or ``expired`` once a review ended; ``not_reviewed`` when
+    #: the orchestrator has no review case for it; ``insufficient_funds`` or
+    #: ``limit_exceeded`` when the balance or today's Pix limit no longer covered it.
     result: str | None = None
+    #: Why it is in review: ``decision`` (the orchestrator held it) or ``challenge`` (its
+    #: challenge failed and the fail-safe sends credit to review).
+    review_origin: str | None = None
 
 
 class LedgerKind(StrEnum):
@@ -224,5 +230,8 @@ class IdempotencyRecord(BaseModel):
     #: The event time of the first try, reused by a retry (the orchestrator's fingerprint
     #: covers the timestamp).
     started_at: datetime
+    #: When the current owner took the record (first try or takeover); staleness runs from
+    #: here. ``None``: the first try (``started_at``).
+    claimed_at: datetime | None = None
     status_code: int | None = None
     body: dict[str, Any] | None = None

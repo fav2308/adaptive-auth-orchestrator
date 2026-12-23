@@ -136,21 +136,26 @@ async def customer_cards(ctx: BankContext) -> list[CustomerCard]:
 
 
 async def _check_password(ctx: BankContext, handle: str, password: str) -> Customer:
-    """The customer behind a handle and password, or ``401``/``423``; counts failures."""
+    """The customer behind a handle and password, or ``401``/``423``.
+
+    The attempt is counted before the (slow) argon2 check, atomically, so concurrent guesses
+    cannot all get a verdict (QA 5.3 M4); a correct password resets the count.
+    """
     customer = await ctx.store.customer_by_handle(handle)
     now = ctx.clock()
     if customer is None:
         raise BankError(401, "INVALID_CREDENTIALS", "handle or password is wrong")
-    if customer.locked_until is not None and customer.locked_until > now:
+    limit = ctx.settings.password_lock_after
+    attempt = await ctx.store.reserve_login_attempt(
+        customer.customer_no,
+        now=now,
+        lock_after=limit,
+        locked_until=now + timedelta(minutes=ctx.settings.password_lock_minutes),
+    )
+    if attempt is None:
         raise BankError(423, "PASSWORD_LOCKED", "too many wrong passwords; try again later")
     if not ctx.password_ok(customer.password_hash, password):
-        limit = ctx.settings.password_lock_after
-        await ctx.store.record_login_failure(
-            customer.customer_no,
-            lock_after=limit,
-            locked_until=now + timedelta(minutes=ctx.settings.password_lock_minutes),
-        )
-        left = max(limit - customer.failed_logins - 1, 0)
+        left = max(limit - attempt, 0)
         if left == 0:
             raise BankError(423, "PASSWORD_LOCKED", "too many wrong passwords; try again later")
         raise BankError(
@@ -159,8 +164,7 @@ async def _check_password(ctx: BankContext, handle: str, password: str) -> Custo
             "handle or password is wrong",
             {"remaining_attempts": left},
         )
-    if customer.failed_logins or customer.locked_until is not None:
-        await ctx.store.reset_login_failures(customer.customer_no)
+    await ctx.store.reset_login_failures(customer.customer_no)
     return customer
 
 
@@ -279,7 +283,7 @@ def _customer_from(identity: Identity, now: datetime) -> Customer:
 
 
 async def complete_onboarding(
-    ctx: BankContext, call: Call, identity: Identity, install_id: UUID, secret_sha256: str
+    ctx: BankContext, call: Call, identity: Identity, install_id: UUID, credential_hmac: str
 ) -> SessionOut:
     now = ctx.clock()
     customer = _customer_from(identity, now)
@@ -287,7 +291,7 @@ async def complete_onboarding(
         binding_id=ctx.id_factory(),
         customer_no=customer.customer_no,
         install_id=install_id,
-        secret_sha256=secret_sha256,
+        credential_hmac=credential_hmac,
         bound_at=now,
         last_seen_at=now,
     )
@@ -313,7 +317,7 @@ async def complete_binding(
     call: Call,
     customer: Customer,
     install_id: UUID,
-    secret_sha256: str,
+    credential_hmac: str,
     replace: UUID | None,
 ) -> SessionOut:
     now = ctx.clock()
@@ -321,7 +325,7 @@ async def complete_binding(
         binding_id=ctx.id_factory(),
         customer_no=customer.customer_no,
         install_id=install_id,
-        secret_sha256=secret_sha256,
+        credential_hmac=credential_hmac,
         bound_at=now,
         last_seen_at=now,
     )
@@ -366,7 +370,7 @@ async def open_account(ctx: BankContext, call: Call, req: OpenAccountRequest) ->
     if await ctx.store.customer(identity.customer_no) is not None:
         raise BankError(409, "IDENTITY_HAS_ACCOUNT", "this identity already has an account")
     ctx.check_signals(req.app_signals)
-    secret = secret_digest(req.device_secret)
+    secret = ctx.credential_verifier(secret_digest(req.device_secret))
     decision = await _decide_or_fail(
         ctx,
         call,
@@ -399,7 +403,7 @@ async def open_account(ctx: BankContext, call: Call, req: OpenAccountRequest) ->
             req.app_signals,
             identity_id=identity.identity_id,
             install_id=req.install_id,
-            secret_sha256=secret,
+            credential_hmac=secret,
         )
     return _stopped(decision, why)
 
@@ -429,7 +433,7 @@ async def login(ctx: BankContext, call: Call, req: LoginRequest) -> dict[str, An
     )
     if binding is None:
         raise BankError(409, "INSTALL_NOT_BOUND", "this install is not bound: bind it first")
-    if not same_digest(binding.secret_sha256, req.device_secret_sha256):
+    if not same_digest(binding.credential_hmac, ctx.credential_verifier(req.device_secret_sha256)):
         raise BankError(401, "INVALID_DEVICE_CREDENTIAL", "the device credential is wrong")
     ctx.check_signals(req.app_signals)
     decision = await _decide_or_fail(
@@ -516,7 +520,7 @@ async def bind_install(ctx: BankContext, call: Call, req: BindRequest) -> dict[s
             {"bound_devices": [d.model_dump(mode="json") for d in devices]},
         )
     ctx.check_signals(req.app_signals)
-    secret = secret_digest(req.device_secret)
+    secret = ctx.credential_verifier(secret_digest(req.device_secret))
     decision = await _decide_or_fail(
         ctx,
         call,
@@ -556,7 +560,7 @@ async def bind_install(ctx: BankContext, call: Call, req: BindRequest) -> dict[s
             req.app_signals,
             customer_no=customer.customer_no,
             install_id=req.install_id,
-            secret_sha256=secret,
+            credential_hmac=secret,
             replace_binding_id=replace,
         )
     await record_login(

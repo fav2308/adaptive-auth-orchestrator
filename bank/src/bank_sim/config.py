@@ -47,6 +47,8 @@ class Settings(BaseSettings):
 
     # Product defaults approved in ADR-0052 (q3, q4).
     session_idle_minutes: int = Field(default=10, ge=1)
+    #: Absolute session lifetime, however active (QA 5.3 m7; open question for the PM).
+    session_max_hours: int = Field(default=12, ge=1)
     max_bound_installs: int = Field(default=2, ge=1)
     # Password attempts (design CHL-01: 3 tries), then a temporary lock (open question).
     password_lock_after: int = Field(default=3, ge=1)

@@ -49,7 +49,7 @@ async def _execute(url: str, sql: str) -> None:
 
 
 def test_migrations_apply_once_and_seed_is_idempotent(url: str) -> None:
-    assert asyncio.run(migrate(url)) == ["0001_bank.sql"]
+    assert asyncio.run(migrate(url)) == ["0001_bank.sql", "0002_qa_5_3.sql"]
     assert asyncio.run(migrate(url)) == []
     settings = settings_for_tests(database_url=url)
     assert asyncio.run(seed(settings)) == 5
@@ -88,3 +88,37 @@ def test_the_service_opens_its_postgres_store(url: str) -> None:
     with TestClient(create_app(settings_for_tests(database_url=url))) as client:
         assert len(client.get("/v1/customers").json()) == 5
         assert client.get("/v1/onboarding/identities").json()[0]["has_account"] is False
+
+
+_LEGACY_ROWS = """
+    CREATE TABLE bank_schema_migration (name text PRIMARY KEY, applied_at timestamptz NOT NULL
+        DEFAULT now());
+    INSERT INTO bank_schema_migration (name) VALUES ('0001_bank.sql');
+    INSERT INTO bank_customer (customer_no, handle, name, cpf, phone, email, account_number,
+        credit_limit_brl, created_at)
+        VALUES (1, 'x', 'X', '00000000191', '+5511', 'x@exemplo.test', 'a-1', 1, now());
+    INSERT INTO bank_binding VALUES ('00000000-0000-4000-8000-000000000001', 1,
+        '00000000-0000-4000-8000-000000000002', repeat('a', 64), now(), now(), NULL);
+    INSERT INTO bank_session VALUES (repeat('b', 64), 1,
+        '00000000-0000-4000-8000-000000000001', now(), now(), NULL);
+    INSERT INTO bank_pending (pending_id, kind, event_id, challenge_id, why_category,
+        created_at, expires_at, status, secret_sha256)
+        VALUES ('00000000-0000-4000-8000-000000000003', 'bind',
+        '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005',
+        'new_device', now(), now(), 'pending', repeat('c', 64));
+    """
+
+
+def test_0002_unbinds_installs_whose_credential_was_stored_in_clear(url: str) -> None:
+    from bank_sim.infra.migrate import migrations
+
+    first = dict(migrations())["0001_bank.sql"]
+    asyncio.run(_execute(url, first))
+    asyncio.run(_execute(url, _LEGACY_ROWS))
+    assert asyncio.run(migrate(url)) == ["0002_qa_5_3.sql"]
+    binding = asyncio.run(_fetch(url, "SELECT credential_hmac, unbound_at FROM bank_binding"))
+    assert binding[0]["unbound_at"] is not None
+    session = asyncio.run(_fetch(url, "SELECT revoked_at FROM bank_session"))
+    assert session[0]["revoked_at"] is not None
+    pending = asyncio.run(_fetch(url, "SELECT status, credential_hmac FROM bank_pending"))
+    assert (pending[0]["status"], pending[0]["credential_hmac"]) == ("failed", None)

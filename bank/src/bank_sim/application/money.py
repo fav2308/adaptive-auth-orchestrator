@@ -6,6 +6,7 @@ ends. If the orchestrator cannot be reached, a Pix is denied and nothing is cont
 never queued and never allowed (§5, q1).
 """
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -22,7 +23,6 @@ from bank_sim.application.core import (
     rejected,
 )
 from bank_sim.application.outcomes import (
-    STATUS_OF,
     ActionResult,
     Status,
     challenge_from_decision,
@@ -55,6 +55,7 @@ from bank_sim.domain.pix import (
     Recipient,
     check_limits,
     local_midnight,
+    period_at,
     recipient_for,
 )
 from bank_sim.domain.why import WhyCategory, why_category
@@ -63,7 +64,12 @@ from bank_sim.ports.orchestrator import (
     OrchestratorRejectedError,
     OrchestratorUnavailableError,
 )
-from bank_sim.ports.store import InsufficientFundsError
+from bank_sim.ports.store import (
+    ConflictError,
+    DailyLimit,
+    DailyLimitExceededError,
+    InsufficientFundsError,
+)
 
 _STRICT = ConfigDict(extra="forbid")
 PixKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=77)]
@@ -134,6 +140,49 @@ async def _decision_or_none(
         return None
 
 
+#: What the app shows for an operation's status.
+_SHOWN: dict[OperationStatus, Status] = {
+    OperationStatus.COMPLETED: Status.COMPLETED,
+    OperationStatus.AWAITING_CHALLENGE: Status.CHALLENGE_REQUIRED,
+    OperationStatus.DENIED: Status.DENIED,
+    OperationStatus.IN_REVIEW: Status.IN_REVIEW,
+}
+
+
+def daily_limit_at(ctx: BankContext, at: datetime) -> DailyLimit:
+    """Today's Pix limit (Brasília day) for the period ``at`` falls in."""
+    period = pix_limits(ctx).for_period(period_at(at))
+    return DailyLimit(since=local_midnight(at), max_brl=period.per_day_brl)
+
+
+async def _record(
+    ctx: BankContext,
+    operation: Operation,
+    entries: list[LedgerEntry],
+    *,
+    require_funds: bool,
+    daily_limit: DailyLimit | None,
+) -> Operation:
+    """Record the operation; one the balance or today's limit no longer covers is denied.
+    A retry after a crash past this point finds the operation already there (QA 5.3 M3)."""
+    try:
+        await ctx.store.create_operation(
+            operation, entries, require_funds=require_funds, daily_limit=daily_limit
+        )
+        return operation
+    except ConflictError:
+        existing = await ctx.store.operation_by_event(operation.event_id)
+        if existing is None:  # pragma: no cover - the conflict is on the event id
+            raise
+        return existing
+    except InsufficientFundsError:
+        result = "insufficient_funds"
+    except DailyLimitExceededError:
+        result = "limit_exceeded"
+    denied = operation.model_copy(update={"status": OperationStatus.DENIED, "result": result})
+    return await _record(ctx, denied, [], require_funds=False, daily_limit=None)
+
+
 async def _book(
     ctx: BankContext,
     call: Call,
@@ -144,50 +193,52 @@ async def _book(
     decision: Decision | None,
     signals: AppSignals | None,
 ) -> dict[str, Any]:
-    """Record the operation the decision allows, and answer the app."""
+    """Record the operation the decision allows, and answer the app from what is recorded."""
     customer_no = auth.customer.customer_no
     now = ctx.clock()
-    op_id = ctx.id_factory()
     outcome = decision.outcome if decision is not None else "deny"
     why = (
         why_category(decision.reason_codes) if decision is not None else WhyCategory.PROTECTION_MODE
     )
     shown_why = None if outcome == "allow" else why
     is_pix = kind is OperationKind.PIX
-    status, entries, require_funds = OperationStatus.DENIED, [], False
     deadline = decision.review_deadline if decision is not None else None
-    if outcome == "allow":
-        status, require_funds = OperationStatus.COMPLETED, is_pix
-        entry = LedgerKind.PIX_OUT if is_pix else LedgerKind.CREDIT_DISBURSEMENT
-        entries = [_entry(ctx, customer_no, entry, -amount if is_pix else amount, op_id)]
-    elif outcome == "step_up":
-        status = OperationStatus.AWAITING_CHALLENGE
-    elif outcome == "manual_review":
-        status = OperationStatus.IN_REVIEW
-        if is_pix:
-            # Reserved from the balance while the review runs (design Q-P2).
-            entries = [_entry(ctx, customer_no, LedgerKind.PIX_HOLD, -amount, op_id)]
-            require_funds = True
-    operation = Operation(
-        operation_id=op_id,
-        customer_no=customer_no,
-        kind=kind,
-        event_id=call.event_id,
-        amount_brl=amount,
-        details=details,
-        status=status,
-        created_at=now,
-        updated_at=now,
-        why_category=shown_why,
-        review_deadline=deadline,
-    )
-    try:
-        await ctx.store.create_operation(operation, entries, require_funds=require_funds)
-    except InsufficientFundsError:
-        operation = operation.model_copy(
-            update={"status": OperationStatus.DENIED, "result": "insufficient_funds"}
+    operation = await ctx.store.operation_by_event(call.event_id)
+    if operation is None:
+        op_id = ctx.id_factory()
+        status, entries, require_funds = OperationStatus.DENIED, [], False
+        if outcome == "allow":
+            status, require_funds = OperationStatus.COMPLETED, is_pix
+            entry = LedgerKind.PIX_OUT if is_pix else LedgerKind.CREDIT_DISBURSEMENT
+            entries = [_entry(ctx, customer_no, entry, -amount if is_pix else amount, op_id)]
+        elif outcome == "step_up":
+            status = OperationStatus.AWAITING_CHALLENGE
+        elif outcome == "manual_review":
+            status = OperationStatus.IN_REVIEW
+            if is_pix:
+                # Reserved from the balance while the review runs (design Q-P2).
+                entries = [_entry(ctx, customer_no, LedgerKind.PIX_HOLD, -amount, op_id)]
+                require_funds = True
+        operation = await _record(
+            ctx,
+            Operation(
+                operation_id=op_id,
+                customer_no=customer_no,
+                kind=kind,
+                event_id=call.event_id,
+                amount_brl=amount,
+                details=details,
+                status=status,
+                created_at=now,
+                updated_at=now,
+                why_category=shown_why,
+                review_deadline=deadline,
+                review_origin="decision" if status is OperationStatus.IN_REVIEW else None,
+            ),
+            entries,
+            require_funds=require_funds,
+            daily_limit=daily_limit_at(ctx, now) if is_pix and entries else None,
         )
-        await ctx.store.create_operation(operation, [], require_funds=False)
     await log_event(
         ctx,
         call.event_id,
@@ -200,26 +251,31 @@ async def _book(
         review_deadline=deadline,
     )
     result = ActionResult(
-        status=STATUS_OF[outcome] if operation.result is None else Status.DENIED,
+        status=_SHOWN[operation.status],
         why_category=shown_why,
         operation=operation_out(operation),
     )
-    if decision is not None and outcome == "step_up":
+    if (
+        decision is not None
+        and decision.outcome == "step_up"
+        and operation.status is OperationStatus.AWAITING_CHALLENGE
+    ):
         challenge = challenge_from_decision(ctx, decision, why)
-        await ctx.store.create_pending(
-            Pending(
-                pending_id=ctx.id_factory(),
-                kind=PendingKind.PIX if is_pix else PendingKind.CREDIT,
-                event_id=decision.event_id,
-                challenge_id=challenge.challenge_id,
-                why_category=why,
-                created_at=now,
-                expires_at=challenge.expires_at,
-                customer_no=customer_no,
-                operation_id=op_id,
-                scenario=signals.scenario.value if signals and signals.scenario else None,
+        if await ctx.store.pending_by_challenge(challenge.challenge_id) is None:
+            await ctx.store.create_pending(
+                Pending(
+                    pending_id=ctx.id_factory(),
+                    kind=PendingKind.PIX if is_pix else PendingKind.CREDIT,
+                    event_id=decision.event_id,
+                    challenge_id=challenge.challenge_id,
+                    why_category=why,
+                    created_at=now,
+                    expires_at=challenge.expires_at,
+                    customer_no=customer_no,
+                    operation_id=operation.operation_id,
+                    scenario=signals.scenario.value if signals and signals.scenario else None,
+                )
             )
-        )
         result.challenge = challenge
     return dump(result)
 
@@ -340,7 +396,8 @@ async def request_credit(
 
 
 async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation | None:
-    """A passed challenge: book the Pix (if the balance still covers it) or the loan."""
+    """A passed challenge: book the Pix (if the balance and today's limit still cover it,
+    checked under the customer's lock, QA 5.3 M2) or the loan."""
     op = await ctx.store.operation(operation_id)
     if op is None:  # pragma: no cover - a pending action always has its operation
         return None
@@ -349,7 +406,9 @@ async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation 
     entry = _entry(
         ctx, op.customer_no, kind, -op.amount_brl if is_pix else op.amount_brl, op.operation_id
     )
-    changes = {"status": OperationStatus.COMPLETED, "updated_at": ctx.clock()}
+    now = ctx.clock()
+    changes: dict[str, Any] = {"status": OperationStatus.COMPLETED, "updated_at": now}
+    result: str | None = None
     try:
         done = await ctx.store.transition_operation(
             op.operation_id,
@@ -357,13 +416,14 @@ async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation 
             changes,
             [entry],
             require_funds=is_pix,
+            daily_limit=daily_limit_at(ctx, now) if is_pix else None,
         )
     except InsufficientFundsError:
-        changes = {
-            "status": OperationStatus.DENIED,
-            "result": "insufficient_funds",
-            "updated_at": ctx.clock(),
-        }
+        result = "insufficient_funds"
+    except DailyLimitExceededError:
+        result = "limit_exceeded"
+    if result is not None:
+        changes = {"status": OperationStatus.DENIED, "result": result, "updated_at": now}
         done = await ctx.store.transition_operation(
             op.operation_id, OperationStatus.AWAITING_CHALLENGE, changes, [], require_funds=False
         )
@@ -373,7 +433,9 @@ async def complete_operation(ctx: BankContext, operation_id: UUID) -> Operation 
 async def stop_operation(ctx: BankContext, operation_id: UUID, *, review: bool) -> Operation | None:
     """A failed or expired challenge: denied, or in review for credit (the fail-safe)."""
     status = OperationStatus.IN_REVIEW if review else OperationStatus.DENIED
-    changes = {"status": status, "updated_at": ctx.clock()}
+    changes: dict[str, Any] = {"status": status, "updated_at": ctx.clock()}
+    if review:
+        changes["review_origin"] = "challenge"
     done = await ctx.store.transition_operation(
         operation_id, OperationStatus.AWAITING_CHALLENGE, changes, [], require_funds=False
     )
@@ -391,6 +453,19 @@ async def refresh_operation(ctx: BankContext, auth: Authenticated, operation_id:
         review = await ctx.orchestrator.review(op.event_id)
     except (OrchestratorUnavailableError, OrchestratorRejectedError):
         return op  # the review goes on; the app shows the last known state
+    if review is None and op.review_origin == "challenge":
+        # No review case at the orchestrator for this event (QA 5.3 m4): it went to review
+        # here after a failed challenge, so there is nothing to wait for. Final: denied,
+        # nothing disbursed (only credit can get here; a Pix challenge failure is a deny).
+        changes_none: dict[str, Any] = {
+            "status": OperationStatus.DENIED,
+            "result": "not_reviewed",
+            "updated_at": ctx.clock(),
+        }
+        done = await ctx.store.transition_operation(
+            op.operation_id, OperationStatus.IN_REVIEW, changes_none, [], require_funds=False
+        )
+        return done or await ctx.store.operation(operation_id) or op
     if review is None or review.status == "pending":
         return op
     is_pix = op.kind is OperationKind.PIX

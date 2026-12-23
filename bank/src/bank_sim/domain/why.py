@@ -42,9 +42,25 @@ _DEGRADED = frozenset(
     }
 )
 
+#: Strong fraud signals and a floor that denies or blocks: never named, and they outrank the
+#: other categories (QA 5.3 m3). ``SECURITY_FLOOR_APPLIED`` is not here: it is the normal
+#: assurance floor of an event type (every binding, a high-value Pix), so the other codes
+#: explain it better.
+_PROTECTION = frozenset(
+    {
+        "FRAUD_FLAGS",
+        "DEVICE_EMULATOR",
+        "DEVICE_ROOTED",
+        "APP_DEVICE_EMULATOR",
+        "APP_DEVICE_ROOTED",
+        "SECURITY_FLOOR_DENY",
+        "SECURITY_FLOOR_BLOCK",
+    }
+)
+
 CODES: Mapping[WhyCategory, frozenset[str]] = MappingProxyType(
     {
-        WhyCategory.PROTECTION_MODE: _DEGRADED,
+        WhyCategory.PROTECTION_MODE: _DEGRADED | _PROTECTION,
         WhyCategory.RECENT_CHANGE: frozenset(
             {
                 "SIM_CHANGED_RECENTLY",

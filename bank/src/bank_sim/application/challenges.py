@@ -37,7 +37,14 @@ from bank_sim.application.outcomes import (
     operation_out,
 )
 from bank_sim.domain.ids import same_digest, sha256_hex
-from bank_sim.domain.models import LoginResult, Operation, Pending, PendingKind, PendingStatus
+from bank_sim.domain.models import (
+    LoginResult,
+    Operation,
+    OperationStatus,
+    Pending,
+    PendingKind,
+    PendingStatus,
+)
 from bank_sim.ports.orchestrator import (
     ChallengeView,
     OrchestratorRejectedError,
@@ -163,21 +170,21 @@ async def _finish(
     operation: Operation | None = None
     if pending.kind is PendingKind.ONBOARDING:
         identity = await ctx.store.identity(pending.identity_id or "")
-        if identity is None or pending.install_id is None or pending.secret_sha256 is None:
+        if identity is None or pending.install_id is None or pending.credential_hmac is None:
             raise BankError(409, "CHALLENGE_CLOSED", "the action can no longer be finished")
         session = await complete_onboarding(
-            ctx, call, identity, pending.install_id, pending.secret_sha256
+            ctx, call, identity, pending.install_id, pending.credential_hmac
         )
     elif pending.kind is PendingKind.BIND:
         customer = await _customer(ctx, pending)
-        if pending.install_id is None or pending.secret_sha256 is None:  # pragma: no cover
+        if pending.install_id is None or pending.credential_hmac is None:  # pragma: no cover
             raise BankError(409, "CHALLENGE_CLOSED", "the action can no longer be finished")
         session = await complete_binding(
             ctx,
             call,
             customer,
             pending.install_id,
-            pending.secret_sha256,
+            pending.credential_hmac,
             pending.replace_binding_id,
         )
         await record_login(
@@ -205,7 +212,7 @@ async def _finish(
     elif pending.operation_id is not None:
         operation = await complete_operation(ctx, pending.operation_id)
     await ctx.store.finish_pending(pending.pending_id, PendingStatus.COMPLETED)
-    if operation is not None and operation.result == "insufficient_funds":
+    if operation is not None and operation.status is OperationStatus.DENIED:
         return ActionResult(
             status=Status.DENIED, challenge=challenge, operation=operation_out(operation)
         )

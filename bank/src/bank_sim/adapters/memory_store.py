@@ -15,7 +15,6 @@ from bank_sim.domain.models import (
     IdempotencyState,
     Identity,
     LedgerEntry,
-    LedgerKind,
     LoginRecord,
     Operation,
     OperationStatus,
@@ -23,9 +22,13 @@ from bank_sim.domain.models import (
     PendingStatus,
     Session,
 )
-from bank_sim.ports.store import ConflictError, InsufficientFundsError
-
-_PIX_OUT = frozenset({LedgerKind.PIX_OUT, LedgerKind.PIX_HOLD})
+from bank_sim.ports.store import (
+    ConflictError,
+    DailyLimit,
+    DailyLimitExceededError,
+    InsufficientFundsError,
+    pix_outgoing,
+)
 
 
 def _newest_first[T](items: list[T], when: Callable[[T], datetime]) -> list[T]:
@@ -84,16 +87,22 @@ class MemoryStore:
             )
             return True
 
-    async def record_login_failure(
-        self, customer_no: int, *, lock_after: int, locked_until: datetime
-    ) -> None:
+    async def reserve_login_attempt(
+        self, customer_no: int, *, now: datetime, lock_after: int, locked_until: datetime
+    ) -> int | None:
         async with self._lock:
             customer = self._customers[customer_no]
-            failures = customer.failed_logins + 1
-            update: dict[str, Any] = {"failed_logins": failures}
-            if failures >= lock_after:
-                update = {"failed_logins": 0, "locked_until": locked_until}
-            self._customers[customer_no] = customer.model_copy(update=update)
+            if customer.locked_until is not None and customer.locked_until > now:
+                return None
+            expired = customer.locked_until is not None
+            attempt = (0 if expired else customer.failed_logins) + 1
+            self._customers[customer_no] = customer.model_copy(
+                update={
+                    "failed_logins": attempt,
+                    "locked_until": locked_until if attempt >= lock_after else None,
+                }
+            )
+            return attempt
 
     async def reset_login_failures(self, customer_no: int) -> None:
         async with self._lock:
@@ -185,7 +194,9 @@ class MemoryStore:
             pending = self._pending[pending_id]
             if pending.status is not PendingStatus.PENDING:
                 return False
-            self._pending[pending_id] = pending.model_copy(update={"status": status})
+            self._pending[pending_id] = pending.model_copy(
+                update={"status": status, "credential_hmac": None}
+            )
             return True
 
     # Operations and the ledger
@@ -194,16 +205,36 @@ class MemoryStore:
         if after < 0:
             raise InsufficientFundsError
 
+    def _check_limit(
+        self, customer_no: int, entries: Sequence[LedgerEntry], limit: DailyLimit | None
+    ) -> None:
+        if limit is None:
+            return
+        spent = pix_outgoing(
+            e for e in self._ledger if e.customer_no == customer_no and e.created_at >= limit.since
+        )
+        if spent + pix_outgoing(entries) > limit.max_brl:
+            raise DailyLimitExceededError
+
     async def create_operation(
-        self, operation: Operation, entries: Sequence[LedgerEntry], *, require_funds: bool
+        self,
+        operation: Operation,
+        entries: Sequence[LedgerEntry],
+        *,
+        require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> None:
         async with self._lock:
             if any(o.event_id == operation.event_id for o in self._operations.values()):
                 raise ConflictError("event id already used")
             if require_funds:
                 self._check_funds(operation.customer_no, entries)
+            self._check_limit(operation.customer_no, entries, daily_limit)
             self._operations[operation.operation_id] = operation
             self._ledger.extend(entries)
+
+    async def operation_by_event(self, event_id: UUID) -> Operation | None:
+        return next((o for o in self._operations.values() if o.event_id == event_id), None)
 
     async def transition_operation(
         self,
@@ -213,6 +244,7 @@ class MemoryStore:
         entries: Sequence[LedgerEntry],
         *,
         require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> Operation | None:
         async with self._lock:
             operation = self._operations[operation_id]
@@ -220,6 +252,7 @@ class MemoryStore:
                 return None
             if require_funds:
                 self._check_funds(operation.customer_no, entries)
+            self._check_limit(operation.customer_no, entries, daily_limit)
             updated = operation.model_copy(update=changes)
             self._operations[operation_id] = updated
             self._ledger.extend(entries)
@@ -243,26 +276,9 @@ class MemoryStore:
         return list(reversed(found))[:limit]
 
     async def pix_out_since(self, customer_no: int, since: datetime) -> Decimal:
-        out = sum(
-            (
-                -e.amount_brl
-                for e in self._ledger
-                if e.customer_no == customer_no and e.kind in _PIX_OUT and e.created_at >= since
-            ),
-            Decimal(0),
+        return pix_outgoing(
+            e for e in self._ledger if e.customer_no == customer_no and e.created_at >= since
         )
-        # A hold released later was not spent; one turned into a Pix is counted once.
-        back = sum(
-            (
-                e.amount_brl
-                for e in self._ledger
-                if e.customer_no == customer_no
-                and e.kind is LedgerKind.PIX_HOLD_RELEASE
-                and e.created_at >= since
-            ),
-            Decimal(0),
-        )
-        return out - back
 
     # Facts
     async def add_login_record(self, record: LoginRecord) -> None:
@@ -298,13 +314,16 @@ class MemoryStore:
                 )
                 self._idem[(scope, key)] = record
                 return record, True
-            stale = existing.state is IdempotencyState.IN_PROGRESS and now - existing.started_at > (
+            claimed = existing.claimed_at or existing.started_at
+            stale = existing.state is IdempotencyState.IN_PROGRESS and now - claimed > (
                 timedelta(seconds=stale_after_s)
             )
             if existing.fingerprint == fingerprint and (
                 existing.state is IdempotencyState.ABORTED or stale
             ):
-                taken = existing.model_copy(update={"state": IdempotencyState.IN_PROGRESS})
+                taken = existing.model_copy(
+                    update={"state": IdempotencyState.IN_PROGRESS, "claimed_at": now}
+                )
                 self._idem[(scope, key)] = taken
                 return taken, True
             return existing, False

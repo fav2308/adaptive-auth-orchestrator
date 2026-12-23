@@ -2,10 +2,16 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
+
+#: The orchestrator's outcomes (FR-4). Anything else does not fit the contract: the adapter
+#: answers ``OrchestratorUnavailableError`` (deny or 503), never a 500 (QA 5.3 m1).
+Outcome = Literal["allow", "step_up", "deny", "manual_review"]
+ChallengeState = Literal["pending", "passed", "failed", "expired"]
+ReviewState = Literal["pending", "released", "denied", "expired"]
 
 
 class OrchestratorUnavailableError(Exception):
@@ -51,7 +57,7 @@ class Decision(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     event_id: UUID
-    outcome: str
+    outcome: Outcome
     policy_version: str | None = None
     selected_factor: str | None = None
     reason_codes: list[str] = []
@@ -65,8 +71,8 @@ class ChallengeView(BaseModel):
 
     challenge_id: UUID
     event_id: UUID
-    status: str
-    final_outcome: str | None = None
+    status: ChallengeState
+    final_outcome: Outcome | None = None
     active_factor: str
     dispatched: bool
     remaining_attempts: int
@@ -77,7 +83,7 @@ class ChallengeView(BaseModel):
 class ReviewStatus(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    status: str
+    status: ReviewState
     review_deadline: datetime | None = None
 
 

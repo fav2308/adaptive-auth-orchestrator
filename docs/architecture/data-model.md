@@ -125,7 +125,9 @@ Since step 5.3 the `travel` and `sim_swap` scenarios also steer the simulators (
 mismatch; SIM: changed 1 day ago), only under the same guard, only to add risk, and never through
 a real adapter. The simulators pin profiles for the bank's pseudonymous ids by longest prefix:
 `bank-dev-*` a clean, 400-day-old device; `bank-cust-*` no SIM change; `bank-cust-5` a 10-day-old
-account; `bank-cust-101`..`120` (onboarding) no enrolled face.
+account; `bank-cust-101`..`120` (onboarding) no enrolled face until their bureau selfie passes
+(the simulator's in-process enrollment, lost on restart). The profiles match the id alone, so they
+apply to any consumer that sends such an id.
 
 ## Simulated bank database (Phase 5, ADR-0052)
 
@@ -135,15 +137,15 @@ orchestrator. SYNTHETIC data only.
 
 | Table | Content | Append-only |
 |---|---|---|
-| `bank_customer` | `customer_no`, `handle`, name, synthetic CPF, phone, e-mail, `account_number`, argon2id `password_hash` (`NULL` until set after onboarding), `credit_limit_brl`, `identity_id` (onboarded customers), `created_at`, `failed_logins`, `locked_until` | no (password, lock) |
-| `bank_binding` | `binding_id`, `customer_no`, `install_id`, `secret_sha256` (digest of the device credential), `bound_at`, `last_seen_at`, `unbound_at`; one active binding per install | no (`unbound_at`, `last_seen_at`) |
-| `bank_session` | `token_sha256` (never the token), `customer_no`, `binding_id`, `created_at`, `last_seen_at`, `revoked_at` | no |
-| `bank_pending` | an action waiting for a challenge: kind, `event_id`, `challenge_id`, `why_category`, expiry, status, the customer, identity, operation or binding it finishes, `flow_token_sha256` | no (status) |
-| `bank_operation` | Pix and credit: kind, `event_id`, `amount_brl` (`numeric(12,2)`), details, status, `why_category`, `review_deadline`, result | no (status) |
+| `bank_customer` | `customer_no`, `handle`, name, synthetic CPF, phone, e-mail, `account_number`, argon2id `password_hash` (`NULL` until set after onboarding), `credit_limit_brl`, `identity_id` (onboarded customers), `created_at`, `failed_logins` (counted before each check), `locked_until` | no (password, lock) |
+| `bank_binding` | `binding_id`, `customer_no`, `install_id`, `credential_hmac` (HMAC under `BANK_DEVICE_KEY` of the digest the app sends at login, never that digest; `0002`), `bound_at`, `last_seen_at`, `unbound_at`; one active binding per install | no (`unbound_at`, `last_seen_at`) |
+| `bank_session` | `token_sha256` (never the token), `customer_no`, `binding_id`, `created_at` (12 h absolute lifetime), `last_seen_at` (10 min idle), `revoked_at` | no |
+| `bank_pending` | an action waiting for a challenge: kind, `event_id`, `challenge_id`, `why_category`, expiry, status, the customer, identity, operation or binding it finishes, `flow_token_sha256`, `credential_hmac` (cleared when the action ends) | no (status) |
+| `bank_operation` | Pix and credit: kind, `event_id` (unique; a retry answers from it), `amount_brl` (`numeric(12,2)`), details, status, `why_category`, `review_deadline`, result (`released`, `denied`, `expired`, `not_reviewed`, `insufficient_funds`, `limit_exceeded`), `review_origin` (`decision`/`challenge`; `0002`) | no (status) |
 | `bank_ledger_entry` | `seq`, `entry_id`, `customer_no`, kind (`opening_credit`, `pix_out`, `pix_hold`, `pix_hold_release`, `credit_disbursement`), signed `amount_brl`, `created_at`, `operation_id`; the balance is their sum | yes (trigger) |
 | `bank_login_record` | `seq`, `record_id`, `customer_no`, `occurred_at`, result (`ok`, `confirmed`, `blocked`), `binding_id`, factor, state-level `region` (from the geohash, which is not kept) | yes (trigger) |
 | `bank_event_log` | demo only: `event_id`, use case, outcome, amount, `why_category`, review deadline, scenario | yes (trigger) |
-| `bank_idempotency` | (scope, key): HMAC fingerprint of the request, state, `started_at`, the recorded answer (tokens are re-derived on replay, never stored) | no |
+| `bank_idempotency` | (scope, key): HMAC fingerprint of the request, state, `started_at` (the event time, kept on takeover), `claimed_at` (current owner, staleness runs from it; `0002`), the recorded answer (tokens are re-derived on replay, never stored) | no |
 
 The onboarding identity pool (20 SYNTHETIC identities) is code, not a table. The app signals are
 validated and forwarded, never stored by the bank.

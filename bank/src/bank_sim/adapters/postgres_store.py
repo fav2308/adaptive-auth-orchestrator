@@ -48,7 +48,13 @@ from bank_sim.domain.models import (
     Session,
 )
 from bank_sim.domain.synthetic import IDENTITY_POOL
-from bank_sim.ports.store import ConflictError, InsufficientFundsError
+from bank_sim.ports.store import (
+    ConflictError,
+    DailyLimit,
+    DailyLimitExceededError,
+    InsufficientFundsError,
+    pix_outgoing,
+)
 
 _TS = DateTime(timezone=True)
 _MONEY = Numeric(12, 2)
@@ -77,7 +83,7 @@ binding_t = Table(
     Column("binding_id", PgUUID(as_uuid=True), primary_key=True),
     Column("customer_no", Integer),
     Column("install_id", PgUUID(as_uuid=True)),
-    Column("secret_sha256", String(64)),
+    Column("credential_hmac", String(64)),
     Column("bound_at", _TS),
     Column("last_seen_at", _TS),
     Column("unbound_at", _TS),
@@ -107,6 +113,7 @@ operation_t = Table(
     Column("why_category", Text),
     Column("review_deadline", _TS),
     Column("result", Text),
+    Column("review_origin", Text),
 )
 pending_t = Table(
     "bank_pending",
@@ -125,7 +132,7 @@ pending_t = Table(
     Column("binding_id", PgUUID(as_uuid=True)),
     Column("flow_token_sha256", String(64)),
     Column("install_id", PgUUID(as_uuid=True)),
-    Column("secret_sha256", String(64)),
+    Column("credential_hmac", String(64)),
     Column("replace_binding_id", PgUUID(as_uuid=True)),
     Column("scenario", Text),
 )
@@ -174,11 +181,10 @@ idem_t = Table(
     Column("fingerprint", String(64)),
     Column("state", Text),
     Column("started_at", _TS),
+    Column("claimed_at", _TS),
     Column("status_code", Integer),
     Column("body", JSONB),
 )
-
-_PIX_OUT = (LedgerKind.PIX_OUT.value, LedgerKind.PIX_HOLD.value)
 
 
 def async_url(url: str) -> str:
@@ -252,23 +258,29 @@ class PostgresStore:
             )
         return bool(result.rowcount)
 
-    async def record_login_failure(
-        self, customer_no: int, *, lock_after: int, locked_until: datetime
-    ) -> None:
+    async def reserve_login_attempt(
+        self, customer_no: int, *, now: datetime, lock_after: int, locked_until: datetime
+    ) -> int | None:
         async with self._engine.begin() as conn:
-            failures = (
+            row = (
                 await conn.execute(
-                    select(customer_t.c.failed_logins)
+                    select(customer_t.c.failed_logins, customer_t.c.locked_until)
                     .where(customer_t.c.customer_no == customer_no)
                     .with_for_update()
                 )
-            ).scalar_one() + 1
-            values: dict[str, Any] = {"failed_logins": failures}
-            if failures >= lock_after:
-                values = {"failed_logins": 0, "locked_until": locked_until}
+            ).one()
+            if row.locked_until is not None and row.locked_until > now:
+                return None
+            attempt = (0 if row.locked_until is not None else row.failed_logins) + 1
             await conn.execute(
-                update(customer_t).where(customer_t.c.customer_no == customer_no).values(**values)
+                update(customer_t)
+                .where(customer_t.c.customer_no == customer_no)
+                .values(
+                    failed_logins=attempt,
+                    locked_until=locked_until if attempt >= lock_after else None,
+                )
             )
+            return int(attempt)
 
     async def reset_login_failures(self, customer_no: int) -> None:
         async with self._engine.begin() as conn:
@@ -421,7 +433,7 @@ class PostgresStore:
                     pending_t.c.pending_id == pending_id,
                     pending_t.c.status == PendingStatus.PENDING.value,
                 )
-                .values(status=status.value)
+                .values(status=status.value, credential_hmac=None)
             )
         return bool(result.rowcount)
 
@@ -451,18 +463,29 @@ class PostgresStore:
         customer_no: int,
         entries: Sequence[LedgerEntry],
         require_funds: bool,
+        daily_limit: DailyLimit | None,
     ) -> None:
+        """Under the customer's lock: check the balance and today's Pix, then append."""
         if require_funds:
             after = await self._balance_in(conn, customer_no) + sum(
                 (e.amount_brl for e in entries), Decimal(0)
             )
             if after < 0:
                 raise InsufficientFundsError
+        if daily_limit is not None:
+            spent = await self._pix_out_in(conn, customer_no, daily_limit.since)
+            if spent + pix_outgoing(entries) > daily_limit.max_brl:
+                raise DailyLimitExceededError
         for entry in entries:
             await conn.execute(insert(ledger_t).values(**_ledger_values(entry)))
 
     async def create_operation(
-        self, operation: Operation, entries: Sequence[LedgerEntry], *, require_funds: bool
+        self,
+        operation: Operation,
+        entries: Sequence[LedgerEntry],
+        *,
+        require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> None:
         try:
             async with self._engine.begin() as conn:
@@ -470,9 +493,16 @@ class PostgresStore:
                 await conn.execute(
                     insert(operation_t).values(**operation.model_dump(mode="python"))
                 )
-                await self._append(conn, operation.customer_no, entries, require_funds)
+                await self._append(conn, operation.customer_no, entries, require_funds, daily_limit)
         except IntegrityError:
             raise ConflictError("event id already used") from None
+
+    async def operation_by_event(self, event_id: UUID) -> Operation | None:
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(select(operation_t).where(operation_t.c.event_id == event_id))
+            ).first()
+        return Operation.model_validate(_row(row)) if row else None
 
     async def transition_operation(
         self,
@@ -482,6 +512,7 @@ class PostgresStore:
         entries: Sequence[LedgerEntry],
         *,
         require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> Operation | None:
         async with self._engine.begin() as conn:
             row = (
@@ -494,7 +525,7 @@ class PostgresStore:
             if row is None or row.status != expected.value:
                 return None
             await self._lock_customer(conn, row.customer_no)
-            await self._append(conn, row.customer_no, entries, require_funds)
+            await self._append(conn, row.customer_no, entries, require_funds, daily_limit)
             values = {k: (v.value if hasattr(v, "value") else v) for k, v in changes.items()}
             updated = (
                 await conn.execute(
@@ -542,16 +573,20 @@ class PostgresStore:
             for r in rows
         ]
 
+    @staticmethod
+    async def _pix_out_in(conn: AsyncConnection, customer_no: int, since: datetime) -> Decimal:
+        rows = await conn.execute(
+            select(ledger_t.c.kind, func.sum(ledger_t.c.amount_brl))
+            .where(ledger_t.c.customer_no == customer_no, ledger_t.c.created_at >= since)
+            .group_by(ledger_t.c.kind)
+        )
+        sums = {LedgerKind(kind): Decimal(total) for kind, total in rows}
+        out = -sums.get(LedgerKind.PIX_OUT, Decimal(0)) - sums.get(LedgerKind.PIX_HOLD, Decimal(0))
+        return out - sums.get(LedgerKind.PIX_HOLD_RELEASE, Decimal(0))
+
     async def pix_out_since(self, customer_no: int, since: datetime) -> Decimal:
         async with self._engine.connect() as conn:
-            rows = await conn.execute(
-                select(ledger_t.c.kind, func.sum(ledger_t.c.amount_brl))
-                .where(ledger_t.c.customer_no == customer_no, ledger_t.c.created_at >= since)
-                .group_by(ledger_t.c.kind)
-            )
-            sums = {kind: Decimal(total) for kind, total in rows}
-        out = -sum((sums.get(k, Decimal(0)) for k in _PIX_OUT), Decimal(0))
-        return out - sums.get(LedgerKind.PIX_HOLD_RELEASE.value, Decimal(0))
+            return await self._pix_out_in(conn, customer_no, since)
 
     # Facts
     async def add_login_record(self, record: LoginRecord) -> None:
@@ -610,16 +645,20 @@ class PostgresStore:
             record = IdempotencyRecord.model_validate(_row(row))
             if inserted:
                 return record, True
+            claimed = record.claimed_at or record.started_at
             stale = record.state is IdempotencyState.IN_PROGRESS and (
-                now - record.started_at > timedelta(seconds=stale_after_s)
+                now - claimed > timedelta(seconds=stale_after_s)
             )
             if record.fingerprint == fingerprint and (
                 record.state is IdempotencyState.ABORTED or stale
             ):
                 await conn.execute(
-                    update(idem_t).where(where).values(state=IdempotencyState.IN_PROGRESS.value)
+                    update(idem_t)
+                    .where(where)
+                    .values(state=IdempotencyState.IN_PROGRESS.value, claimed_at=now)
                 )
-                return record.model_copy(update={"state": IdempotencyState.IN_PROGRESS}), True
+                taken = {"state": IdempotencyState.IN_PROGRESS, "claimed_at": now}
+                return record.model_copy(update=taken), True
             return record, False
 
     async def idempotency_finish(

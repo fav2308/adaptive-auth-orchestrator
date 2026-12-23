@@ -1,6 +1,7 @@
 """The bank's store. Facts (ledger, login records, demo log) are append-only."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -13,6 +14,7 @@ from bank_sim.domain.models import (
     IdempotencyRecord,
     Identity,
     LedgerEntry,
+    LedgerKind,
     LoginRecord,
     Operation,
     OperationStatus,
@@ -30,6 +32,32 @@ class ConflictError(Exception):
     """A unique fact already exists (an identity already has an account, an event id...)."""
 
 
+class DailyLimitExceededError(Exception):
+    """The ledger entries would take today's outgoing Pix above the limit; nothing written."""
+
+
+@dataclass(frozen=True)
+class DailyLimit:
+    """Checked under the customer's lock with the entries it guards (QA 5.3 M2)."""
+
+    since: datetime
+    max_brl: Decimal
+
+
+_PIX_OUT_KINDS = frozenset({LedgerKind.PIX_OUT, LedgerKind.PIX_HOLD})
+
+
+def pix_outgoing(entries: Iterable[LedgerEntry]) -> Decimal:
+    """Outgoing Pix of these entries: sent and held, less holds released (a hold turned into
+    a Pix counts once)."""
+    total = Decimal(0)
+    for e in entries:
+        # Sent and held amounts are negative, a release positive: all subtract.
+        if e.kind in _PIX_OUT_KINDS or e.kind is LedgerKind.PIX_HOLD_RELEASE:
+            total -= e.amount_brl
+    return total
+
+
 class BankStore(Protocol):
     # Identities and customers
     async def identities(self) -> Sequence[Identity]: ...
@@ -41,9 +69,17 @@ class BankStore(Protocol):
         """Only when none is set yet; ``False`` otherwise."""
         ...
 
-    async def record_login_failure(
-        self, customer_no: int, *, lock_after: int, locked_until: datetime
-    ) -> None: ...
+    async def reserve_login_attempt(
+        self, customer_no: int, *, now: datetime, lock_after: int, locked_until: datetime
+    ) -> int | None:
+        """Atomically count one password attempt before it is checked (QA 5.3 M4).
+
+        ``None`` while the password is locked. Otherwise the attempt's number since the last
+        success (an expired lock starts over at 1); the attempt that reaches ``lock_after``
+        sets ``locked_until``. A correct password then calls ``reset_login_failures``.
+        """
+        ...
+
     async def reset_login_failures(self, customer_no: int) -> None: ...
 
     # Bindings and sessions
@@ -71,15 +107,24 @@ class BankStore(Protocol):
     async def create_pending(self, pending: Pending) -> None: ...
     async def pending_by_challenge(self, challenge_id: UUID) -> Pending | None: ...
     async def finish_pending(self, pending_id: UUID, status: PendingStatus) -> bool:
-        """From ``pending`` only; ``False`` when another request finished it first."""
+        """From ``pending`` only; ``False`` when another request finished it first. Clears
+        the held device credential verifier either way it ends."""
         ...
 
     # Operations and the ledger
     async def create_operation(
-        self, operation: Operation, entries: Sequence[LedgerEntry], *, require_funds: bool
+        self,
+        operation: Operation,
+        entries: Sequence[LedgerEntry],
+        *,
+        require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> None:
-        """Raises ``InsufficientFundsError`` or ``ConflictError`` (event id taken)."""
+        """Raises ``InsufficientFundsError``, ``DailyLimitExceededError`` or
+        ``ConflictError`` (event id taken); nothing is written then."""
         ...
+
+    async def operation_by_event(self, event_id: UUID) -> Operation | None: ...
 
     async def transition_operation(
         self,
@@ -89,9 +134,11 @@ class BankStore(Protocol):
         entries: Sequence[LedgerEntry],
         *,
         require_funds: bool,
+        daily_limit: DailyLimit | None = None,
     ) -> Operation | None:
         """Compare-and-set the status with its ledger entries; ``None`` if not ``expected``.
-        Raises ``InsufficientFundsError`` (nothing written)."""
+        Raises ``InsufficientFundsError`` or ``DailyLimitExceededError`` (nothing
+        written)."""
         ...
 
     async def operation(self, operation_id: UUID) -> Operation | None: ...
@@ -114,9 +161,10 @@ class BankStore(Protocol):
     ) -> tuple[IdempotencyRecord, bool]:
         """The record and whether this request now owns it.
 
-        Owned: newly inserted, or an ``aborted`` or stale ``in_progress`` record taken over
-        (same ``started_at``). Not owned: ``done`` (replay it) or a fresh ``in_progress``
-        (the caller answers 409). The fingerprint is compared by the caller.
+        Owned: newly inserted, or an ``aborted`` or stale ``in_progress`` record taken over:
+        same ``started_at`` (the event time the orchestrator saw), ``claimed_at`` refreshed so
+        a second retry cannot take it over at once. Not owned: ``done`` (replay it) or a fresh
+        ``in_progress`` (the caller answers 409). The fingerprint is compared by the caller.
         """
         ...
 

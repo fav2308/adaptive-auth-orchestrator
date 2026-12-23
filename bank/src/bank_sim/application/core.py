@@ -16,6 +16,7 @@ from bank_sim.config import Settings
 from bank_sim.domain.app_signals import AppSignals, InvalidAppSignalsError, check_app_signals
 from bank_sim.domain.cpf import mask_cpf
 from bank_sim.domain.ids import (
+    credential_hmac,
     derive_token,
     device_id_for,
     event_id_for,
@@ -105,6 +106,10 @@ class BankContext:
     def device_id(self, install_id: UUID) -> str:
         return device_id_for(install_id, self.settings.device_key.get_secret_value().encode())
 
+    def credential_verifier(self, login_digest: str) -> str:
+        """The stored form of a device credential (see ``credential_hmac``)."""
+        return credential_hmac(self.settings.device_key.get_secret_value().encode(), login_digest)
+
     def hash_password(self, password: str) -> str:
         return str(self.hasher.hash(password))
 
@@ -125,6 +130,10 @@ class BankContext:
     @property
     def idle(self) -> timedelta:
         return timedelta(minutes=self.settings.session_idle_minutes)
+
+    @property
+    def max_session(self) -> timedelta:
+        return timedelta(hours=self.settings.session_max_hours)
 
 
 # --- Idempotency -------------------------------------------------------------------------
@@ -174,6 +183,30 @@ def _restore_tokens(ctx: BankContext, call: Call, body: dict[str, Any]) -> dict[
     return dict(restored)
 
 
+async def _check_replayed_session(ctx: BankContext, body: dict[str, Any]) -> None:
+    """A replay never hands back a dead session token (QA 5.3 m7): once the session was
+    logged out, revoked or timed out, the replay answers ``401 SESSION_EXPIRED`` instead of
+    re-issuing one, since a new session needs a new decision."""
+    holder = body.get("session")
+    token = holder.get("token") if isinstance(holder, dict) else None
+    if not isinstance(token, str):
+        return
+    session = await ctx.store.session(sha256_hex(token))
+    if session is None or _ended(ctx, session, ctx.clock()) is not None:
+        raise BankError(401, "SESSION_EXPIRED", "that session has ended; log in again")
+
+
+def _ended(ctx: BankContext, session: Session, now: datetime) -> str | None:
+    """Why a session can no longer be used, or ``None``."""
+    if session.revoked_at is not None:
+        return "revoked"
+    if now - session.last_seen_at > ctx.idle:
+        return "idle"
+    if now - session.created_at > ctx.max_session:
+        return "lifetime"
+    return None
+
+
 async def run_idempotent(
     ctx: BankContext,
     *,
@@ -202,6 +235,7 @@ async def run_idempotent(
     if not owned:
         if record.state is IdempotencyState.DONE and record.body is not None:
             body = _restore_tokens(ctx, call, record.body)
+            await _check_replayed_session(ctx, body)
             return Answer(status_code=record.status_code or 200, body=body, replayed=True)
         raise BankError(409, "IDEMPOTENCY_REQUEST_IN_PROGRESS", "the same request is still running")
     try:
@@ -258,7 +292,8 @@ class Authenticated:
 
 
 async def authenticate(ctx: BankContext, token: str | None) -> Authenticated:
-    """The session of a bearer token, touched; ``401`` when missing, revoked or idle."""
+    """The session of a bearer token, touched; ``401`` when missing, revoked, idle or past
+    its absolute lifetime."""
     if not token:
         raise BankError(401, "UNAUTHENTICATED", "a session token is required")
     session = await ctx.store.session(sha256_hex(token))
@@ -269,9 +304,12 @@ async def authenticate(ctx: BankContext, token: str | None) -> Authenticated:
     if binding is None or binding.unbound_at is not None:
         await ctx.store.revoke_session(session.token_sha256, now)
         raise BankError(401, "UNAUTHENTICATED", "this install is no longer bound")
-    if now - session.last_seen_at > ctx.idle:
+    ended = _ended(ctx, session, now)
+    if ended is not None:
         await ctx.store.revoke_session(session.token_sha256, now)
-        raise BankError(401, "SESSION_EXPIRED", "the session ended after 10 minutes idle")
+        raise BankError(
+            401, "SESSION_EXPIRED", "the session ended (idle timeout or maximum lifetime)"
+        )
     customer = await ctx.store.customer(session.customer_no)
     if customer is None:  # pragma: no cover - sessions only exist for customers
         raise BankError(401, "UNAUTHENTICATED", "the session token is not valid")
