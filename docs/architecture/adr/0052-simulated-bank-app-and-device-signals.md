@@ -38,7 +38,7 @@ around them. Steps 5.2 to 5.9 implement it.
      the plain passwords are public and documented, since they are synthetic), an account, a
      balance and a synthetic CPF, ready for the demo.
    - **Onboarding, simulated (PM, 2026-12-22).** The app also opens new accounts, the
-     "Buckyou" flow: consent, identity, selfie, device binding, password.
+     "Orla" flow (the bank's name, chosen by the PM): consent, identity, selfie, device binding, password.
      - The identity is never typed in: the person picks a SYNTHETIC identity the bank
        generates (name, `synthetic_cpf`, phone, email). The bank refuses a CPF outside that
        set, so no real CPF can enter.

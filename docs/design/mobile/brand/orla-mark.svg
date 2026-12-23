@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="176" height="64" viewBox="0 0 176 64" role="img" aria-labelledby="t d">
+  <title id="t">Orla</title>
+  <desc id="d">Orla mark: a white ring on a cobalt tile with rounded corners, open at the upper right, where a pitaya spark sits in the opening like a sun on the edge of the shore. Followed by the lowercase wordmark orla. Fictitious bank, original design.</desc>
+  <style>
+    .word { fill: #0E1525; }
+    @media (prefers-color-scheme: dark) { .word { fill: #E8EDF5; } }
+  </style>
+  <!-- Mark (64 x 64). Ring: centre (32, 32), radius 14, stroke 8, round caps, open from -85 to
+       -5 degrees (upper right). Spark: radius 4, on the ring's path at -45 degrees.
+       Clear space: 16 on every side. Minimum size: 24. -->
+  <g id="mark">
+    <rect x="0" y="0" width="64" height="64" rx="18" fill="#2347D6"/>
+    <path d="M 45.95 30.78 A 14 14 0 1 1 33.22 18.05" fill="none" stroke="#FFFFFF"
+          stroke-width="8" stroke-linecap="round"/>
+    <circle cx="41.9" cy="22.1" r="4" fill="#FF6FA5"/>
+  </g>
+  <!-- Wordmark. Inter Bold, -0.03 em tracking, always lowercase. Outline the text to paths
+       (react-native-svg) before shipping so it does not depend on an installed font. -->
+  <text class="word" x="80" y="44" font-family="Inter, 'Inter Variable', system-ui, sans-serif"
+        font-size="36" font-weight="700" letter-spacing="-1.1">orla</text>
+</svg>
