@@ -62,7 +62,7 @@ enrichment is written once, to the consumer that triggered the call (ADR-0003).
 | `policy_version`, `policy_transition` | Postgres `0006` (ADR-0011) |
 | `budget_alert` | Postgres `0007` (ADR-0012) |
 | `budget_spend` | Postgres `0009` (ADR-0012) |
-| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016; `rules-v4` since ADR-0052 step 5.2b, with an `app_rules` part: `weights` = `provisional`/`approved`, `cadence_z` rounded to 0.1, the event's typing `sample_size`, `baseline_count`, `baseline_available`, `pix_count_1h`, `reason_codes`; never the cadence means), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only), `app_signals` (ADR-0052, only when the request sent them: `schema_version`, `source` = `device`/`scenario`, `scenario`; never the cadence, the geohash or the Wi-Fi hash) and `budget` sections |
+| `risk_assessment`, `decision`, `auth_event` | Inside the `decision` audit entry payload (reproducible), with `consumer_version`, `shadow`, `shadow_score` (scorer v2, ADR-0016; `rules-v4` since ADR-0052 step 5.2b, with an `app_rules` part: `weights` = `provisional`/`approved`, `cadence_z` rounded to 0.1, the event's typing `sample_size`, `baseline_count`, `baseline_available`, `pix_count_1h`, `reason_codes`; never the cadence means), `sim_check` (ADR-0026), `otp_suspended`, `face_enrollment` (ADR-0027; `bureau_checked_at`, ADR-0031), `face_instead_of_review` and `bureau_selfie` (ADR-0031, only under a policy with the rule), `face_onboarding` (ADR-0032), `pix_limit` (ADR-0028), `review_deadline` (ADR-0034, a held Pix only), `app_signals` (ADR-0052, only when the request sent them: `schema_version`, `source` = `device`/`scenario`, `scenario`; never the cadence, the geohash or the Wi-Fi hash), `demo_directive` (ADR-0052 step 5.3, only when a demo scenario's directive applied: `location_mismatch`, `sim_changed_days_ago`) and `budget` sections |
 | `subject`, `device` | Simulators only (synthetic profiles); real providers later |
 | idempotency keys | Redis, TTL 24h (ADR-0006) |
 | rolling Pix volume | Redis sorted set per subject (`aao:pix-volume:<subject_id>`, member `<event_id>|<value>`, 7-day retention), Pix allowed or stepped up (ADR-0028); not a fact table: the decision's audit entry keeps `pix_limit`. Scorer v4 also reads its count in the last hour (`PIX_VELOCITY_1H`, ADR-0052) |
@@ -120,6 +120,35 @@ phone. It is never stored as sent: it is mapped into the event, then only a mark
 Every level rejects unknown fields. The idempotency fingerprint (a hash) covers the signals.
 `source=scenario` is accepted only from a `demo` consumer with `AAO_DEMO_SCENARIOS=true` outside
 production (`422 INVALID_APP_SIGNALS` otherwise), so no end user can opt events out of learning.
+
+Since step 5.3 the `travel` and `sim_swap` scenarios also steer the simulators (device: location
+mismatch; SIM: changed 1 day ago), only under the same guard, only to add risk, and never through
+a real adapter. The simulators pin profiles for the bank's pseudonymous ids by longest prefix:
+`bank-dev-*` a clean, 400-day-old device; `bank-cust-*` no SIM change; `bank-cust-5` a 10-day-old
+account; `bank-cust-101`..`120` (onboarding) no enrolled face until their bureau selfie passes
+(the simulator's in-process enrollment, lost on restart). The profiles match the id alone, so they
+apply to any consumer that sends such an id.
+
+## Simulated bank database (Phase 5, ADR-0052)
+
+The Orla bank (`bank/`) has its own database `bank` (role `bank`), migrations
+(`bank_sim/infra/migrations`, recorded in `bank_schema_migration`) and no table shared with the
+orchestrator. SYNTHETIC data only.
+
+| Table | Content | Append-only |
+|---|---|---|
+| `bank_customer` | `customer_no`, `handle`, name, synthetic CPF, phone, e-mail, `account_number`, argon2id `password_hash` (`NULL` until set after onboarding), `credit_limit_brl`, `identity_id` (onboarded customers), `created_at`, `failed_logins` (counted before each check), `locked_until` | no (password, lock) |
+| `bank_binding` | `binding_id`, `customer_no`, `install_id`, `credential_hmac` (HMAC under `BANK_DEVICE_KEY` of the digest the app sends at login, never that digest; `0002`), `bound_at`, `last_seen_at`, `unbound_at`; one active binding per install | no (`unbound_at`, `last_seen_at`) |
+| `bank_session` | `token_sha256` (never the token), `customer_no`, `binding_id`, `created_at` (12 h absolute lifetime), `last_seen_at` (10 min idle), `revoked_at` | no |
+| `bank_pending` | an action waiting for a challenge: kind, `event_id`, `challenge_id`, `why_category`, expiry, status, the customer, identity, operation or binding it finishes, `flow_token_sha256`, `credential_hmac` (cleared when the action ends) | no (status) |
+| `bank_operation` | Pix and credit: kind, `event_id` (unique; a retry answers from it), `amount_brl` (`numeric(12,2)`), details, status, `why_category`, `review_deadline`, result (`released`, `denied`, `expired`, `not_reviewed`, `insufficient_funds`, `limit_exceeded`), `review_origin` (`decision`/`challenge`; `0002`) | no (status) |
+| `bank_ledger_entry` | `seq`, `entry_id`, `customer_no`, kind (`opening_credit`, `pix_out`, `pix_hold`, `pix_hold_release`, `credit_disbursement`), signed `amount_brl`, `created_at`, `operation_id`; the balance is their sum, and outstanding credit (which reduces the credit limit) the sum of `credit_disbursement` | yes (trigger) |
+| `bank_login_record` | `seq`, `record_id`, `customer_no`, `occurred_at`, result (`ok`, `confirmed`, `blocked`), `binding_id`, factor, state-level `region` (from the geohash, which is not kept) | yes (trigger) |
+| `bank_event_log` | demo only: `event_id`, use case, outcome, amount, `why_category`, review deadline, scenario | yes (trigger) |
+| `bank_idempotency` | (scope, key): HMAC fingerprint of the request, state, `started_at` (the event time, kept on takeover), `claimed_at` (current owner, staleness runs from it; `0002`), the recorded answer (tokens are re-derived on replay, never stored) | no |
+
+The onboarding identity pool (20 SYNTHETIC identities) is code, not a table. The app signals are
+validated and forwarded, never stored by the bank.
 
 ## LLM calls (Phase 3, ADR-0018)
 No new tables. An LLM call writes, in one journal unit:

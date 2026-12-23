@@ -146,14 +146,22 @@ def test_the_idempotency_store_and_logs_never_hold_raw_signals(
 def test_a_scenario_event_keeps_the_active_decision_of_the_same_request(
     client: TestClient,
 ) -> None:
-    """The marker never changes the active decision (ADR-0052 §5, floor unchanged)."""
+    """The marker never changes the active decision (ADR-0052 §5, floor unchanged): a
+    scenario without a server-side part decides exactly like the device event, and one with
+    a directive (5.3) changes only the signal its directive names."""
     device = _post(client, _body(event_id=str(uuid4()))).json()
     scenario = _post(
         client,
-        _body(event_id=str(uuid4()), app_signals=signals(source="scenario", scenario="travel")),
+        _body(event_id=str(uuid4()), app_signals=signals(source="scenario", scenario="new_wifi")),
     ).json()
     keep = ("outcome", "required_assurance", "selected_factor", "score", "reason_codes")
     assert {k: scenario[k] for k in keep} == {k: device[k] for k in keep}
+    travel = _post(
+        client,
+        _body(event_id=str(uuid4()), app_signals=signals(source="scenario", scenario="travel")),
+    ).json()
+    assert set(travel["reason_codes"]) - set(device["reason_codes"]) <= {"LOCATION_MISMATCH"}
+    assert travel["score"] >= device["score"]
 
 
 def test_an_unknown_key_name_inside_app_signals_is_not_echoed(client: TestClient) -> None:

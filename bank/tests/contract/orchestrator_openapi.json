@@ -1,0 +1,1315 @@
+{
+  "components": {
+    "schemas": {
+      "AppSignals": {
+        "additionalProperties": false,
+        "description": "The ``app_signals`` object of a decision request (``app-signals-v1``).",
+        "properties": {
+          "collected_at": {
+            "format": "date-time",
+            "title": "Collected At",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceAppSignals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "geo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeoSignals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "network": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetworkSignals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DemoScenario"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": "app-signals-v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SignalSource"
+          },
+          "touch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TouchSignals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "typing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypingSignals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "source",
+          "collected_at"
+        ],
+        "title": "AppSignals",
+        "type": "object"
+      },
+      "AttemptRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "OTP code, transactional password, or the biometric capture reference returned by the provider SDK. Never stored or logged.",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          },
+          "consumer_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumer Id"
+          },
+          "factor": {
+            "$ref": "#/components/schemas/FactorType"
+          }
+        },
+        "required": [
+          "factor",
+          "answer"
+        ],
+        "title": "AttemptRequest",
+        "type": "object"
+      },
+      "ChallengeResponse": {
+        "properties": {
+          "active_factor": {
+            "title": "Active Factor",
+            "type": "string"
+          },
+          "attempt_cost_brl": {
+            "title": "Attempt Cost Brl",
+            "type": "string"
+          },
+          "challenge_id": {
+            "format": "uuid",
+            "title": "Challenge Id",
+            "type": "string"
+          },
+          "dispatched": {
+            "title": "Dispatched",
+            "type": "boolean"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "final_outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Outcome"
+          },
+          "last_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastAttempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "remaining_attempts": {
+            "title": "Remaining Attempts",
+            "type": "integer"
+          },
+          "required_assurance": {
+            "title": "Required Assurance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "event_id",
+          "status",
+          "final_outcome",
+          "required_assurance",
+          "active_factor",
+          "dispatched",
+          "remaining_attempts",
+          "expires_at",
+          "reason_codes",
+          "last_attempt",
+          "attempt_cost_brl"
+        ],
+        "title": "ChallengeResponse",
+        "type": "object"
+      },
+      "Channel": {
+        "enum": [
+          "app",
+          "web"
+        ],
+        "title": "Channel",
+        "type": "string"
+      },
+      "CoarseLocation": {
+        "additionalProperties": false,
+        "description": "Approximate location of an event, rounded to ``GEO_DECIMALS`` on input.",
+        "properties": {
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "CoarseLocation",
+        "type": "object"
+      },
+      "DecisionRequest": {
+        "additionalProperties": false,
+        "description": "Money is sent as a string (e.g. ``\"150.00\"``): JSON numbers are floats.\n\nThe consumer comes from the API key. ``consumer_id`` is optional and, if sent, must match.",
+        "properties": {
+          "app_signals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppSignals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Derived device signals of a bank app, `app-signals-v1` (ADR-0052), optional. `geo.geohash` becomes `location` and `network.wifi_hash` becomes `network_id` (`wifi:<hash>`): sending either of those as well answers `422 CONFLICTING_CONTEXT`. Invalid signals answer `422 INVALID_APP_SIGNALS`, without echoing values. Only `schema_version`, `source` and `scenario` are kept."
+          },
+          "business_unit": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Business Unit",
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "consumer_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumer Id"
+          },
+          "cost_center": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Cost Center",
+            "type": "string"
+          },
+          "customer_document": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The customer's CPF (digits or 000.000.000-00), optional (ADR-0051). Stored sealed (AES-256-GCM) with a blind index, so analysts can find the customer's cases by CPF; it never enters the decision, the audit trail or the logs.",
+            "title": "Customer Document"
+          },
+          "device_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoarseLocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Approximate location; rounded to 0.1 degree on receipt."
+          },
+          "network_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pseudonymous fingerprint of the Wi-Fi or carrier network (never an IP).",
+            "title": "Network Id"
+          },
+          "subject_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "use_case": {
+            "$ref": "#/components/schemas/UseCase"
+          },
+          "value_brl": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "decimal_places": 4,
+                "ge": "0",
+                "max_digits": 12
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Brl"
+          }
+        },
+        "required": [
+          "event_id",
+          "cost_center",
+          "business_unit",
+          "use_case",
+          "channel",
+          "subject_id",
+          "device_id",
+          "timestamp"
+        ],
+        "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DecisionResponse": {
+        "properties": {
+          "challenge_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Expires At"
+          },
+          "challenge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for step_up: send and answer the factor through it.",
+            "title": "Challenge Id"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "degraded": {
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "enrichment_cost_brl": {
+            "title": "Enrichment Cost Brl",
+            "type": "string"
+          },
+          "estimated_factor_cost_brl": {
+            "description": "Expected cost of the selected factor (unit cost / success rate). Not billed here: the factor is billed when the challenge happens.",
+            "title": "Estimated Factor Cost Brl",
+            "type": "string"
+          },
+          "estimated_total_cost_brl": {
+            "title": "Estimated Total Cost Brl",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "required_assurance": {
+            "title": "Required Assurance",
+            "type": "string"
+          },
+          "review_deadline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a Pix held for manual review (ADR-0034): the verdict is due by then; with none, the Pix is denied.",
+            "title": "Review Deadline"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "scorer_version": {
+            "title": "Scorer Version",
+            "type": "string"
+          },
+          "selected_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Factor"
+          }
+        },
+        "required": [
+          "event_id",
+          "outcome",
+          "required_assurance",
+          "selected_factor",
+          "reason_codes",
+          "score",
+          "confidence",
+          "degraded",
+          "policy_version",
+          "scorer_version",
+          "enrichment_cost_brl",
+          "estimated_factor_cost_brl",
+          "estimated_total_cost_brl"
+        ],
+        "title": "DecisionResponse",
+        "type": "object"
+      },
+      "DemoScenario": {
+        "description": "Demo panel scenarios (ADR-0052 §3).",
+        "enum": [
+          "travel",
+          "new_wifi",
+          "sim_swap",
+          "pix_burst",
+          "new_device"
+        ],
+        "title": "DemoScenario",
+        "type": "string"
+      },
+      "DeviceAppSignals": {
+        "additionalProperties": false,
+        "description": "What the app reports about the phone. Self-reported: it never replaces the device\nprovider's signals (ADR-0052 §2).",
+        "properties": {
+          "app_version": {
+            "pattern": "^(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})$",
+            "title": "App Version",
+            "type": "string"
+          },
+          "os_major": {
+            "maximum": 99.0,
+            "minimum": 7.0,
+            "title": "Os Major",
+            "type": "integer"
+          },
+          "physical": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Physical"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "rooted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rooted"
+          }
+        },
+        "required": [
+          "platform",
+          "os_major",
+          "app_version"
+        ],
+        "title": "DeviceAppSignals",
+        "type": "object"
+      },
+      "DispatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consumer_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consumer Id"
+          }
+        },
+        "title": "DispatchRequest",
+        "type": "object"
+      },
+      "FactorType": {
+        "description": "Authentication factors the orchestrator can select (PRD §5).",
+        "enum": [
+          "passive",
+          "transactional_password",
+          "otp_sms",
+          "otp_whatsapp",
+          "face_biometrics",
+          "face_bureau_match"
+        ],
+        "title": "FactorType",
+        "type": "string"
+      },
+      "GeoPermission": {
+        "enum": [
+          "granted",
+          "denied",
+          "unavailable"
+        ],
+        "title": "GeoPermission",
+        "type": "string"
+      },
+      "GeoSignals": {
+        "additionalProperties": false,
+        "description": "A 5-character geohash (about 4.9 x 4.9 km) encoded on the phone, never coordinates.",
+        "properties": {
+          "geohash": {
+            "anyOf": [
+              {
+                "pattern": "^[0123456789bcdefghjkmnpqrstuvwxyz]{5}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geohash"
+          },
+          "permission": {
+            "$ref": "#/components/schemas/GeoPermission"
+          }
+        },
+        "required": [
+          "permission"
+        ],
+        "title": "GeoSignals",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LastAttempt": {
+        "properties": {
+          "factor": {
+            "title": "Factor",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "factor",
+          "result"
+        ],
+        "title": "LastAttempt",
+        "type": "object"
+      },
+      "NetworkKind": {
+        "enum": [
+          "wifi",
+          "cellular",
+          "offline",
+          "unknown"
+        ],
+        "title": "NetworkKind",
+        "type": "string"
+      },
+      "NetworkSignals": {
+        "additionalProperties": false,
+        "description": "The kind of network and, on Wi-Fi, a salted hash of the SSID (never the SSID itself).",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NetworkKind"
+          },
+          "wifi_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wifi Hash"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NetworkSignals",
+        "type": "object"
+      },
+      "Platform": {
+        "enum": [
+          "ios",
+          "android"
+        ],
+        "title": "Platform",
+        "type": "string"
+      },
+      "ReviewStatusResponse": {
+        "properties": {
+          "decision_audit_id": {
+            "description": "The decision sent to review (latest one).",
+            "format": "uuid",
+            "title": "Decision Audit Id",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "late": {
+            "description": "The verdict came after the deadline: it did not count.",
+            "title": "Late",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`PIX_REVIEW_EXPIRED` once expired.",
+            "title": "Reason Code"
+          },
+          "review_deadline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the verdict is due; `null` for a case with no deadline.",
+            "title": "Review Deadline"
+          },
+          "status": {
+            "description": "`pending`, `released`, `denied` or `expired` (ADR-0034).",
+            "title": "Status",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The analyst's verdict, if recorded.",
+            "title": "Verdict"
+          },
+          "verdict_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict At"
+          }
+        },
+        "required": [
+          "event_id",
+          "decision_audit_id",
+          "status",
+          "review_deadline",
+          "reason_code",
+          "verdict",
+          "verdict_at",
+          "late"
+        ],
+        "title": "ReviewStatusResponse",
+        "type": "object"
+      },
+      "SignalSource": {
+        "enum": [
+          "device",
+          "scenario"
+        ],
+        "title": "SignalSource",
+        "type": "string"
+      },
+      "TouchSignals": {
+        "additionalProperties": false,
+        "description": "Taps on the screen of the flow: a count and the intervals between them, no coordinates.",
+        "properties": {
+          "interval_mean_ms": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Interval Mean Ms",
+            "type": "integer"
+          },
+          "interval_stdev_ms": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Interval Stdev Ms",
+            "type": "integer"
+          },
+          "tap_count": {
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Tap Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tap_count",
+          "interval_mean_ms",
+          "interval_stdev_ms"
+        ],
+        "title": "TouchSignals",
+        "type": "object"
+      },
+      "TypedField": {
+        "enum": [
+          "password",
+          "pix_amount"
+        ],
+        "title": "TypedField",
+        "type": "string"
+      },
+      "TypingSignals": {
+        "additionalProperties": false,
+        "description": "Typing cadence of one input, from the times its length changed (never what changed).\n\nBehavioral biometrics (LGPD art. 11): the means never reach the audit trail or the lake.",
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/TypedField"
+          },
+          "interval_mean_ms": {
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Interval Mean Ms",
+            "type": "integer"
+          },
+          "interval_stdev_ms": {
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Interval Stdev Ms",
+            "type": "integer"
+          },
+          "pasted": {
+            "title": "Pasted",
+            "type": "boolean"
+          },
+          "sample_size": {
+            "maximum": 256.0,
+            "minimum": 2.0,
+            "title": "Sample Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field",
+          "sample_size",
+          "interval_mean_ms",
+          "interval_stdev_ms",
+          "pasted"
+        ],
+        "title": "TypingSignals",
+        "type": "object"
+      },
+      "UseCase": {
+        "description": "Journey that triggered the authentication event (PRD §5).",
+        "enum": [
+          "login",
+          "pix",
+          "credit_request",
+          "profile_change"
+        ],
+        "title": "UseCase",
+        "type": "string"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/challenges/{challenge_id}": {
+      "get": {
+        "operationId": "get_challenge_v1_challenges__challenge_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Challenge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "consumer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Consumer Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Challenge",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/v1/challenges/{challenge_id}/attempts": {
+      "post": {
+        "operationId": "attempt_challenge_v1_challenges__challenge_id__attempts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Challenge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attempt Challenge",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/v1/challenges/{challenge_id}/dispatch": {
+      "post": {
+        "operationId": "dispatch_challenge_v1_challenges__challenge_id__dispatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Challenge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DispatchRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dispatch Challenge",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/v1/decisions": {
+      "post": {
+        "operationId": "create_decision_v1_decisions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Decision",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/v1/decisions/{event_id}/review": {
+      "get": {
+        "description": "Status of the caller's case held for manual review (ADR-0034, decision E).\n\nDerived when read. Past the deadline with no verdict, the case is ``expired`` and the\nheld operation stays denied; the first such read records it in the audit trail.\nAnother consumer's event, or a decision not held for review, answers 404.",
+        "operationId": "review_status_v1_decisions__event_id__review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Status",
+        "tags": [
+          "decisions"
+        ]
+      }
+    }
+  }
+}

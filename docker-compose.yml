@@ -14,9 +14,34 @@ services:
       && uvicorn orchestrator.main:app --host 0.0.0.0 --port 8000"
     ports: ["8000:8000"]
     env_file: .env
+    environment:
+      # The Orla bank demo (ADR-0052): scenario signals from the demo consumer `bank-app`
+      # steer the simulators, and scorer v4 runs in shadow (audit only). Both are refused
+      # with AAO_ENVIRONMENT=production.
+      AAO_DEMO_SCENARIOS: "true"
+      AAO_SHADOW_SCORING: "true"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  # Orla, the simulated bank (ADR-0052): its own service and database, consumer `bank-app`
+  # of the API over HTTP. Demo mode on (scenario signals, demo OTP code, /v1/demo). Every
+  # secret here is a public SYNTHETIC local default, refused outside BANK_ENVIRONMENT=local.
+  bank:
+    build: ./bank
+    command: >-
+      sh -c "python -m bank_sim.infra.migrate
+      && python -m bank_sim.infra.seed
+      && uvicorn --factory bank_sim.main:create_app --host 0.0.0.0 --port 8100"
+    ports: ["8100:8100"]
+    environment:
+      BANK_ENVIRONMENT: local
+      BANK_DEMO: "true"
+      BANK_DATABASE_URL: postgresql://bank:bank@postgres:5432/bank
+      BANK_AAO_BASE_URL: http://api:8000
+    depends_on:
+      postgres: { condition: service_healthy }
+      api: { condition: service_healthy }
 
   # Operator dashboard (ADR-0040): one instance per role, each with its operator key on the
   # server only (decision A: no login in v0.1). Published on localhost only: whoever reaches an

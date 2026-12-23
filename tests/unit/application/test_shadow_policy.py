@@ -155,9 +155,9 @@ async def test_the_shadow_reuses_the_carrier_answer_the_active_decision_paid_for
     calls: list[Any] = []
     real = runtime.decisions.enricher.sim_check
 
-    async def counted(event: Any) -> Any:
+    async def counted(event: Any, directive: Any = None) -> Any:
         calls.append(event)
-        return await real(event)
+        return await real(event, directive)
 
     runtime.decisions.enricher.sim_check = counted  # type: ignore[method-assign]
     event = _event(UseCase.PROFILE_CHANGE, "subj-demo-sim-swap")

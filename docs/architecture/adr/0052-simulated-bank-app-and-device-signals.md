@@ -301,6 +301,96 @@ around them. Steps 5.2 to 5.9 implement it.
   parallel with enrichment, and counted in the SLA budget. The baseline exists only with
   `AAO_SHADOW_SCORING=true`.
 
+## Implementation notes (5.3, PM-approved 2026-12-23)
+- **PM decisions (2026-12-23).**
+  - Money: the 5 seeded customers keep their own SYNTHETIC balances (marina R$ 12,500.00,
+    joao R$ 3,200.50, ana R$ 48,000.00, pedro R$ 750.00, lucia R$ 5,000.00); an account
+    opened through onboarding starts with an opening credit of R$ 1,000.00 and a credit
+    limit of R$ 5,000.00.
+  - Pix limits R$ 5,000 per Pix and R$ 20,000 per day, the same at night.
+  - Password lockout after 3 failures for 15 minutes; every seeded customer uses `2468`.
+  - Credit at 2.49% a month, no IOF. **Outstanding credit reduces the available limit**
+    (m5): with no repayment yet, everything disbursed is outstanding. `GET /credit/offer`
+    returns the remaining limit, a simulation or request above it answers
+    `422 CREDIT_OUT_OF_RANGE`, and the limit is checked again under the customer's lock when
+    the money moves (an allowed request, a passed challenge, a released review); a request
+    the limit no longer covers is denied with `result = limit_exceeded`.
+  - Sessions: 12-hour absolute lifetime on top of the 10-minute idle timeout.
+  - The compose demo keeps the seeded `policy-v1`; the PM activates `policy-v4`/`v5` with
+    the CLI.
+  - `SECURITY_FLOOR_APPLIED` stays out of `protection_mode`.
+- **Device credential.** At binding (and onboarding) the app sends `device_secret` once; at
+  login it sends `device_secret_sha256`. The bank stores `credential_hmac` =
+  HMAC-SHA256(`BANK_DEVICE_KEY`, digest), never the digest itself, hashes what the app sends
+  at login the same way and compares in constant time (QA 5.3 M1). A pending bind or
+  onboarding holds the verifier only until it ends, then it is cleared. A leaked database
+  alone is therefore not a device credential; a leaked database plus the device key still
+  is. Migration `0002` unbinds installs bound before the fix (their digest was stored in
+  clear and cannot be converted without the key), so they bind again. A challenge-response
+  with a hardware-backed (e.g. Ed25519) key stays a later ADR.
+- **Tokens.** Session and flow tokens are an HMAC of (purpose, scope, idempotency key) under
+  `BANK_SERVER_SECRET`, so a replayed request returns the same token without storing it; only
+  the SHA-256 is stored. A flow token lets a customer without a session (onboarding, binding,
+  login) relay only their own pending challenge.
+- **Idempotency at the bank.** Records keyed by (scope, key); the request fingerprint is an
+  HMAC (a 4-digit password inside cannot be brute-forced back). Only successful answers are
+  recorded, so a 503 can be retried with the same key. A record stuck in progress for more
+  than 30 s is taken over with its original event time, so the orchestrator replays the same
+  decision; the takeover refreshes `claimed_at`, so a second retry cannot take it over at
+  once. A retry after a crash past the booking finds the operation by its `event_id` and
+  answers from it (and recreates a missing pending challenge row), never booking twice
+  (QA 5.3 M3). A replay that would hand back a session token checks the session first: if
+  it was logged out, revoked or timed out, the replay answers `401 SESSION_EXPIRED` rather
+  than re-issuing a session, since a new session needs a new decision (QA 5.3 m7). Logout
+  is idempotent too: a retry with the same key replays the 204.
+- **Onboarding selfie.** The bank keeps no selfie and calls no face provider: the face check
+  is the orchestrator's `face_bureau_match` challenge, which `policy-v4`+ asks on a
+  `profile_change` without an enrolled face. Under `policy-v1`..`v3` onboarding has no selfie.
+- **Simulator profiles.** The bank's ids get pinned, deterministic profiles by longest prefix
+  (`bank-dev-*` clean device, `bank-cust-*` no SIM change, `bank-cust-5` a 10-day-old
+  account, onboarding subjects 101–120 without a face). The profiles match on the id alone,
+  so they apply to any consumer that sends such an id, not only `bank-app` (simulators
+  only; a real adapter never reads them). An onboarding subject leaves "no face" once its
+  bureau selfie passes: the simulator enrolls the face and that wins over the profile. Known
+  demo limit: that enrollment lives in the orchestrator process and is lost on restart. The `travel` and `sim_swap`
+  directives are applied only by simulators that implement the steerable ports; the audit
+  gets a `demo_directive` section when one applies.
+- **`why_category`.** Reason codes map to six categories with this priority:
+  `protection_mode` (degraded or unavailable signals; `FRAUD_FLAGS`, `DEVICE_EMULATOR`,
+  `DEVICE_ROOTED`, `APP_DEVICE_EMULATOR`, `APP_DEVICE_ROOTED`; `SECURITY_FLOOR_DENY`,
+  `SECURITY_FLOOR_BLOCK`) > `recent_change` > `new_account` >
+  `new_device` > `new_place` > `high_value`; an unknown set falls back to
+  `protection_mode`. `SECURITY_FLOOR_APPLIED` is not in `protection_mode`: it is the normal
+  floor of an event type (every binding, a high-value Pix) and the other codes explain it.
+  A binding is `new_device` unless `protection_mode` or `recent_change` applies.
+- **Pix outcomes at the bank.** A step-up books only after the challenge passes; a failed
+  Pix challenge is a deny (the design showed review). A review holds the amount
+  (`pix_hold`) and the bank polls `/v1/decisions/{event_id}/review`: released books it,
+  denied or expired releases the hold. A held Pix cannot be cancelled yet. A credit request
+  whose challenge failed goes to review (`review_origin = challenge`); if the orchestrator
+  answers 404 for its review, it is final: denied with `result = not_reviewed`, nothing
+  disbursed (QA 5.3 m4).
+- **Daily Pix limit.** Checked before the decision (a fast 422), then again under the
+  customer's lock when the money moves: at booking (allow, or the hold of a review) and when
+  a step-up Pix's challenge passes. A Pix the limit no longer covers is denied with
+  `result = limit_exceeded` (QA 5.3 M2). Holds count; a released hold turned into a Pix
+  counts once.
+- **Malformed answers.** An outcome, challenge status or review status outside the contract
+  is no decision: login answers 503, a Pix or credit is denied (QA 5.3 m1).
+- **Regions.** The security center shows a state name from the geohash's nearest state
+  capital (within 600 km); the geohash itself is not stored.
+- **Password attempts.** 3 failures lock the password for 15 minutes (`423 PASSWORD_LOCKED`).
+  Each attempt is counted atomically before the argon2 check, so concurrent guesses cannot
+  all get a verdict; a correct password resets the count (QA 5.3 M4).
+- **Sessions.** 10 minutes idle and an absolute lifetime of 12 hours
+  (`BANK_SESSION_MAX_HOURS`), whichever comes first (QA 5.3 m7).
+- **Demo pickers.** `GET /v1/customers` and `GET /v1/onboarding/identities` exist only in demo
+  mode (404 otherwise): the picker is a demo feature (QA 5.3 m6).
+- **Demo event log.** `bank_event_log` is written only in demo mode and shows categories,
+  never reason codes.
+- **Contract.** A committed snapshot of the 5 orchestrator operations the bank calls; the
+  orchestrator suite fails on drift, the bank suite checks its client against it.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.
