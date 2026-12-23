@@ -494,7 +494,7 @@ around them. Steps 5.2 to 5.9 implement it.
      scenarios (`directives: bool`); today the panel hides that line, and with the
      orchestrator's flag off a scenario event answers 422. (Done in 5.7.)
 
-## Implementation notes (5.7, proposed for PM approval)
+## Implementation notes (5.7, PM-approved 2026-12-23)
 - **Tabs:** Início, Pix, Segurança, Você, as a tab bar inside the `Home` route (no new
   navigation package; a visited tab stays mounted and hidden, so its last reads stay on screen
   offline). Flows (Pix, statement, security details) are pushed full screen above the tabs.
@@ -579,6 +579,19 @@ around them. Steps 5.2 to 5.9 implement it.
       would read better. Default: as built until the copywriter adds one.
   11. A new Pix with a *different* recipient or amount while another send has no answer
       replaces that pending send (it is a different Pix the person chose). Default: as built.
+- **PM decisions (2026-12-23):**
+  - The Pix retry rule is approved: same key and body on every retry, and the one 422
+    INVALID_APP_SIGNALS resend without signals under a new key.
+  - Questions 1-6 and 10 are approved as built.
+  - Q7: credit gets its own step. The "Em breve" actions come in this order: "Não fui eu"
+    (SEC-30), cancel a held Pix, untrust a device, change limits.
+  - Q8: block Android back and the iOS swipe while a send is deciding; keep the manual
+    "Tentar de novo" (same key) rather than an automatic re-query. Follow-up.
+  - Q9: a floor-only step-up or deny gets neutral copy instead of the protection-mode
+    sentence (the copywriter writes it, and the bank maps the floor to its own category).
+    Follow-up.
+  - Q11: before a different Pix replaces an unanswered send, warn the person that the first
+    one may have gone through. Follow-up.
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
