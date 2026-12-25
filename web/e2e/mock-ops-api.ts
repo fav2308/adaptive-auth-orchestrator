@@ -18,6 +18,8 @@ import {
   LLM,
   OTHER_EVENT_ID,
   policyOverview,
+  SCENARIO_EVENT_ID,
+  scenarioTrace,
   SHOWBACK,
   SYNTHETIC_CPF,
   SYNTHETIC_CPF_MASKED,
@@ -185,12 +187,44 @@ const ROUTES: {
   {
     pattern: new RegExp(`^/ops/reviews/${OTHER_EVENT_ID}$`),
     role: "analyst",
-    body: () => caseDetail(OTHER),
+    // The second case came from the app's demo panel (ADR-0052 §3): the case shows DEMO.
+    body: () => {
+      const detail = caseDetail(OTHER);
+      detail.facts.app_scenario = "sim_swap";
+      return detail;
+    },
   },
   {
     pattern: /^\/ops\/reviews\/[0-9a-f-]{36}\/history(\?.*)?$/,
     role: "analyst",
     body: () => history(),
+  },
+  {
+    // The demo panel's decisions (ADR-0052): only the app's scenario events, marked DEMO.
+    pattern: /^\/ops\/decisions\?(.*&)?origin=scenario(&.*)?$/,
+    role: null,
+    body: () => ({
+      items: [
+        decisionRow({
+          event_id: SCENARIO_EVENT_ID,
+          sequence: 50,
+          consumer_id: "bank-app",
+          cost_center: "CC-5500",
+          use_case: "login",
+          value_brl: null,
+          outcome: "allow",
+          score: 10,
+          reason_codes: [],
+          degraded: false,
+          shadow_diverges: true,
+          app_source: "scenario",
+          app_scenario: "new_wifi",
+          decided_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+        }),
+      ],
+      limit: 50,
+      next_before: null,
+    }),
   },
   {
     pattern: /^\/ops\/decisions(\?.*)?$/,
@@ -218,6 +252,11 @@ const ROUTES: {
     pattern: new RegExp(`^/ops/decisions/${EVENT_ID}/trace$`),
     role: null,
     body: () => decisionTrace(),
+  },
+  {
+    pattern: new RegExp(`^/ops/decisions/${SCENARIO_EVENT_ID}/trace$`),
+    role: null,
+    body: () => scenarioTrace(),
   },
   {
     pattern: new RegExp(`^/ops/decisions/${EARLIER_EVENT_ID}/trace$`),

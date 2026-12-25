@@ -36,6 +36,9 @@ provider's latency were recorded.
      the Postgres query mirrors them; crossed ranges answer 422;
    - each row carries the list facts: value, outcome, score, codes, factor, latency, cost
      billed at decision time, degraded, and whether the shadow diverges.
+   - since ADR-0052 (5.8) also by `origin` (`app`, `scenario`, `other`), and each row carries
+     the app signals' `app_source` and `app_scenario`; the trace carries `app_signals`
+     (audited facts only, see ADR-0052's 5.8 notes).
 4. **Trace** `GET /ops/decisions/{event_id}/trace`; an unknown event answers 404
    `DECISION_NOT_FOUND`.
 5. **Both roles, the same view.** Analysts read why a decision went the way it did, FinOps

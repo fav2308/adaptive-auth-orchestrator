@@ -8,6 +8,17 @@ from pydantic import AwareDatetime, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+class InspectForbiddenError(ValueError):
+    """``/inspect`` has no authentication: the process refuses to start with it in production."""
+
+
+def check_inspect(environment: str, enabled: bool) -> None:
+    """Raises ``InspectForbiddenError`` when the inspection page is on in production."""
+    if enabled and environment.strip().lower() == "production":
+        msg = "AAO_INSPECT_ENABLED=true is not allowed with AAO_ENVIRONMENT=production"
+        raise InspectForbiddenError(msg)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AAO_", env_file=".env", extra="ignore")
 
@@ -20,7 +31,7 @@ class Settings(BaseSettings):
     storage_backend: Literal["memory", "postgres"] = "memory"
     idempotency_backend: Literal["memory", "redis"] = "memory"
 
-    # Local inspection page (/inspect). No authentication: never enable it in production.
+    # Local inspection page (/inspect). No authentication: refused in production (startup fails).
     inspect_enabled: bool = False
 
     # Decision engine guardrails (see ADR-0002). The budget every sequential stage of a

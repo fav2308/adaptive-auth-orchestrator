@@ -1,6 +1,7 @@
 import type {
   AgentCostReport,
   AnalystOverview,
+  AppSignalsTrace,
   CaseDetail,
   CaseOpinion,
   CaseSummary,
@@ -231,6 +232,8 @@ export function decisionRow(overrides: Partial<DecisionRow> = {}): DecisionRow {
     cost_brl: "0.1500",
     degraded: true,
     shadow_diverges: true,
+    app_source: null,
+    app_scenario: null,
     ...overrides,
   };
 }
@@ -344,8 +347,54 @@ export function decisionTrace(
         price_version: "prices-v1",
       },
     ],
+    app_scenario: null,
+    app_signals: null,
     ...overrides,
   };
+}
+
+/** A SYNTHETIC decision from the app's demo panel (ADR-0052 §3), shaped like the API's trace. */
+export const SCENARIO_EVENT_ID = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
+
+export function appSignalsTrace(overrides: Partial<AppSignalsTrace> = {}): AppSignalsTrace {
+  return {
+    schema_version: "app-signals-v1",
+    source: "scenario",
+    scenario: "new_wifi",
+    location_recorded: true,
+    wifi_network_recorded: true,
+    reason_codes: [],
+    shadow: {
+      scorer_version: "rules-v4",
+      score: 62,
+      weights: "provisional",
+      typing_measured: true,
+      sample_size: 8,
+      baseline_available: true,
+      baseline_count: 6,
+      pix_count_1h: null,
+      reason_codes: ["WIFI_NEW_NETWORK"],
+    },
+    glossary: {
+      WIFI_NEW_NETWORK: "O app informa uma rede Wi-Fi que o cliente não usou nos últimos 90 dias.",
+    },
+    ...overrides,
+  };
+}
+
+export function scenarioTrace(overrides: Partial<DecisionTrace> = {}): DecisionTrace {
+  return decisionTrace({
+    event_id: SCENARIO_EVENT_ID,
+    consumer_id: "bank-app",
+    cost_center: "CC-5500",
+    use_case: "login",
+    value_brl: null,
+    outcome: "allow",
+    reason_codes: [],
+    app_scenario: "new_wifi",
+    app_signals: appSignalsTrace(),
+    ...overrides,
+  });
 }
 
 export function analystOverview(

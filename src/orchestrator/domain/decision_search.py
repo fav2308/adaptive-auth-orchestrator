@@ -2,17 +2,31 @@
 
 The filter is a plain value with one meaning for every store: ``matches`` is the reference
 the in-memory log uses and the Postgres query mirrors. A row carries no subject or device id.
+
+**Origin (ADR-0052, step 5.8).** A decision comes from the bank app's sensors (``app``), from
+its demo panel (``scenario``: SYNTHETIC, excluded from learning), or from a consumer that sent
+no app signals (``other``). Read from the audit marker only (``schema_version``, ``source``,
+``scenario``); a row never carries an app signal's value.
 """
 
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, model_validator
 
+from orchestrator.domain.app_signals import SignalSource, marker_scenario, marker_source
 from orchestrator.domain.audit import AuditEntry
 from orchestrator.domain.primitives import FROZEN
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
+
+Origin = Literal["app", "scenario", "other"]
+#: The marker ``source`` of each origin with app signals; ``other`` is anything else.
+ORIGIN_SOURCES: dict[Origin, SignalSource] = {
+    "app": SignalSource.DEVICE,
+    "scenario": SignalSource.SCENARIO,
+}
 
 
 class DecisionQuery(BaseModel):
@@ -29,6 +43,7 @@ class DecisionQuery(BaseModel):
     max_score: int | None = Field(default=None, ge=0, le=100)
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
+    origin: Origin | None = None
 
     @model_validator(mode="after")
     def _ranges(self) -> "DecisionQuery":
@@ -48,6 +63,15 @@ def _context(entry: AuditEntry) -> dict[str, JsonValue]:
     return _dict(_dict(entry.payload.get("event")).get("context"))
 
 
+def origin_of(payload: dict[str, JsonValue]) -> Origin:
+    """Where a decision's event came from, by its ``app_signals`` audit marker."""
+    source = marker_source(payload.get("app_signals"))
+    for origin, expected in ORIGIN_SOURCES.items():
+        if source is expected:
+            return origin
+    return "other"
+
+
 def matches(query: DecisionQuery, entry: AuditEntry) -> bool:
     """Whether a decision entry passes every field of ``query``."""
     context = _context(entry)
@@ -64,6 +88,7 @@ def matches(query: DecisionQuery, entry: AuditEntry) -> bool:
         query.max_score is None or (isinstance(score, int) and score <= query.max_score),
         query.since is None or entry.timestamp >= query.since,
         query.until is None or entry.timestamp < query.until,
+        query.origin is None or origin_of(entry.payload) == query.origin,
     )
     return all(checks)
 
@@ -91,6 +116,11 @@ class DecisionRow(BaseModel):
     cost_brl: Decimal | None
     degraded: bool
     shadow_diverges: bool | None
+    #: ``app_signals.source`` of the audit marker (``device`` or ``scenario``); ``None``: the
+    #: consumer sent no app signals.
+    app_source: SignalSource | None = None
+    #: Demo scenario id when ``app_source`` is ``scenario``: the dashboard shows "DEMO".
+    app_scenario: str | None = None
 
 
 def row(entry: AuditEntry) -> DecisionRow:
@@ -132,6 +162,8 @@ def row(entry: AuditEntry) -> DecisionRow:
         degraded=isinstance(providers, list)
         and any(_dict(p).get("status") != "ok" for p in providers),
         shadow_diverges=diverges if isinstance(diverges, bool) else None,
+        app_source=marker_source(payload.get("app_signals")),
+        app_scenario=marker_scenario(payload.get("app_signals")),
     )
 
 

@@ -449,6 +449,8 @@ export const ptBR = {
       window: "Período",
       any: "Todos",
       windows: { "1h": "Última hora", "24h": "Últimas 24 h", "7d": "Últimos 7 dias", "30d": "Últimos 30 dias" },
+      origin: "Origem",
+      origins: { app: "App", scenario: "Cenário (demo)", other: "Outros" },
       apply: "Filtrar",
       clear: "Limpar",
     },
@@ -466,6 +468,14 @@ export const ptBR = {
     },
     degraded: "Degradada",
     shadowDiverges: "Sombra diverge",
+    app: "App",
+    appHint: "Evento do app do banco, com sinais derivados no aparelho.",
+    demo: {
+      badge: "DEMO · {scenario}",
+      bare: "DEMO",
+      explainer:
+        "Evento gerado pelo painel de demonstração do app (dados SINTÉTICOS). Fica fora do aprendizado: não entra na linha de base de digitação, nas features, nos backtests nem nos agentes.",
+    },
     empty: "Nenhuma decisão com estes filtros.",
     pager: "Páginas de decisões",
     older: "Mais antigas",
@@ -541,6 +551,35 @@ export const ptBR = {
     otherCosts: "Custos do evento sem etapa",
     estimateNote: "O fator só é cobrado quando o desafio acontece; aqui aparece a estimativa.",
     caseLink: "Ver o trace desta decisão",
+    app: {
+      title: "Sinais do app",
+      intro:
+        "Só fatos já auditados. O app manda sinais derivados no aparelho; a auditoria guarda o contrato, a origem e o resultado das regras. Nenhum valor de sinal (local, rede, ritmo) aparece aqui.",
+      source: "Origem",
+      sources: { device: "sensores do aparelho", scenario: "cenário de demonstração" },
+      schema: "Contrato",
+      location: "Célula de localização (0,1°)",
+      wifi: "Rede Wi-Fi",
+      typing: "Ritmo de digitação",
+      baseline: "Linha de base do cliente",
+      pixCount: "Pix do cliente na última hora",
+      recorded: "registrada",
+      notRecorded: "não registrada",
+      measured: "medido ({count} intervalos)",
+      notMeasured: "não medido",
+      baselineCount: "{count} amostras",
+      baselineUnavailable: "não respondeu ou não está disponível",
+      unknown: "não registrado",
+      sectionsNote:
+        "Quais seções o app mandou (aparelho, local, rede, digitação, toque) e o estado das permissões não ficam na auditoria; aqui aparece só o que elas produziram.",
+      codes: "Reason codes do app",
+      activeCodes: "Na decisão",
+      shadowCodes: "Na sombra ({scorer})",
+      shadowScore: "Score em sombra: {score}",
+      weights: { provisional: "pesos provisórios", approved: "pesos aprovados" },
+      noCodes: "Nenhum.",
+      noShadow: "As regras do app não rodaram na sombra nesta decisão (sombra desligada, outro score ou erro).",
+    },
   },
   verdict: {
     title: "Seu veredito",
@@ -859,11 +898,13 @@ export const ptBR = {
         "Toda decisão do orquestrador vem da trilha de auditoria, que é só de inclusão.",
         "Score determinístico mais política versionada: a mesma entrada dá a mesma decisão.",
         "O custo de cada decisão vai para o consumidor que a disparou.",
+        "Origem: App são eventos do app do banco; Cenário (demo) são eventos do painel de demonstração, marcados DEMO e fora do aprendizado.",
       ],
       trace: [
         "O tempo de cada etapa foi medido na decisão; decisões antigas mostram só o tempo dos provedores.",
         "Um fator só é cobrado quando o desafio acontece: antes disso, o custo é estimado.",
         "Nenhum LLM participa da decisão; uma explicação, se houver, foi gerada depois.",
+        "Os sinais do app mostram só fatos auditados, nunca um valor de sinal; as regras do app ainda rodam só na sombra.",
       ],
       policies: [
         "Esta tela só lê. Registrar, rodar em sombra e ativar uma política são feitos pela CLI, com um aprovador nomeado.",
@@ -977,6 +1018,14 @@ export const ptBR = {
       idempotency: {
         term: "Chave de idempotência",
         definition: "Identificador de uma tentativa de escrita. Repetir a mesma tentativa não grava duas vezes.",
+      },
+      appSignals: {
+        term: "Sinais do app",
+        definition: "Sinais que o app do banco deriva no aparelho (ritmo de digitação, célula de local, hash da rede Wi-Fi, estado do aparelho). Nunca saem coordenadas, nome de rede ou teclas; a auditoria guarda só a origem e os resultados.",
+      },
+      demoScenario: {
+        term: "DEMO (cenário de demonstração)",
+        definition: "Evento gerado pelo painel de demonstração do app, com dados SINTÉTICOS. Leva o selo DEMO e nunca é usado para aprender: linha de base, features, backtests e agentes o ignoram.",
       },
       operatorKey: {
         term: "Chave de operador",

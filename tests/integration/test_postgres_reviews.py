@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from orchestrator import cli
 from orchestrator.adapters.agent_store_postgres import PostgresAgentStore
+from orchestrator.adapters.audit_log_memory import InMemoryAuditLog
 from orchestrator.adapters.consumer_registry_memory import synthetic_registry
 from orchestrator.adapters.llm_fake import FakeLlm
 from orchestrator.adapters.postgres_store import (
@@ -229,6 +230,42 @@ async def test_decision_search_and_trace_on_postgres(engine: AsyncEngine) -> Non
     trace = await explorer.trace(flagged)
     assert trace.cost_brl > 0 and trace.measured_ms is not None
     assert trace.other_costs == ()
+
+
+async def test_decision_search_by_origin_mirrors_the_memory_log(engine: AsyncEngine) -> None:
+    """ADR-0052 (5.8): app, scenario and other read the audit marker the same in both stores."""
+    postgres, memory = PostgresAuditLog(engine), InMemoryAuditLog()
+    markers: list[object] = [
+        {"schema_version": "app-signals-v1", "source": "device", "scenario": None},
+        {"schema_version": "app-signals-v1", "source": "scenario", "scenario": "travel"},
+        None,
+        {"source": "phone"},
+        "device",
+    ]
+    for marker in markers:
+        payload: dict[str, Any] = {"event": {}, "decision": {"outcome": "allow"}}
+        if marker is not None:
+            payload["app_signals"] = marker
+        event_id = uuid4()
+        for log in (postgres, memory):
+            await log.append(
+                audit_id=uuid4(),
+                type="decision",
+                event_id=event_id,
+                payload=payload,
+                timestamp=datetime.now(UTC),
+            )
+    for origin in ("app", "scenario", "other", None):
+        query = DecisionQuery(origin=origin)  # type: ignore[arg-type]
+        got = [e.event_id for e in await postgres.decisions(query)]
+        want = [e.event_id for e in await memory.decisions(query)]
+        assert got == want, origin
+    assert [
+        len(await postgres.decisions(DecisionQuery(origin=o))) for o in ("app", "scenario")
+    ] == [
+        1,
+        1,
+    ]
 
 
 async def test_overview_queries_on_postgres(engine: AsyncEngine) -> None:

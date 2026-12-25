@@ -10,7 +10,15 @@ import { formatMs } from "@/lib/format";
 import { createOpsClient, getDecisions, getDecisionTrace } from "@/lib/ops";
 import { keyAction } from "@/shortcuts/keys";
 
-import { decisionRow, decisionTrace, EVENT_ID, OTHER_EVENT_ID } from "./fixtures";
+import {
+  appSignalsTrace,
+  decisionRow,
+  decisionTrace,
+  EVENT_ID,
+  OTHER_EVENT_ID,
+  SCENARIO_EVENT_ID,
+  scenarioTrace,
+} from "./fixtures";
 
 const NOW = new Date("2026-12-17T13:05:00Z");
 
@@ -51,6 +59,16 @@ describe("explorer filters", () => {
         before: "0",
       }),
     ).toEqual({});
+  });
+
+  it("filters by origin: app, demo scenario or other, and drops anything else", () => {
+    for (const origin of ["app", "scenario", "other"] as const) {
+      expect(filtersFrom({ origin })).toEqual({ origin });
+    }
+    expect(filtersFrom({ origin: "bank" })).toEqual({});
+    expect(apiQuery({ origin: "scenario" }, NOW, 50)).toBe("?origin=scenario&limit=50");
+    expect(filtersQuery({ origin: "other" })).toBe("?origin=other");
+    expect(hasFilters({ origin: "app" })).toBe(true);
   });
 
   it("turns the window into the API's `since` and keeps the URL readable", () => {
@@ -96,6 +114,44 @@ describe("DecisionList", () => {
     const filters = screen.getByRole("search", { name: "Filtros" });
     expect(within(filters).getByRole("combobox", { name: "Resultado" })).toHaveValue("manual_review");
     expect(within(filters).getByRole("link", { name: "Limpar" })).toHaveAttribute("href", "/decisions");
+  });
+
+  it("badges a demo-scenario decision DEMO and an app one App, in words, and offers the origin filter", () => {
+    const page = {
+      items: [
+        decisionRow({ event_id: SCENARIO_EVENT_ID, app_source: "scenario", app_scenario: "travel" }),
+        decisionRow({ event_id: OTHER_EVENT_ID, app_source: "device", app_scenario: null }),
+        decisionRow(),
+      ],
+      limit: 50,
+      next_before: null,
+    };
+    render(<DecisionList page={page} filters={{ origin: "scenario" }} now={NOW} t={ptBR} locale="pt-BR" />);
+    const [, demo, app, plain] = within(screen.getByRole("table")).getAllByRole("row");
+    expect(within(demo!).getByText("DEMO · travel")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/painel de demonstração/),
+    );
+    expect(within(app!).getByText("App")).toBeInTheDocument();
+    expect(within(app!).queryByTestId("demo-badge")).not.toBeInTheDocument();
+    expect(within(plain!).queryByText("App")).not.toBeInTheDocument();
+    expect(within(plain!).queryByTestId("demo-badge")).not.toBeInTheDocument();
+    const origin = within(screen.getByRole("search", { name: "Filtros" })).getByRole("combobox", { name: "Origem" });
+    expect(origin).toHaveValue("scenario");
+    expect(within(origin).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Todos",
+      "App",
+      "Cenário (demo)",
+      "Outros",
+    ]);
+  });
+
+  it("shows a bare DEMO when the scenario id is missing, in English too", () => {
+    const page = { items: [decisionRow({ app_source: "scenario", app_scenario: null })], limit: 50, next_before: null };
+    render(<DecisionList page={page} filters={{}} now={NOW} t={enUS} locale="en-US" />);
+    expect(screen.getByTestId("demo-badge")).toHaveTextContent(/^DEMO$/);
+    expect(screen.getByRole("combobox", { name: "Origin" })).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Scenario (demo)" })).toBeInTheDocument();
   });
 
   it("says when nothing matches, with no pager links on a single page", () => {
@@ -153,6 +209,83 @@ describe("TraceView", () => {
     expect(screen.getByText(/predates per-stage timing/)).toBeInTheDocument();
     expect(screen.getByText("not measured")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Event costs without a step" })).not.toBeInTheDocument();
+  });
+});
+
+describe("app signals on the trace", () => {
+  it("marks a demo decision and lists only audited facts with the app codes' meaning", () => {
+    render(<TraceView trace={scenarioTrace()} t={ptBR} locale="pt-BR" />);
+    expect(screen.getByTestId("demo-badge")).toHaveTextContent("DEMO · new_wifi");
+    expect(screen.getByRole("note")).toHaveTextContent(/painel de demonstração.*SINTÉTICOS.*fora do aprendizado/);
+    const app = screen.getByRole("region", { name: "Sinais do app" });
+    const facts = within(app).getByLabelText("Detalhes");
+    expect(facts).toHaveTextContent(/Origemcenário de demonstração · new_wifi/);
+    expect(facts).toHaveTextContent(/Contratoapp-signals-v1/);
+    expect(facts).toHaveTextContent(/Célula de localização \(0,1°\)registrada/);
+    expect(facts).toHaveTextContent(/Rede Wi-Firegistrada/);
+    expect(facts).toHaveTextContent(/Ritmo de digitaçãomedido \(8 intervalos\)/);
+    expect(facts).toHaveTextContent(/Linha de base do cliente6 amostras/);
+    expect(facts).not.toHaveTextContent(/Pix do cliente/);
+    expect(within(app).getByText("Na decisão").nextElementSibling).toHaveTextContent("Nenhum.");
+    expect(within(app).getByText("Na sombra (rules-v4)")).toBeInTheDocument();
+    expect(within(app).getByText("WIFI_NEW_NETWORK")).toBeInTheDocument();
+    expect(within(app).getByText(/rede Wi-Fi que o cliente não usou/)).toBeInTheDocument();
+    expect(within(app).getByText(/Score em sombra: 62 · pesos provisórios/)).toBeInTheDocument();
+    expect(app).toHaveTextContent(/não ficam na auditoria/);
+  });
+
+  it("reads a device event in English, with the shadow off and the codes translated", () => {
+    const trace = scenarioTrace({
+      app_scenario: null,
+      app_signals: appSignalsTrace({
+        source: "device",
+        scenario: null,
+        location_recorded: false,
+        wifi_network_recorded: false,
+        reason_codes: ["APP_DEVICE_ROOTED"],
+        shadow: null,
+        glossary: { APP_DEVICE_ROOTED: "pt-BR text" },
+      }),
+    });
+    render(<TraceView trace={trace} t={enUS} locale="en-US" />);
+    expect(screen.queryByTestId("demo-badge")).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    const app = screen.getByRole("region", { name: "App signals" });
+    expect(app).toHaveTextContent(/Originphone sensors/);
+    expect(app).toHaveTextContent(/Wi-Fi networknot recorded/);
+    expect(app).toHaveTextContent(/Typing rhythmnot recorded/);
+    expect(app).toHaveTextContent(/Customer baselinenot recorded/);
+    expect(within(app).getByText(/self-reported/)).toBeInTheDocument();
+    expect(within(app).getByText(/did not run in the shadow/)).toBeInTheDocument();
+  });
+
+  it("says when typing was not measured, the baseline did not answer, and counts Pix", () => {
+    const trace = scenarioTrace({
+      app_signals: appSignalsTrace({
+        shadow: {
+          ...appSignalsTrace().shadow!,
+          typing_measured: false,
+          sample_size: null,
+          baseline_available: false,
+          weights: "approved",
+          score: null,
+          pix_count_1h: 4,
+          reason_codes: [],
+        },
+      }),
+    });
+    render(<TraceView trace={trace} t={ptBR} locale="pt-BR" />);
+    const app = screen.getByRole("region", { name: "Sinais do app" });
+    expect(app).toHaveTextContent(/Ritmo de digitaçãonão medido/);
+    expect(app).toHaveTextContent(/Linha de base do clientenão respondeu ou não está disponível/);
+    expect(app).toHaveTextContent(/Pix do cliente na última hora4/);
+    expect(within(app).getByText(/pesos aprovados/)).toBeInTheDocument();
+  });
+
+  it("has no app section and no badge for a decision without app signals", () => {
+    render(<TraceView trace={decisionTrace()} t={ptBR} locale="pt-BR" />);
+    expect(screen.queryByRole("region", { name: "Sinais do app" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("demo-badge")).not.toBeInTheDocument();
   });
 });
 

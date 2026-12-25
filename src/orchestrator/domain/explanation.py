@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from orchestrator.domain.app_signals import marker_scenario
 from orchestrator.domain.decision import Decision
 from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.primitives import FROZEN, ReasonCode
@@ -51,6 +52,30 @@ REASON_GLOSSARY: dict[str, str] = {
         "Contexto habitual: dispositivo vinculado ao cliente, rede já usada e local de costume "
         "(reduz o score)."
     ),
+    # Scorer v4 (shadow only): app signals (ADR-0052). Most come from the app's own report.
+    "TYPING_CADENCE_ANOMALY": (
+        "O ritmo de digitação medido pelo app está muito longe do habitual do cliente neste campo."
+    ),
+    "TYPING_PASTED_CREDENTIAL": "O app informa que a senha foi colada, não digitada.",
+    "BEHAVIOR_NO_BASELINE": (
+        "O cliente ainda não tem amostras suficientes de ritmo de digitação para comparar."
+    ),
+    "BEHAVIOR_BASELINE_UNAVAILABLE": (
+        "O histórico de ritmo de digitação do cliente não respondeu ou não está disponível: "
+        "o ritmo não foi comparado."
+    ),
+    "WIFI_NEW_NETWORK": (
+        "O app informa uma rede Wi-Fi que o cliente não usou nos últimos 90 dias."
+    ),
+    "APP_DEVICE_EMULATOR": (
+        "O próprio app informa que roda num emulador (autodeclarado; não substitui o provedor "
+        "de dispositivo)."
+    ),
+    "APP_DEVICE_ROOTED": (
+        "O próprio app informa que o aparelho tem root (autodeclarado; não substitui o "
+        "provedor de dispositivo)."
+    ),
+    "PIX_VELOCITY_1H": "Muitos Pix do cliente na última hora (contagem do próprio orquestrador).",
     # Policy and factor selection
     "HIGH_VALUE_TRANSACTION": "A política exige mais garantia para operações de alto valor.",
     "DEGRADED_SIGNALS": "Sinais faltando: a política aplicou o modo seguro do caso de uso.",
@@ -182,16 +207,8 @@ class DecisionFacts(BaseModel):
                 else None
             ),
             bureau=signals.bureau.model_dump(mode="json") if signals.bureau else None,
-            app_scenario=_app_scenario(payload.get("app_signals")),
+            app_scenario=marker_scenario(payload.get("app_signals")),
         )
-
-
-def _app_scenario(marker: object) -> str | None:
-    """The scenario id of the decision's ``app_signals`` marker; ``None`` for a real event."""
-    if not isinstance(marker, dict) or marker.get("source") != "scenario":
-        return None
-    scenario = marker.get("scenario")
-    return scenario if isinstance(scenario, str) else None
 
 
 class FactorExplanation(BaseModel):

@@ -36,6 +36,18 @@ export const REASON_CODES_EN_US: Record<string, string> = {
   // Scorer v3 (shadow only)
   HABITUAL_CONTEXT:
     "Habitual context: device bound to the customer, network already used and usual location (lowers the score).",
+  // Scorer v4 (shadow only): app signals (ADR-0052). Most come from the app's own report.
+  TYPING_CADENCE_ANOMALY: "The typing rhythm measured by the app is far from the customer's usual one for this field.",
+  TYPING_PASTED_CREDENTIAL: "The app reports that the password was pasted, not typed.",
+  BEHAVIOR_NO_BASELINE: "The customer does not have enough typing-rhythm samples to compare yet.",
+  BEHAVIOR_BASELINE_UNAVAILABLE:
+    "The customer's typing-rhythm history did not answer or is not available: the rhythm was not compared.",
+  WIFI_NEW_NETWORK: "The app reports a Wi-Fi network the customer has not used in the last 90 days.",
+  APP_DEVICE_EMULATOR:
+    "The app itself reports running on an emulator (self-reported; it does not replace the device provider).",
+  APP_DEVICE_ROOTED:
+    "The app itself reports a rooted phone (self-reported; it does not replace the device provider).",
+  PIX_VELOCITY_1H: "Many Pix from the customer in the last hour (the orchestrator's own count).",
   // Policy and factor selection
   HIGH_VALUE_TRANSACTION: "The policy requires more assurance for high-value operations.",
   DEGRADED_SIGNALS: "Signals missing: the policy applied the use case's safe mode.",

@@ -148,6 +148,17 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     PIX-24 floor variant, with "Falar com a gente" only (Q9); a different Pix over an
     unanswered send asks first, "Conferir o Pix anterior" opens the statement (Q11); a
     released Pix without a release time shows "Liberado depois da análise." (Q10); copy synced
+  - feat(web,ops): the operator dashboard shows the app's signals (ADR-0052, step 5.8, notes
+    proposed for PM approval): `GET /ops/decisions` gains `origin=app|scenario|other` (from the
+    audit marker; Postgres mirrors the in-memory filter) and each row `app_source` and
+    `app_scenario`; the trace gains `app_signals` (marker, location cell and Wi-Fi network
+    recorded yes/no, the shadow `rules-v4` app results without the cadence z-score, the app
+    reason codes with their pt-BR text). The dashboard shows a "DEMO · <scenario>" badge in
+    the list, the trace and the case, with a note that the event came from the demo panel and
+    is kept out of learning; an "App signals" section on the trace; an "Origem" filter; two
+    glossary terms and help points, in pt-BR and en-US. No signal value (cell, network id,
+    hash, cadence) reaches the browser (tested)
+  - feat: pt-BR (`REASON_GLOSSARY`) and en-US glossary entries for the 8 app reason codes
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device
