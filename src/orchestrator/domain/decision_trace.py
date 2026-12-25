@@ -4,6 +4,11 @@ Pure: it only reshapes what the decision already recorded (its audit payload and
 events it triggered). Nothing is recomputed and nothing here can change a decision. Stage
 times exist only for decisions recorded with ``timings_ms``; older ones show provider
 latencies and the total alone. No subject or device identifier is ever copied out.
+
+**App signals (ADR-0052, step 5.8).** The ``app_signals`` section shows only what the audit
+already holds as facts: the marker (schema, source, scenario), whether the event recorded a
+location cell or a Wi-Fi network (never the cell, the network id or the hash), and the
+results of the shadow app rules (``rules-v4``) without the cadence z-score or any mean.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -12,8 +17,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, JsonValue
 
+from orchestrator.domain.app_rules import APP_REASON_CODES
+from orchestrator.domain.app_signals import (
+    WIFI_NETWORK_PREFIX,
+    marker_scenario,
+    marker_source,
+)
 from orchestrator.domain.cost import CostEvent
 from orchestrator.domain.enums import AssuranceLevel
+from orchestrator.domain.explanation import REASON_GLOSSARY
 from orchestrator.domain.primitives import FROZEN
 
 Stage = Literal["enrichment", "scoring", "policy", "rules", "shadow"]
@@ -78,6 +90,53 @@ class TraceStage(BaseModel):
     steps: tuple[TraceStep, ...]
 
 
+class AppRulesTrace(BaseModel):
+    """What the shadow scorer's app rules recorded for this event: results only.
+
+    The cadence z-score and the cadence means are left out (behavioral biometrics, LGPD
+    art. 11): the reason codes say whether the rhythm was anomalous.
+    """
+
+    model_config = FROZEN
+
+    scorer_version: str
+    #: Score of the shadow scorer as a whole (not of the app rules alone).
+    score: int | None
+    #: ``provisional`` until the backtest sets the weights (ADR-0052 §4), else ``approved``.
+    weights: str | None
+    #: The app measured a typing rhythm, over ``sample_size`` intervals.
+    typing_measured: bool
+    sample_size: int | None
+    #: The customer's baseline: whether it answered, and how many samples it had.
+    baseline_available: bool | None
+    baseline_count: int | None
+    #: The orchestrator's own Pix count in the last hour (never the phone's).
+    pix_count_1h: int | None
+    #: App reason codes that added points in the shadow.
+    reason_codes: tuple[str, ...]
+
+
+class AppSignalsTrace(BaseModel):
+    """The decision's app signals as audited facts (ADR-0052 §3, §7). Never a signal value."""
+
+    model_config = FROZEN
+
+    schema_version: str
+    #: ``device`` (the phone's sensors) or ``scenario`` (the demo panel: SYNTHETIC).
+    source: str
+    scenario: str | None
+    #: The event recorded a 0.1 degree location cell (from the app's geohash or sent as is).
+    location_recorded: bool
+    #: The event recorded a Wi-Fi network (``wifi:`` id, from the app's salted hash).
+    wifi_network_recorded: bool
+    #: App reason codes in the active decision (none while ``rules-v4`` is shadow only).
+    reason_codes: tuple[str, ...]
+    #: ``None`` when the shadow scorer did not run the app rules (off, an older scorer, error).
+    shadow: AppRulesTrace | None
+    #: pt-BR text of each app reason code above (ADR-0020); the dashboard translates en-US.
+    glossary: dict[str, str]
+
+
 class DecisionTrace(BaseModel):
     model_config = FROZEN
 
@@ -109,6 +168,8 @@ class DecisionTrace(BaseModel):
     #: Demo scenario of the app signals (ADR-0052 §3): the dashboard shows "DEMO" (5.8).
     #: ``None`` for a real event, an event without app signals, or an older decision.
     app_scenario: str | None = None
+    #: The app signals as audited facts; ``None`` when the event had none (ADR-0052, 5.8).
+    app_signals: AppSignalsTrace | None = None
 
 
 def _dict(value: JsonValue | None) -> dict[str, JsonValue]:
@@ -353,11 +414,59 @@ def build_trace(
         estimated_factor_cost_brl=estimate if estimate is not None else ZERO,
         stages=stages,
         other_costs=tuple(costs.left),
-        app_scenario=_scenario(_dict(data.get("app_signals"))),
+        app_scenario=marker_scenario(data.get("app_signals")),
+        app_signals=_app_signals(data, event, decision),
     )
 
 
-def _scenario(app_signals: dict[str, JsonValue]) -> str | None:
-    if app_signals.get("source") != "scenario":
+def _int(value: JsonValue | None) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _bool(value: JsonValue | None) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _app_codes(value: JsonValue | None) -> tuple[str, ...]:
+    return tuple(c for c in _codes(value) if c in APP_REASON_CODES)
+
+
+def _app_rules(scorer: dict[str, JsonValue]) -> AppRulesTrace | None:
+    rules = scorer.get("app_rules")
+    if not isinstance(rules, dict) or scorer.get("error"):
         return None
-    return _str(app_signals.get("scenario")) or None
+    sample_size = _int(rules.get("sample_size"))
+    return AppRulesTrace(
+        scorer_version=_str(scorer.get("scorer_version")),
+        score=_int(scorer.get("score")),
+        weights=_str(rules.get("weights")) or None,
+        typing_measured=sample_size is not None,
+        sample_size=sample_size,
+        baseline_available=_bool(rules.get("baseline_available")),
+        baseline_count=_int(rules.get("baseline_count")),
+        pix_count_1h=_int(rules.get("pix_count_1h")),
+        reason_codes=_app_codes(rules.get("reason_codes")),
+    )
+
+
+def _app_signals(
+    data: dict[str, JsonValue], event: dict[str, JsonValue], decision: dict[str, JsonValue]
+) -> AppSignalsTrace | None:
+    marker = data.get("app_signals")
+    source = marker_source(marker)
+    if source is None:
+        return None
+    shadow = _app_rules(_dict(data.get("shadow_score")))
+    active = _app_codes(decision.get("reason_codes"))
+    codes = dict.fromkeys((*active, *(shadow.reason_codes if shadow else ())))
+    network = event.get("network_id")
+    return AppSignalsTrace(
+        schema_version=_str(_dict(marker).get("schema_version")),
+        source=source.value,
+        scenario=marker_scenario(marker),
+        location_recorded=isinstance(event.get("location"), dict),
+        wifi_network_recorded=isinstance(network, str) and network.startswith(WIFI_NETWORK_PREFIX),
+        reason_codes=active,
+        shadow=shadow,
+        glossary={c: REASON_GLOSSARY.get(c, "Código sem descrição no glossário.") for c in codes},
+    )

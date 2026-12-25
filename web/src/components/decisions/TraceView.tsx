@@ -6,6 +6,8 @@ import type { CostItem, DecisionTrace, TraceStage, TraceStep } from "@/lib/types
 
 import { Icon } from "../Icon";
 import { shortId } from "../reviews/ReviewQueue";
+import { AppSignalsPanel, DemoNote } from "./AppSignalsPanel";
+import { DemoBadge } from "./DemoBadge";
 
 interface Props {
   trace: DecisionTrace;
@@ -67,6 +69,8 @@ export function TraceView({ trace, t, locale }: Props) {
   const bars = timelineBars(trace, stageLabel);
   const legacy = trace.measured_ms === null;
   const outcome = t.case.outcome[trace.outcome as keyof typeof t.case.outcome] ?? trace.outcome;
+  const demo = trace.app_signals?.source === "scenario" || trace.app_scenario !== null;
+  const scenario = trace.app_signals?.scenario ?? trace.app_scenario;
   return (
     <>
       <header className="page-head">
@@ -77,6 +81,11 @@ export function TraceView({ trace, t, locale }: Props) {
           </Link>
           <h1>{format(tr.title, { event: shortId(trace.event_id) })}</h1>
           <ul className="chips">
+            {demo && (
+              <li>
+                <DemoBadge scenario={scenario} t={t} />
+              </li>
+            )}
             <li>
               <span className="chip__label">{t.case.facts.outcome}</span>{" "}
               <strong className={`outcome outcome--${trace.outcome}`}>{outcome}</strong>
@@ -106,6 +115,7 @@ export function TraceView({ trace, t, locale }: Props) {
           </ul>
         </div>
       </header>
+      {demo && <DemoNote scenario={scenario} t={t} />}
 
       <dl className="kpis" aria-label={tr.kpis.label} data-tour="trace-kpis">
         <Kpi label={tr.kpis.latency}>
@@ -125,6 +135,8 @@ export function TraceView({ trace, t, locale }: Props) {
         <p className="muted">{legacy ? tr.timeline.legacy : tr.timeline.intro}</p>
         <Timeline bars={bars} total={trace.latency_ms} t={t} locale={locale} />
       </section>
+
+      {trace.app_signals && <AppSignalsPanel app={trace.app_signals} t={t} locale={locale} />}
 
       {trace.stages.map((stage) => (
         <Stage key={stage.stage} stage={stage} t={t} locale={locale} />

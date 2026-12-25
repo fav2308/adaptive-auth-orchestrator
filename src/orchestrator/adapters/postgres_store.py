@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue
-from sqlalchemy import Integer, case, func, insert, select, text, tuple_
+from sqlalchemy import Integer, case, func, insert, or_, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -31,7 +31,7 @@ from orchestrator.domain.challenge import Challenge, FactorAttempt
 from orchestrator.domain.context import ConsumptionContext
 from orchestrator.domain.cost import CostEvent, CostSummaryRow
 from orchestrator.domain.cost_series import DailyCost
-from orchestrator.domain.decision_search import DecisionQuery
+from orchestrator.domain.decision_search import ORIGIN_SOURCES, DecisionQuery
 from orchestrator.domain.enums import AssuranceLevel, CostCategory
 from orchestrator.domain.otp_suspension import OtpSuspensionEvent
 from orchestrator.domain.showback import ShowbackLine
@@ -325,6 +325,13 @@ class PostgresAuditLog:
             conditions.append(audit_event.c.timestamp >= query.since)
         if query.until is not None:
             conditions.append(audit_event.c.timestamp < query.until)
+        if query.origin is not None:
+            source = payload["app_signals"]["source"].astext
+            if query.origin == "other":
+                known = [s.value for s in ORIGIN_SOURCES.values()]
+                conditions.append(or_(source.is_(None), source.not_in(known)))
+            else:
+                conditions.append(source == ORIGIN_SOURCES[query.origin].value)
         statement = (
             select(audit_event)
             .where(*conditions)

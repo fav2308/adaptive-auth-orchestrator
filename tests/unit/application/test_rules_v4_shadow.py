@@ -21,10 +21,16 @@ from orchestrator.application.load_check import run_load_check, synthetic_events
 from orchestrator.bootstrap import Runtime, build_runtime, resolve_timeouts
 from orchestrator.config import Settings
 from orchestrator.domain.app_context import map_context
-from orchestrator.domain.app_signals import AppSignals, InvalidAppSignalsError, TypedField
+from orchestrator.domain.app_signals import (
+    AppSignals,
+    InvalidAppSignalsError,
+    TypedField,
+    marker_scenario,
+    marker_source,
+)
 from orchestrator.domain.enums import FactorType, UseCase
 from orchestrator.domain.events import AuthEvent
-from orchestrator.domain.explanation import DecisionFacts, _app_scenario
+from orchestrator.domain.explanation import DecisionFacts
 from orchestrator.domain.scoring_v2 import FeatureView
 from orchestrator.domain.sla import budget_stages
 from tests.factories import FIXED_NOW, make_context, make_event
@@ -433,9 +439,14 @@ async def test_llm_facts_carry_the_scenario_flag_and_never_the_signals() -> None
 
 
 def test_facts_without_a_marker_have_no_scenario() -> None:
-    assert _app_scenario(None) is None
-    assert _app_scenario({"source": "device", "scenario": None}) is None
-    assert _app_scenario({"source": "scenario", "scenario": 3}) is None
+    assert marker_scenario(None) is None
+    assert marker_scenario({"source": "device", "scenario": None}) is None
+    assert marker_scenario({"source": "scenario", "scenario": 3}) is None
+    assert marker_scenario({"source": "scenario", "scenario": ""}) is None
+    assert marker_scenario({"source": "scenario", "scenario": "travel"}) == "travel"
+    assert marker_source({"source": "phone"}) is None
+    assert marker_source({"source": 1}) is None
+    assert marker_source("device") is None
 
 
 def test_the_backtest_knows_rules_v4() -> None:

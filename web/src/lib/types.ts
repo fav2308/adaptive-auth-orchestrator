@@ -111,6 +111,8 @@ export interface DecisionFacts {
   scorer_version: string;
   device: Record<string, unknown> | null;
   bureau: Record<string, unknown> | null;
+  /** Demo scenario id when the event came from the app's demo panel (ADR-0052 §3). */
+  app_scenario?: string | null;
 }
 
 export interface Explanation {
@@ -212,7 +214,13 @@ export interface DecisionRow {
   cost_brl: Money | null;
   degraded: boolean;
   shadow_diverges: boolean | null;
+  /** The app signals' audit marker (ADR-0052): `device` sensors or a demo `scenario`; null: none. */
+  app_source: AppSource | null;
+  /** The demo scenario id when `app_source` is `scenario`: shown as a "DEMO" badge. */
+  app_scenario: string | null;
 }
+
+export type AppSource = "device" | "scenario";
 
 /** One decision found by ``POST /ops/search``; ``pending_review``: waiting for a verdict now. */
 export interface CustomerSearchHit extends DecisionRow {
@@ -286,6 +294,35 @@ export interface DecisionTrace {
   estimated_factor_cost_brl: Money;
   stages: TraceStage[];
   other_costs: CostItem[];
+  app_scenario: string | null;
+  /** The app signals as audited facts (ADR-0052, 5.8); null when the event had none. */
+  app_signals: AppSignalsTrace | null;
+}
+
+/** What the shadow app rules (rules-v4) recorded: results only, never a cadence value. */
+export interface AppRulesTrace {
+  scorer_version: string;
+  score: number | null;
+  weights: string | null;
+  typing_measured: boolean;
+  sample_size: number | null;
+  baseline_available: boolean | null;
+  baseline_count: number | null;
+  pix_count_1h: number | null;
+  reason_codes: string[];
+}
+
+/** No signal value ever: no cell, no network id, no hash, no rhythm. */
+export interface AppSignalsTrace {
+  schema_version: string;
+  source: AppSource;
+  scenario: string | null;
+  location_recorded: boolean;
+  wifi_network_recorded: boolean;
+  reason_codes: string[];
+  shadow: AppRulesTrace | null;
+  /** pt-BR text of each app reason code (ADR-0020). */
+  glossary: Record<string, string>;
 }
 
 // -- overview per role (ADR-0046) ---------------------------------------------------------------

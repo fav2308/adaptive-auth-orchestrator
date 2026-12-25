@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { ANALYST, FINOPS } from "../playwright.config";
-import { EVENT_ID } from "../test/fixtures.ts";
+import { EVENT_ID, SCENARIO_EVENT_ID } from "../test/fixtures.ts";
 
 /**
  * Accessibility audit (axe-core, WCAG 2.2 A and AA) of every screen, per role and theme, with
@@ -16,6 +16,8 @@ const SCREENS = {
     `/reviews/${EVENT_ID}`,
     "/decisions",
     `/decisions/${EVENT_ID}`,
+    "/decisions?origin=scenario",
+    `/decisions/${SCENARIO_EVENT_ID}`,
     "/policies",
     "/glossary",
   ],

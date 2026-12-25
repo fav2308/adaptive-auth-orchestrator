@@ -271,3 +271,22 @@ def audit_marker(signals: AppSignals) -> dict[str, JsonValue]:
         "source": signals.source.value,
         "scenario": signals.scenario.value if signals.scenario else None,
     }
+
+
+def marker_source(marker: object) -> SignalSource | None:
+    """The ``source`` of a decision's audit marker; ``None``: no app signals or unreadable."""
+    if not isinstance(marker, dict):
+        return None
+    source = marker.get("source")
+    try:
+        return SignalSource(source) if isinstance(source, str) else None
+    except ValueError:
+        return None
+
+
+def marker_scenario(marker: object) -> str | None:
+    """The demo scenario id of a decision's audit marker; ``None`` for a real event."""
+    if marker_source(marker) is not SignalSource.SCENARIO:
+        return None
+    scenario = marker.get("scenario") if isinstance(marker, dict) else None
+    return scenario if isinstance(scenario, str) and scenario else None

@@ -632,6 +632,70 @@ around them. Steps 5.2 to 5.9 implement it.
     again joins or resumes that send under the same key (the swipe and Android back stay
     blocked while deciding).
 
+## Implementation notes (5.8, proposed for PM approval)
+- **Operator API, existing endpoints only.**
+  - `GET /ops/decisions` gains `origin`: `app` (marker `source = device`), `scenario` (the
+    demo panel) or `other` (no app signals, or a marker that cannot be read). The in-memory
+    log and the Postgres query share one definition (tested against each other). Each row gains
+    `app_source` (`device`, `scenario` or `null`) and `app_scenario`.
+  - `GET /ops/decisions/{event_id}/trace` keeps `app_scenario` and gains `app_signals` (or
+    `null` when the event had none): `schema_version`, `source`, `scenario`;
+    `location_recorded` and `wifi_network_recorded` (booleans: the event holds a 0.1° cell or a
+    `wifi:` network id, never the values); the app reason codes in the active decision (none
+    while `rules-v4` is shadow only); `shadow` with the `rules-v4` results (`score`,
+    `weights`, `typing_measured`, `sample_size`, `baseline_available`, `baseline_count`,
+    `pix_count_1h` and the app codes that added points); and `glossary`, the pt-BR text of those
+    codes.
+  - Nothing new is written to the audit. The section reads the marker, the event and
+    `shadow_score.app_rules`, which already exist.
+- **Left out on purpose.** The cadence z-score (behavioral biometrics, §7) stays in the audit
+  only; `TYPING_CADENCE_ANOMALY` says whether the rhythm was anomalous. No cell, network id,
+  Wi-Fi hash or cadence mean reaches the browser. A test posts real-shaped SYNTHETIC signals
+  and checks the list and trace bodies.
+- **Dashboard.**
+  - A "DEMO · <scenario>" badge appears in the decisions list, on the trace and on the case (§3
+    says case and trace). On the trace and the case, a note explains that the demo panel generated
+    the event with SYNTHETIC data and that it is kept out of learning (baseline, features,
+    backtests, agents).
+  - The badge is text, so it does not rely on colour. It is neutral (mono, dashed outline) because
+    amber means a deadline in ADR-0042, so it does not copy the app's yellow hazard banner.
+  - Rows with `source = device` show a neutral "App" tag.
+  - The "Origem" filter offers App / Cenário (demo) / Outros.
+  - On the trace, an "App signals" panel shows the facts above, the app codes with their text,
+    and the shadow score with "provisional weights".
+  - The glossary gains two terms, and the decisions and trace screens gain one help point each.
+    Every text is in both pt-BR and en-US.
+  - Playwright covers it: a tour with the mock API filters by scenario and opens the DEMO
+    trace, and axe checks both new screens in both themes.
+- **Glossary.** pt-BR and en-US entries for the 8 app codes, grouped as "Scorer v4 (shadow
+  only)" like v2/v3. The device codes say "self-reported; it does not replace the device
+  provider". `PIX_VELOCITY_1H` says it is the orchestrator's own count.
+- **Leak review (finding, pre-existing, unchanged).** The local inspection page
+  (`/inspect/api/decisions/{event_id}`, ADR-0007) returns the whole audit payload with no
+  authentication, including `event.location` (the 0.1° cell), `event.network_id`
+  (`wifi:<hash>`) and the shadow `subject_features` (`networks_90d`). It is mounted only with
+  `AAO_INSPECT_ENABLED=true` and never in production, and it is not the operator dashboard.
+  The lake's `network_id` and `geo_lat`/`geo_lon` are by design (§7).
+- **Open questions (defaults proposed):**
+  1. *Which sections the app sent and the permission states are not audited.* The marker keeps
+     only `schema_version`/`source`/`scenario` (5.2a, PM-approved), so the panel shows what
+     those sections produced and says the rest is not recorded. Default: add a `sections` map
+     to the marker in a small follow-up: per section `present`/`null`, plus `geo.permission`
+     and `network.kind`, never a value. Trade-off: the marker grows beyond the approved three
+     fields, and rows written before the follow-up show "not recorded".
+  2. *Cadence z-score to analysts.* Default: keep it out; the reason code is enough.
+     Trade-off: an analyst cannot see how far from the baseline the rhythm was.
+  3. *Points per app code in the shadow.* The audit keeps which app codes fired, not their
+     points. Default: show the shadow score and "provisional weights" only. Alternative: read
+     the points from the versioned `rules-v4` weights (a replay, as the case's score breakdown
+     does).
+  4. *DEMO badge look.* Default: neutral mono with a dashed outline, not the app's yellow
+     hazard stripes (amber means a deadline on the dashboard).
+  5. *Scenario name.* Default: the raw id (`new_wifi`), the same as the app's banner and the
+     panel's log; human labels would need copy.
+  6. *"App" tag on real app events in the list.* Default: shown, so the origin filter's values
+     are visible in the rows.
+
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
   orchestrator would need customer auth. Rejected by decision A.
