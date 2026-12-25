@@ -670,12 +670,17 @@ around them. Steps 5.2 to 5.9 implement it.
 - **Glossary.** pt-BR and en-US entries for the 8 app codes, grouped as "Scorer v4 (shadow
   only)" like v2/v3. The device codes say "self-reported; it does not replace the device
   provider". `PIX_VELOCITY_1H` says it is the orchestrator's own count.
-- **Leak review (finding, pre-existing, unchanged).** The local inspection page
-  (`/inspect/api/decisions/{event_id}`, ADR-0007) returns the whole audit payload with no
+- **Leak review (finding, pre-existing; guard added after QA 5.8 M1).** The local inspection
+  page (`/inspect/api/decisions/{event_id}`, ADR-0007) returns the whole audit payload with no
   authentication, including `event.location` (the 0.1° cell), `event.network_id`
   (`wifi:<hash>`) and the shadow `subject_features` (`networks_90d`). It is mounted only with
-  `AAO_INSPECT_ENABLED=true` and never in production, and it is not the operator dashboard.
-  The lake's `network_id` and `geo_lat`/`geo_lon` are by design (§7).
+  `AAO_INSPECT_ENABLED=true`, and the API now refuses to start with it when
+  `AAO_ENVIRONMENT=production` (`InspectForbiddenError`, like the demo directives' guard). It
+  is not the operator dashboard. The lake's `network_id` and `geo_lat`/`geo_lon` are by design
+  (§7).
+- **`PIX_VELOCITY_1H` without app signals.** The code is server-side (5.2b), so it can fire in
+  the shadow for a Pix that sent no app signals. Such a trace has no "App signals" panel
+  (`app_signals` is `null`), and the code shows only in the shadow step's reason codes.
 - **Open questions (defaults proposed):**
   1. *Which sections the app sent and the permission states are not audited.* The marker keeps
      only `schema_version`/`source`/`scenario` (5.2a, PM-approved), so the panel shows what

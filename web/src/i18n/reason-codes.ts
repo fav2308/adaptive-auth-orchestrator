@@ -41,7 +41,7 @@ export const REASON_CODES_EN_US: Record<string, string> = {
   TYPING_PASTED_CREDENTIAL: "The app reports that the password was pasted, not typed.",
   BEHAVIOR_NO_BASELINE: "The customer does not have enough typing-rhythm samples to compare yet.",
   BEHAVIOR_BASELINE_UNAVAILABLE:
-    "The customer's typing-rhythm history did not answer in time: the rhythm was not compared.",
+    "The customer's typing-rhythm history did not answer or is not available: the rhythm was not compared.",
   WIFI_NEW_NETWORK: "The app reports a Wi-Fi network the customer has not used in the last 90 days.",
   APP_DEVICE_EMULATOR:
     "The app itself reports running on an emulator (self-reported; it does not replace the device provider).",

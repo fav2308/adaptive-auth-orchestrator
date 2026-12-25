@@ -570,7 +570,7 @@ export const enUS: Messages = {
       measured: "measured ({count} intervals)",
       notMeasured: "not measured",
       baselineCount: "{count} samples",
-      baselineUnavailable: "did not answer",
+      baselineUnavailable: "did not answer or is not available",
       unknown: "not recorded",
       sectionsNote:
         "Which sections the app sent (device, location, network, typing, touch) and the permission states are not kept in the audit; only what they produced shows here.",

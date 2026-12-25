@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { ANALYST, FINOPS } from "../playwright.config";
-import { EVENT_ID, SCENARIO_EVENT_ID } from "../test/fixtures.ts";
+import { EVENT_ID, OTHER_EVENT_ID, SCENARIO_EVENT_ID } from "../test/fixtures.ts";
 
 import { shortcutsReady } from "./ready";
 
@@ -67,4 +67,13 @@ test("analyst: the demo-panel decisions are filtered by origin, badged DEMO and 
   await expect(app).toContainText("WIFI_NEW_NETWORK");
   await expect(app).toContainText("Na sombra (rules-v4)");
   await expect(app).not.toContainText("wifi:");
+});
+
+test("analyst: a demo-panel case is badged DEMO with why, a real one is not", async ({ page }) => {
+  await page.goto(`${ANALYST}/reviews/${OTHER_EVENT_ID}`);
+  await expect(page.getByTestId("demo-badge")).toHaveText("DEMO · sim_swap");
+  await expect(page.getByRole("note")).toContainText("fora do aprendizado");
+  await page.goto(`${ANALYST}/reviews/${EVENT_ID}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("3f1c2a9e");
+  await expect(page.getByTestId("demo-badge")).toHaveCount(0);
 });

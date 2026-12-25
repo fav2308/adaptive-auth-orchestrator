@@ -568,7 +568,7 @@ export const ptBR = {
       measured: "medido ({count} intervalos)",
       notMeasured: "não medido",
       baselineCount: "{count} amostras",
-      baselineUnavailable: "não respondeu",
+      baselineUnavailable: "não respondeu ou não está disponível",
       unknown: "não registrado",
       sectionsNote:
         "Quais seções o app mandou (aparelho, local, rede, digitação, toque) e o estado das permissões não ficam na auditoria; aqui aparece só o que elas produziram.",

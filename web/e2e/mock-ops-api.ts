@@ -187,7 +187,12 @@ const ROUTES: {
   {
     pattern: new RegExp(`^/ops/reviews/${OTHER_EVENT_ID}$`),
     role: "analyst",
-    body: () => caseDetail(OTHER),
+    // The second case came from the app's demo panel (ADR-0052 §3): the case shows DEMO.
+    body: () => {
+      const detail = caseDetail(OTHER);
+      detail.facts.app_scenario = "sim_swap";
+      return detail;
+    },
   },
   {
     pattern: /^\/ops\/reviews\/[0-9a-f-]{36}\/history(\?.*)?$/,

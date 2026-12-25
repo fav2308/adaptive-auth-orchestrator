@@ -277,7 +277,7 @@ describe("app signals on the trace", () => {
     render(<TraceView trace={trace} t={ptBR} locale="pt-BR" />);
     const app = screen.getByRole("region", { name: "Sinais do app" });
     expect(app).toHaveTextContent(/Ritmo de digitaçãonão medido/);
-    expect(app).toHaveTextContent(/Linha de base do clientenão respondeu/);
+    expect(app).toHaveTextContent(/Linha de base do clientenão respondeu ou não está disponível/);
     expect(app).toHaveTextContent(/Pix do cliente na última hora4/);
     expect(within(app).getByText(/pesos aprovados/)).toBeInTheDocument();
   });

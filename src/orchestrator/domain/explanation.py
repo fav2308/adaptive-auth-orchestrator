@@ -61,8 +61,8 @@ REASON_GLOSSARY: dict[str, str] = {
         "O cliente ainda não tem amostras suficientes de ritmo de digitação para comparar."
     ),
     "BEHAVIOR_BASELINE_UNAVAILABLE": (
-        "O histórico de ritmo de digitação do cliente não respondeu a tempo: o ritmo não foi "
-        "comparado."
+        "O histórico de ritmo de digitação do cliente não respondeu ou não está disponível: "
+        "o ritmo não foi comparado."
     ),
     "WIFI_NEW_NETWORK": (
         "O app informa uma rede Wi-Fi que o cliente não usou nos últimos 90 dias."
