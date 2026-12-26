@@ -632,7 +632,7 @@ around them. Steps 5.2 to 5.9 implement it.
     again joins or resumes that send under the same key (the swipe and Android back stay
     blocked while deciding).
 
-## Implementation notes (5.8, proposed for PM approval)
+## Implementation notes (5.8, PM-approved 2026-12-26)
 - **Operator API, existing endpoints only.**
   - `GET /ops/decisions` gains `origin`: `app` (marker `source = device`), `scenario` (the
     demo panel) or `other` (no app signals, or a marker that cannot be read). The in-memory
@@ -700,6 +700,9 @@ around them. Steps 5.2 to 5.9 implement it.
      panel's log; human labels would need copy.
   6. *"App" tag on real app events in the list.* Default: shown, so the origin filter's values
      are visible in the rows.
+- **PM decisions (2026-12-26):** open questions 2-6 are approved as built. Q1 is approved:
+  the audit marker gains a `sections` map (present or null per section, the location permission
+  and the network kind, never a value), in a small follow-up PR; older rows show "not recorded".
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the
