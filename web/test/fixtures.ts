@@ -355,6 +355,8 @@ export function decisionTrace(
 
 /** A SYNTHETIC decision from the app's demo panel (ADR-0052 §3), shaped like the API's trace. */
 export const SCENARIO_EVENT_ID = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
+/** A real app decision recorded before 5.8b: its marker has no sections ("not recorded"). */
+export const LEGACY_APP_EVENT_ID = "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
 
 export function appSignalsTrace(overrides: Partial<AppSignalsTrace> = {}): AppSignalsTrace {
   return {
@@ -377,6 +379,15 @@ export function appSignalsTrace(overrides: Partial<AppSignalsTrace> = {}): AppSi
     },
     glossary: {
       WIFI_NEW_NETWORK: "O app informa uma rede Wi-Fi que o cliente não usou nos últimos 90 dias.",
+    },
+    sections: {
+      device: "present",
+      location: "present",
+      network: "present",
+      typing: "present",
+      touch: "absent",
+      location_permission: "granted",
+      network_kind: "wifi",
     },
     ...overrides,
   };

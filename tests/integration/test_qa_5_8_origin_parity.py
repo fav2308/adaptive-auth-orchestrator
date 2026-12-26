@@ -22,6 +22,19 @@ MARKERS: list[object] = [
     {"schema_version": "app-signals-v1", "source": "device", "scenario": None},
     {"schema_version": "app-signals-v1", "source": "scenario", "scenario": "new_wifi"},
     {"schema_version": "app-signals-v1", "source": "scenario", "scenario": None},
+    # 5.8b markers carry ``sections``; the origin filter must read them the same way.
+    {
+        "schema_version": "app-signals-v1",
+        "source": "device",
+        "scenario": None,
+        "sections": {"device": "present", "location": None, "location_permission": None},
+    },
+    {
+        "schema_version": "app-signals-v1",
+        "source": "scenario",
+        "scenario": "travel",
+        "sections": {"location": "present", "location_permission": "denied"},
+    },
     None,  # no app signals at all
     {"source": None},
     {"source": 1},
@@ -84,5 +97,6 @@ async def test_origin_with_other_filters_and_pages_matches_memory(engine: AsyncE
         o: len(await postgres.decisions(DecisionQuery(origin=o), limit=200))
         for o in ("app", "scenario", "other")
     }
-    # 4 rows per marker: 1 device, 2 scenario markers, the other 8 are "other".
-    assert counts == {"app": 4, "scenario": 8, "other": 32}
+    # 4 rows per marker: 2 device, 3 scenario markers (one of each with 5.8b sections), the
+    # other 8 are "other".
+    assert counts == {"app": 8, "scenario": 12, "other": 32}

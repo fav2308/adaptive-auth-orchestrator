@@ -312,6 +312,55 @@ def test_typing_not_measured_and_odd_values_read_as_unknown() -> None:
     )
 
 
+def test_an_older_marker_has_no_sections() -> None:
+    app = build_trace(_app_payload(), AT.isoformat(), []).app_signals
+    assert app is not None and app.sections is None
+    assert '"sections":null' in build_trace(_app_payload(), AT.isoformat(), []).model_dump_json()
+
+
+def test_the_trace_shows_the_marker_sections() -> None:
+    payload = _app_payload()
+    payload["app_signals"]["sections"] = {
+        "device": "present",
+        "location": "present",
+        "network": None,
+        "typing": "present",
+        "touch": None,
+        "location_permission": "denied",
+        "network_kind": None,
+    }
+    app = build_trace(payload, AT.isoformat(), []).app_signals
+    assert app is not None and app.sections is not None
+    assert app.sections.model_dump() == {
+        "device": "present",
+        "location": "present",
+        "network": "absent",
+        "typing": "present",
+        "touch": "absent",
+        "location_permission": "denied",
+        "network_kind": None,
+    }
+
+
+def test_odd_section_values_never_pass_through() -> None:
+    payload = _app_payload()
+    payload["app_signals"]["sections"] = {
+        "device": "6gyf4",
+        "location": True,
+        "location_permission": "-23.5,-46.6",
+        "network_kind": "MyHomeWiFi",
+    }
+    trace = build_trace(payload, AT.isoformat(), [])
+    sections = trace.app_signals.sections  # type: ignore[union-attr]
+    assert sections is not None
+    assert {sections.device, sections.location, sections.network} == {"absent"}
+    assert (sections.location_permission, sections.network_kind) == (None, None)
+    dumped = trace.model_dump_json()
+    assert "6gyf4" not in dumped and "MyHomeWiFi" not in dumped and "-23.5" not in dumped
+    payload["app_signals"]["sections"] = "present"
+    assert build_trace(payload, AT.isoformat(), []).app_signals.sections is None  # type: ignore[union-attr]
+
+
 @pytest.mark.parametrize(
     "marker",
     [None, {"source": "phone"}, {"schema_version": "app-signals-v1"}, "scenario"],

@@ -570,8 +570,26 @@ export const ptBR = {
       baselineCount: "{count} amostras",
       baselineUnavailable: "não respondeu ou não está disponível",
       unknown: "não registrado",
-      sectionsNote:
-        "Quais seções o app mandou (aparelho, local, rede, digitação, toque) e o estado das permissões não ficam na auditoria; aqui aparece só o que elas produziram.",
+      sections: {
+        title: "Seções enviadas pelo app",
+        note: "Só se a seção veio e o estado da permissão e da rede; nunca um valor.",
+        notRecordedNote:
+          "Não registrado: decisão anterior ao registro das seções na auditoria (5.8b).",
+        names: {
+          device: "Aparelho",
+          location: "Localização",
+          network: "Rede",
+          typing: "Digitação",
+          touch: "Toque",
+        },
+        present: "enviada",
+        absent: "não enviada",
+        permission: "Permissão de localização",
+        permissions: { granted: "concedida", denied: "negada", unavailable: "indisponível" },
+        networkKind: "Tipo de rede",
+        networkKinds: { wifi: "Wi-Fi", cellular: "celular", offline: "sem conexão", unknown: "desconhecido" },
+        notSent: "seção não enviada",
+      },
       codes: "Reason codes do app",
       activeCodes: "Na decisão",
       shadowCodes: "Na sombra ({scorer})",
@@ -1021,7 +1039,7 @@ export const ptBR = {
       },
       appSignals: {
         term: "Sinais do app",
-        definition: "Sinais que o app do banco deriva no aparelho (ritmo de digitação, célula de local, hash da rede Wi-Fi, estado do aparelho). Nunca saem coordenadas, nome de rede ou teclas; a auditoria guarda só a origem e os resultados.",
+        definition: "Sinais que o app do banco deriva no aparelho (ritmo de digitação, célula de local, hash da rede Wi-Fi, estado do aparelho). Nunca saem coordenadas, nome de rede ou teclas; a auditoria guarda só a origem, quais seções vieram (com a permissão de local e o tipo de rede) e os resultados.",
       },
       demoScenario: {
         term: "DEMO (cenário de demonstração)",

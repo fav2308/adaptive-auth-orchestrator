@@ -783,3 +783,4 @@ td .tag { margin-left: 0.4rem; }
 .demo-note { margin: 0 0 1rem; padding: 0.6rem 0.8rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 0.85rem; }
 .demo-note strong { font-family: var(--mono); margin-right: 0.35rem; }
 .app-codes h4 { margin: 0.75rem 0 0.35rem; font-size: 0.85rem; }
+.app-sections { margin-top: 0.75rem; }

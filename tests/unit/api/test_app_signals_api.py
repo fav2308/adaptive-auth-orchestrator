@@ -18,7 +18,7 @@ from orchestrator.bootstrap import Runtime, build_runtime
 from orchestrator.config import Settings
 from orchestrator.main import create_app
 from tests.factories import FIXED_NOW
-from tests.unit.domain.test_app_signals import GEOHASH, WIFI_HASH, signals
+from tests.unit.domain.test_app_signals import FULL_SECTIONS, GEOHASH, WIFI_HASH, signals
 
 #: SYNTHETIC values that must never come back in an error body.
 SECRET_LIKE = ("MyHomeWiFi-synthetic", "-23.55123", "4242")
@@ -106,8 +106,25 @@ def test_scenario_event_is_marked(client: TestClient, runtime: Runtime) -> None:
         "schema_version": "app-signals-v1",
         "source": "scenario",
         "scenario": "new_wifi",
+        "sections": FULL_SECTIONS,
     }
     assert decision_row(entry)["app_scenario"] == "new_wifi"
+
+
+def test_the_audit_marker_records_the_sections_sent(client: TestClient, runtime: Runtime) -> None:
+    sparse = signals(geo={"geohash": None, "permission": "denied"}, typing=None, touch=None)
+    del sparse["device"]
+    body = _body(app_signals=sparse)
+    assert _post(client, body).status_code == 200
+    assert _entry(runtime, body["event_id"]).payload["app_signals"]["sections"] == {
+        "device": None,
+        "location": "present",
+        "network": "present",
+        "typing": None,
+        "touch": None,
+        "location_permission": "denied",
+        "network_kind": "wifi",
+    }
 
 
 def test_a_minimal_payload_and_null_sections_are_accepted(client: TestClient) -> None:

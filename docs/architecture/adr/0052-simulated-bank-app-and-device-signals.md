@@ -123,7 +123,7 @@ around them. Steps 5.2 to 5.9 implement it.
    | `new_device` | a fresh `install_id` (forces binding) | none |
 
    - Every scenario event carries `source=scenario` and its id. The decision's audit entry
-     keeps them in its `app_signals` section. The lake gets an `app_scenario` column, and
+     keeps them in its `app_signals` section (with `sections` since 5.8b). The lake gets an `app_scenario` column, and
      the dashboard shows a "DEMO" badge on the case and the trace (5.8).
    - **Excluded from learning (tested):** feature materialization, backtests, the cadence
      baseline, the pattern investigator and the policy optimizer skip scenario events. A
@@ -267,7 +267,8 @@ around them. Steps 5.2 to 5.9 implement it.
 - `collected_at` may run at most 30 s ahead of the event time or the server clock (clock skew).
 - Freshness is checked against both the event time and the server clock; stale signals are
   refused with `422 INVALID_APP_SIGNALS`, inside the idempotent run (a retry replays).
-- The audit `app_signals` marker keeps only `schema_version`, `source` and `scenario`.
+- The audit `app_signals` marker keeps only `schema_version`, `source` and `scenario`
+  (extended with `sections` in 5.8b; see those notes).
 - `device.app_version` is plain `X.Y.Z`.
 - `geo.geohash` requires `permission=granted`; `device.rooted` is always `null` on iOS.
 
@@ -703,6 +704,54 @@ around them. Steps 5.2 to 5.9 implement it.
 - **PM decisions (2026-12-26):** open questions 2-6 are approved as built. Q1 is approved:
   the audit marker gains a `sections` map (present or null per section, the location permission
   and the network kind, never a value), in a small follow-up PR; older rows show "not recorded".
+
+## Implementation notes (5.8b, PM decision Q1 of 2026-12-26, PM-approved 2026-12-26)
+- **Audit-marker contract.** The decision's `app_signals` audit section is now:
+
+  ```json
+  {
+    "schema_version": "app-signals-v1",
+    "source": "device | scenario",
+    "scenario": "<demo scenario id> | null",
+    "sections": {
+      "device": "present | null",
+      "location": "present | null",
+      "network": "present | null",
+      "typing": "present | null",
+      "touch": "present | null",
+      "location_permission": "granted | denied | unavailable | null",
+      "network_kind": "wifi | cellular | offline | unknown | null"
+    }
+  }
+  ```
+
+  `location` is the contract's `geo` section. A section is `"present"` when the app sent the
+  object, `null` when it was missing or `null`. `location_permission` is `geo.permission` and
+  `network_kind` is `network.kind` (`offline` is the contract's value for "no network"); both
+  are `null` when their section was not sent. Never a value: no geohash, Wi-Fi hash, ids,
+  counts, means, standard deviations, sample sizes, OS or app version, platform or typed field
+  (a property-style test over varied SYNTHETIC payloads checks that every leaf is one of the
+  contract's enum values, `"present"` or `null`).
+- **Append-only.** Rows written before 5.8b keep the three-field marker; nothing is rewritten.
+- **Trace.** `GET /ops/decisions/{event_id}/trace` → `app_signals.sections`: `device`,
+  `location`, `network`, `typing`, `touch` as `"present"` or `"absent"`, `location_permission`
+  and `network_kind` (or `null`). `sections` is `null` for an older row. A state outside the
+  enums is dropped to `null`, so no free text from a row reaches the browser.
+- **Dashboard.** The App signals panel replaces the "not kept in the audit" note with "Seções
+  enviadas pelo app" / "Sections sent by the app": each section sent or not sent, the location
+  permission and the network kind ("seção não enviada" when that section is absent), or "não
+  registrado" / "not recorded" with a short reason for an older decision. pt-BR and en-US;
+  axe covers a trace with and without sections, both themes.
+- **Other readers, unchanged.** The `origin` filter and the list rows read `source` and
+  `scenario` only (Postgres parity tested with 5.8b markers); the lake row keeps
+  `app_scenario` only (no new column); the explainer's facts keep `app_scenario` only, so the
+  LLM path gains nothing (§7; tested).
+- **PM decisions (2026-12-26):**
+  - The marker stores `null` for a section not sent, and the trace shows `"absent"`. Approved.
+  - The sections are not exported to the lake for now. Approved.
+  - The panel copy is approved: "enviada" and "não enviada", "seção não enviada", and "não registrado".
+- **QA 5.8b:** a corrupt row with a non-string permission or network kind no longer crashes the
+  trace; the value is dropped to `null`. An odd presence state still reads as "absent".
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

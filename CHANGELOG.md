@@ -159,6 +159,15 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     glossary terms and help points, in pt-BR and en-US. No signal value (cell, network id,
     hash, cadence) reaches the browser (tested)
   - feat: pt-BR (`REASON_GLOSSARY`) and en-US glossary entries for the 8 app reason codes
+  - feat(audit,web): the audit `app_signals` marker gains `sections` (ADR-0052, step 5.8b,
+    Q1 of the 5.8 notes approved 2026-12-26): `device`, `location`, `network`, `typing`,
+    `touch` as `"present"` or `null`, plus `location_permission` and `network_kind` (the
+    contract's enums, `null` when that section was not sent); never a value. Append-only:
+    older rows keep their three-field marker. The trace's `app_signals.sections` reads it
+    (`present`/`absent`, unknown states dropped to `null`; `null` for older rows), and the
+    dashboard's App signals panel lists each section, the permission and the network kind,
+    or "não registrado" / "not recorded" for older decisions (pt-BR and en-US, axe-clean).
+    The lake row, the `origin` filter and the explainer's facts are unchanged (tested)
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device
