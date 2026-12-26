@@ -705,7 +705,7 @@ around them. Steps 5.2 to 5.9 implement it.
   the audit marker gains a `sections` map (present or null per section, the location permission
   and the network kind, never a value), in a small follow-up PR; older rows show "not recorded".
 
-## Implementation notes (5.8b, PM decision Q1 of 2026-12-26)
+## Implementation notes (5.8b, PM decision Q1 of 2026-12-26, PM-approved 2026-12-26)
 - **Audit-marker contract.** The decision's `app_signals` audit section is now:
 
   ```json
@@ -746,6 +746,12 @@ around them. Steps 5.2 to 5.9 implement it.
   `scenario` only (Postgres parity tested with 5.8b markers); the lake row keeps
   `app_scenario` only (no new column); the explainer's facts keep `app_scenario` only, so the
   LLM path gains nothing (§7; tested).
+- **PM decisions (2026-12-26):**
+  - The marker stores `null` for a section not sent, and the trace shows `"absent"`. Approved.
+  - The sections are not exported to the lake for now. Approved.
+  - The panel copy is approved: "enviada" and "não enviada", "seção não enviada", and "não registrado".
+- **QA 5.8b:** a corrupt row with a non-string permission or network kind no longer crashes the
+  trace; the value is dropped to `null`. An odd presence state still reads as "absent".
 
 ## Alternatives
 - **The app calls the orchestrator directly:** the API key would ship in the app, and the

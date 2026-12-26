@@ -522,6 +522,8 @@ def _app_sections(value: JsonValue | None) -> AppSectionsTrace | None:
         network=state("network"),
         typing=state("typing"),
         touch=state("touch"),
-        location_permission=permission if permission in _PERMISSIONS else None,
-        network_kind=kind if kind in _NETWORK_KINDS else None,
+        location_permission=(
+            permission if isinstance(permission, str) and permission in _PERMISSIONS else None
+        ),
+        network_kind=kind if isinstance(kind, str) and kind in _NETWORK_KINDS else None,
     )

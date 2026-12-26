@@ -130,22 +130,8 @@ def test_a_non_mapping_sections_reads_as_not_recorded(value: Any) -> None:
         1,
         True,
         "present ",
-        pytest.param(
-            {"v": "present"},
-            marks=pytest.mark.xfail(
-                raises=TypeError,
-                strict=True,
-                reason="QA 5.8b: an unhashable permission/kind crashes the trace (500)",
-            ),
-        ),
-        pytest.param(
-            ["granted"],
-            marks=pytest.mark.xfail(
-                raises=TypeError,
-                strict=True,
-                reason="QA 5.8b: an unhashable permission/kind crashes the trace (500)",
-            ),
-        ),
+        {"v": "present"},
+        ["granted"],
         GEOHASH,
         WIFI_HASH,
     ],
