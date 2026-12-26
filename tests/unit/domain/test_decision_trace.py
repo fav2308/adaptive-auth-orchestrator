@@ -209,3 +209,135 @@ def test_row_has_the_list_facts_and_no_ids() -> None:
     assert "subj-" not in result.model_dump_json()
     bare = row(_entry({"event": {}, "decision": {}}))
     assert bare.score is None and bare.cost_brl is None and not bare.degraded
+
+
+# -- app signals (ADR-0052, step 5.8) ---------------------------------------------------------
+#: SYNTHETIC values that are in the audit payload and must never come out of the trace.
+_CELL = {"lat": -23.5, "lon": -46.6}
+_WIFI = "wifi:0123456789abcdef"
+
+
+def _app_payload(source: str = "scenario", scenario: str | None = "new_wifi") -> dict[str, Any]:
+    payload = _payload(
+        app_signals={"schema_version": "app-signals-v1", "source": source, "scenario": scenario},
+        shadow_score={
+            "scorer_version": "rules-v4",
+            "score": 62,
+            "reason_codes": ["DEVICE_NEW", "WIFI_NEW_NETWORK", "TYPING_PASTED_CREDENTIAL"],
+            "outcome": "step_up",
+            "diverges": True,
+            "subject_features": {"networks_90d": [_WIFI]},
+            "app_rules": {
+                "weights": "provisional",
+                "cadence_z": 4.2,
+                "sample_size": 8,
+                "baseline_count": 6,
+                "baseline_available": True,
+                "pix_count_1h": 3,
+                "reason_codes": ["WIFI_NEW_NETWORK", "TYPING_PASTED_CREDENTIAL", "NOT_AN_APP_CODE"],
+            },
+        },
+    )
+    payload["event"] = {**payload["event"], "location": _CELL, "network_id": _WIFI}
+    return payload
+
+
+def test_a_scenario_decision_shows_its_app_signals_as_facts_only() -> None:
+    trace = build_trace(_app_payload(), AT.isoformat(), [])
+    assert trace.app_scenario == "new_wifi"
+    app = trace.app_signals
+    assert app is not None
+    assert (app.schema_version, app.source, app.scenario) == (
+        "app-signals-v1",
+        "scenario",
+        "new_wifi",
+    )
+    assert app.location_recorded and app.wifi_network_recorded
+    assert app.reason_codes == ()
+    shadow = app.shadow
+    assert shadow is not None
+    assert (shadow.scorer_version, shadow.score, shadow.weights) == ("rules-v4", 62, "provisional")
+    assert shadow.typing_measured and shadow.sample_size == 8
+    assert (shadow.baseline_available, shadow.baseline_count, shadow.pix_count_1h) == (True, 6, 3)
+    assert shadow.reason_codes == ("WIFI_NEW_NETWORK", "TYPING_PASTED_CREDENTIAL")
+    assert set(app.glossary) == {"WIFI_NEW_NETWORK", "TYPING_PASTED_CREDENTIAL"}
+    assert "Wi-Fi" in app.glossary["WIFI_NEW_NETWORK"]
+    dumped = trace.model_dump_json()
+    for leaked in (
+        "0123456789abcdef",
+        "wifi:",
+        "-23.5",
+        "-46.6",
+        "cadence_z",
+        "4.2",
+        "networks_90d",
+    ):
+        assert leaked not in dumped, leaked
+
+
+def test_a_device_decision_without_shadow_app_rules() -> None:
+    payload = _app_payload(source="device", scenario=None)
+    payload["shadow_score"] = {"scorer_version": "rules-v4", "error": "TimeoutError"}
+    payload["event"] = {**payload["event"], "location": None, "network_id": "cell:abc"}
+    payload["decision"] = {
+        **payload["decision"],
+        "reason_codes": ["APP_DEVICE_ROOTED", "DEVICE_NEW"],
+    }
+    trace = build_trace(payload, AT.isoformat(), [])
+    app = trace.app_signals
+    assert app is not None and trace.app_scenario is None
+    assert (app.source, app.scenario, app.shadow) == ("device", None, None)
+    assert not app.location_recorded and not app.wifi_network_recorded
+    assert app.reason_codes == ("APP_DEVICE_ROOTED",)
+    assert list(app.glossary) == ["APP_DEVICE_ROOTED"]
+
+
+def test_typing_not_measured_and_odd_values_read_as_unknown() -> None:
+    payload = _app_payload()
+    payload["shadow_score"]["app_rules"] = {
+        "weights": None,
+        "sample_size": None,
+        "baseline_count": True,
+        "baseline_available": "yes",
+        "pix_count_1h": None,
+        "reason_codes": "WIFI_NEW_NETWORK",
+    }
+    shadow = build_trace(payload, AT.isoformat(), []).app_signals.shadow  # type: ignore[union-attr]
+    assert shadow is not None
+    assert not shadow.typing_measured and shadow.weights is None
+    assert (shadow.baseline_count, shadow.baseline_available, shadow.reason_codes) == (
+        None,
+        None,
+        (),
+    )
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [None, {"source": "phone"}, {"schema_version": "app-signals-v1"}, "scenario"],
+)
+def test_no_app_signals_section_without_a_readable_marker(marker: object) -> None:
+    payload = _payload() if marker is None else _payload(app_signals=marker)
+    trace = build_trace(payload, AT.isoformat(), [])
+    assert trace.app_signals is None and trace.app_scenario is None
+
+
+def test_query_by_origin_and_the_row_marker() -> None:
+    scenario = _entry(_app_payload())
+    device = _entry(_app_payload(source="device", scenario=None))
+    other = _entry(_payload())
+    odd = _entry(_payload(app_signals={"source": "phone"}))
+    by_origin = {
+        origin: [
+            e for e in (scenario, device, other, odd) if matches(DecisionQuery(origin=origin), e)
+        ]
+        for origin in ("app", "scenario", "other")
+    }
+    assert by_origin == {"app": [device], "scenario": [scenario], "other": [other, odd]}
+    assert (row(scenario).app_source, row(scenario).app_scenario) == ("scenario", "new_wifi")
+    assert (row(device).app_source, row(device).app_scenario) == ("device", None)
+    assert (row(other).app_source, row(other).app_scenario) == (None, None)
+    with pytest.raises(ValidationError):
+        DecisionQuery(origin="bank")  # type: ignore[arg-type]
+    dumped = row(scenario).model_dump_json()
+    assert "wifi:" not in dumped and "-23.5" not in dumped

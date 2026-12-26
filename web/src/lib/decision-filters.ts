@@ -7,6 +7,8 @@
 export const USE_CASES = ["login", "pix", "credit_request"] as const;
 export const OUTCOMES = ["allow", "step_up", "manual_review", "deny"] as const;
 export const WINDOWS = ["1h", "24h", "7d", "30d"] as const;
+/** Where the event came from (ADR-0052): the app's sensors, its demo panel, or no app signals. */
+export const ORIGINS = ["app", "scenario", "other"] as const;
 export type Window = (typeof WINDOWS)[number];
 
 const HOURS: Record<Window, number> = { "1h": 1, "24h": 24, "7d": 168, "30d": 720 };
@@ -23,6 +25,7 @@ export interface DecisionFilters {
   min_score?: number;
   max_score?: number;
   window?: Window;
+  origin?: (typeof ORIGINS)[number];
   before?: number;
 }
 
@@ -63,6 +66,8 @@ export function filtersFrom(params: Params): DecisionFilters {
   if (high !== undefined) filters.max_score = high;
   const window = pick(WINDOWS, one(params, "window"));
   if (window) filters.window = window;
+  const origin = pick(ORIGINS, one(params, "origin"));
+  if (origin) filters.origin = origin;
   const before = one(params, "before");
   if (before && /^\d{1,18}$/.test(before) && Number(before) >= 1) filters.before = Number(before);
   return filters;

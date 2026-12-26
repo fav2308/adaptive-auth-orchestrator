@@ -34,7 +34,7 @@ from orchestrator.domain.case_history import DEFAULT_LIMIT, MAX_LIMIT, CaseHisto
 from orchestrator.domain.cost_series import CostExplorerReport
 from orchestrator.domain.decision_search import DEFAULT_LIMIT as PAGE_DEFAULT
 from orchestrator.domain.decision_search import MAX_LIMIT as PAGE_MAX
-from orchestrator.domain.decision_search import DecisionPage, DecisionQuery
+from orchestrator.domain.decision_search import DecisionPage, DecisionQuery, Origin
 from orchestrator.domain.decision_trace import DecisionTrace
 from orchestrator.domain.operator import Operator, OperatorRole, authorize
 from orchestrator.domain.overview import (
@@ -270,6 +270,13 @@ async def search_decisions(
     max_score: Annotated[int | None, Query(ge=0, le=100)] = None,
     since: Annotated[datetime | None, Query()] = None,
     until: Annotated[datetime | None, Query()] = None,
+    origin: Annotated[
+        Origin | None,
+        Query(
+            description="app: the bank app's sensors; scenario: its demo panel (SYNTHETIC); "
+            "other: no app signals (ADR-0052)"
+        ),
+    ] = None,
     before: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=PAGE_MAX)] = PAGE_DEFAULT,
 ) -> DecisionPage:
@@ -284,6 +291,7 @@ async def search_decisions(
             max_score=max_score,
             since=since,
             until=until,
+            origin=origin,
         )
     except ValidationError as exc:  # crossed ranges, or a time without a zone: 422
         raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from exc

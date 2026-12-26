@@ -5,6 +5,7 @@ import {
   type DecisionFilters,
   filtersQuery,
   hasFilters,
+  ORIGINS,
   OUTCOMES,
   USE_CASES,
   WINDOWS,
@@ -14,6 +15,7 @@ import type { DecisionPage } from "@/lib/types";
 
 import { shortId } from "../reviews/ReviewQueue";
 import { TableWrap } from "../TableWrap";
+import { OriginTag } from "./DemoBadge";
 
 interface Props {
   page: DecisionPage;
@@ -103,6 +105,11 @@ export function DecisionList({ page, filters, now, t, locale }: Props) {
                   </td>
                   <td>
                     <ul className="codes">
+                      {row.app_source && (
+                        <li>
+                          <OriginTag source={row.app_source} scenario={row.app_scenario} t={t} />
+                        </li>
+                      )}
                       {row.degraded && (
                         <li>
                           <span className="tag tag--warning">{d.degraded}</span>
@@ -178,6 +185,17 @@ function Filters({ filters, t }: { filters: DecisionFilters; t: Messages }) {
           {OUTCOMES.map((o) => (
             <option key={o} value={o}>
               {t.case.outcome[o]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>{f.origin}</span>
+        <select name="origin" defaultValue={filters.origin ?? ""}>
+          <option value="">{f.any}</option>
+          {ORIGINS.map((o) => (
+            <option key={o} value={o}>
+              {f.origins[o]}
             </option>
           ))}
         </select>

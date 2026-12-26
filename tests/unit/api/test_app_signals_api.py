@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from orchestrator.adapters.demo_profiles import DEMO_API_KEYS
+from orchestrator.adapters.demo_profiles import DEMO_API_KEYS, DEMO_OPERATOR_KEYS
 from orchestrator.application.lake_export import decision_row
 from orchestrator.bootstrap import Runtime, build_runtime
 from orchestrator.config import Settings
@@ -264,3 +264,67 @@ def test_the_openapi_documents_app_signals(client: TestClient) -> None:
     request = schema["components"]["schemas"]["DecisionRequest"]
     assert "app_signals" in request["properties"]
     assert "AppSignals" in schema["components"]["schemas"]
+
+
+# -- operator API (ADR-0052, step 5.8) --------------------------------------------------------
+def test_operator_api_shows_the_origin_and_never_a_signal_value() -> None:
+    """The decisions list and trace carry the marker and audited facts, never a raw signal."""
+    runtime = build_runtime(
+        Settings(
+            sim_device_latency_ms=0,
+            sim_bureau_latency_ms=0,
+            demo_scenarios=True,
+            shadow_scoring=True,
+        )
+    )
+    runtime.decisions.clock = lambda: FIXED_NOW
+    client = TestClient(create_app(runtime))
+    device, scenario, plain = _body(), _body(), _body()
+    scenario["app_signals"] = signals(source="scenario", scenario="travel")
+    del plain["app_signals"]
+    for body in (device, scenario, plain):
+        assert _post(client, body).status_code == 200
+    asyncio.run(runtime.decisions.settle())
+    operator = {"Authorization": f"Bearer {DEMO_OPERATOR_KEYS['analyst-demo'][1]}"}
+
+    def ids(origin: str) -> list[str]:
+        page = client.get(f"/ops/decisions?origin={origin}", headers=operator)
+        assert page.status_code == 200
+        return [i["event_id"] for i in page.json()["items"]]
+
+    assert ids("app") == [device["event_id"]]
+    assert ids("scenario") == [scenario["event_id"]]
+    assert ids("other") == [plain["event_id"]]
+    assert client.get("/ops/decisions?origin=bank", headers=operator).status_code == 422
+    listed = client.get("/ops/decisions", headers=operator)
+    rows = {i["event_id"]: i for i in listed.json()["items"]}
+    assert (
+        rows[scenario["event_id"]]["app_source"],
+        rows[scenario["event_id"]]["app_scenario"],
+    ) == (
+        "scenario",
+        "travel",
+    )
+    assert rows[device["event_id"]]["app_source"] == "device"
+    assert rows[plain["event_id"]]["app_source"] is None
+
+    trace = client.get(f"/ops/decisions/{scenario['event_id']}/trace", headers=operator)
+    assert trace.status_code == 200
+    app = trace.json()["app_signals"]
+    assert (app["source"], app["scenario"], trace.json()["app_scenario"]) == (
+        "scenario",
+        "travel",
+        "travel",
+    )
+    assert app["location_recorded"] and app["wifi_network_recorded"]
+    assert app["shadow"]["scorer_version"] == "rules-v4"
+    assert app["shadow"]["typing_measured"] and app["shadow"]["sample_size"] == 8
+    assert (
+        client.get(f"/ops/decisions/{plain['event_id']}/trace", headers=operator).json()[
+            "app_signals"
+        ]
+        is None
+    )
+    for response in (listed, trace):
+        for leaked in (GEOHASH, WIFI_HASH, "wifi:", "-23.5", "-46.6", "cadence_z", "interval_"):
+            assert leaked not in response.text, leaked

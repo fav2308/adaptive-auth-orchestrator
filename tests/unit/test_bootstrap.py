@@ -187,3 +187,31 @@ def test_cpf_keys_are_required_outside_local() -> None:
         )
     )
     assert runtime.identity is not None
+
+
+def test_inspect_page_refuses_to_start_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """QA 5.8 M1: /inspect has no authentication, so production refuses it at startup."""
+    from orchestrator.config import InspectForbiddenError, check_inspect, get_settings
+    from orchestrator.main import create_app
+
+    for environment in ("production", " PRODUCTION "):
+        with pytest.raises(InspectForbiddenError, match="production"):
+            check_inspect(environment, enabled=True)
+        check_inspect(environment, enabled=False)
+    check_inspect("local", enabled=True)
+    with pytest.raises(InspectForbiddenError):
+        build_runtime(Settings(environment="production", inspect_enabled=True))
+
+    monkeypatch.setenv("AAO_ENVIRONMENT", "production")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(InspectForbiddenError):
+            create_app(inspect_enabled=True)
+        monkeypatch.setenv("AAO_INSPECT_ENABLED", "true")
+        get_settings.cache_clear()
+        with pytest.raises(InspectForbiddenError):
+            create_app()
+        paths = {getattr(r, "path", "") for r in create_app(inspect_enabled=False).routes}
+        assert not any(p.startswith("/inspect") for p in paths)
+    finally:
+        get_settings.cache_clear()

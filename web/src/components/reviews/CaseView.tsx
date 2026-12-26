@@ -11,6 +11,8 @@ import type {
   CaseSummary,
 } from "@/lib/types";
 
+import { DemoNote } from "../decisions/AppSignalsPanel";
+import { DemoBadge } from "../decisions/DemoBadge";
 import { Icon } from "../Icon";
 
 import { CaseRail, nextCaseId } from "./CaseRail";
@@ -79,6 +81,11 @@ export function CaseView({
               </Link>
               <h1>{format(t.case.title, { event: shortId(item.event_id) })}</h1>
               <ul className="chips">
+                {facts.app_scenario && (
+                  <li>
+                    <DemoBadge scenario={facts.app_scenario} t={t} />
+                  </li>
+                )}
                 <li>
                   <span className="chip__label">{t.case.facts.score}</span>{" "}
                   <strong>{formatNumber(facts.score, locale)}</strong>
@@ -112,6 +119,7 @@ export function CaseView({
               </ul>
             </div>
           </header>
+          {facts.app_scenario && <DemoNote scenario={facts.app_scenario} t={t} />}
           {recorded && <RecordedNotice recorded={recorded} t={t} />}
           {item.review_deadline && (
             <SlaClock

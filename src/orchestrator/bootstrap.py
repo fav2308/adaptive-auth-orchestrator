@@ -108,7 +108,7 @@ from orchestrator.application.operations import FinopsService, ReviewDesk
 from orchestrator.application.overview import OverviewService
 from orchestrator.application.review_status import ReviewStatusService
 from orchestrator.application.showback import ShowbackService
-from orchestrator.config import Settings
+from orchestrator.config import Settings, check_inspect
 from orchestrator.domain.demo_directives import check_demo_scenarios
 from orchestrator.domain.factors import FACE_BUREAU_SPEC
 from orchestrator.domain.llm import LlmRequest
@@ -329,9 +329,11 @@ def build_runtime(
     in-memory cadence baseline (scorer v4, ADR-0052); without ``shadow_scoring`` no baseline is
     read or written (no behavioral biometrics are kept for nothing).
 
-    Raises ``DemoDirectivesForbiddenError`` with ``demo_scenarios`` in production.
+    Raises ``DemoDirectivesForbiddenError`` with ``demo_scenarios`` in production, and
+    ``InspectForbiddenError`` with ``inspect_enabled`` in production.
     """
     check_demo_scenarios(settings.environment, settings.demo_scenarios)
+    check_inspect(settings.environment, settings.inspect_enabled)
     if stores is None:
         audit, costs, challenges = (
             InMemoryAuditLog(),

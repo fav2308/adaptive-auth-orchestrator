@@ -146,6 +146,17 @@ describe("CaseView", () => {
     expect(screen.getByText("Indisponível")).toBeInTheDocument();
   });
 
+  it("marks a demo-scenario case DEMO, with why, and a real one not", () => {
+    const base = caseDetail();
+    const { unmount } = renderCase({ ...base, facts: { ...base.facts, app_scenario: "sim_swap" } });
+    const badge = screen.getByTestId("demo-badge");
+    expect(badge).toHaveTextContent("DEMO · sim_swap");
+    expect(screen.getByRole("note")).toHaveTextContent(/painel de demonstração.*fora do aprendizado/);
+    unmount();
+    renderCase();
+    expect(screen.queryByTestId("demo-badge")).not.toBeInTheDocument();
+  });
+
   it("shows the customer's CPF masked only, and nothing when none was sent", () => {
     const { unmount } = renderCase({ ...caseDetail(), masked_cpf: "***.055.433-**" });
     expect(screen.getByTestId("case-cpf")).toHaveTextContent("***.055.433-**");

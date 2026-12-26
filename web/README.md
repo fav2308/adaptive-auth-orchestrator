@@ -49,6 +49,9 @@ confirmation dialog (⌘/Ctrl+Enter or the button opens it); "next case" is on b
 **Decisions** (ADR-0045): `/decisions` (both roles, `g d`) searches every decision; the
 filters live in the URL and are checked against the API's patterns before any call.
 `/decisions/{id}` is the trace: stage times as a timeline, then each step with its cost events.
+Events from the bank app's demo panel carry a "DEMO · <scenario>" badge in the list, the trace
+and the case, the list filters by origin (app, demo scenario, other), and the trace has an "App
+signals" section with audited facts only, never a signal value (ADR-0052, 5.8).
 
 **Overview** (ADR-0046): the home page of each role opens on its dashboard, above the role's
 shortcuts. Analysts see the queue (urgent and passed deadlines), the week's verdicts and the

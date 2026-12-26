@@ -9,7 +9,7 @@ from orchestrator import __version__
 from orchestrator.api import challenges, decisions, health, inspect, ops, showback
 from orchestrator.api.errors import register_error_handlers
 from orchestrator.bootstrap import Runtime, app_runtime
-from orchestrator.config import get_settings
+from orchestrator.config import check_inspect, get_settings
 
 
 def _bind(app: FastAPI, runtime: Runtime) -> None:
@@ -33,11 +33,13 @@ def _bind(app: FastAPI, runtime: Runtime) -> None:
 def create_app(runtime: Runtime | None = None, *, inspect_enabled: bool | None = None) -> FastAPI:
     """Create the app. Without an injected runtime, backends open in the lifespan.
 
-    The inspection page has no authentication: it is mounted only when enabled.
+    The inspection page has no authentication: it is mounted only when enabled, and never in
+    production (``InspectForbiddenError``).
     """
     settings = get_settings()
     if inspect_enabled is None:
         inspect_enabled = settings.inspect_enabled
+    check_inspect(settings.environment, inspect_enabled)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
