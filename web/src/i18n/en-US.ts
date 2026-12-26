@@ -572,8 +572,26 @@ export const enUS: Messages = {
       baselineCount: "{count} samples",
       baselineUnavailable: "did not answer or is not available",
       unknown: "not recorded",
-      sectionsNote:
-        "Which sections the app sent (device, location, network, typing, touch) and the permission states are not kept in the audit; only what they produced shows here.",
+      sections: {
+        title: "Sections sent by the app",
+        note: "Only whether each section came and the permission and network state; never a value.",
+        notRecordedNote:
+          "Not recorded: this decision predates the audit of sections (5.8b).",
+        names: {
+          device: "Device",
+          location: "Location",
+          network: "Network",
+          typing: "Typing",
+          touch: "Touch",
+        },
+        present: "sent",
+        absent: "not sent",
+        permission: "Location permission",
+        permissions: { granted: "granted", denied: "denied", unavailable: "unavailable" },
+        networkKind: "Network kind",
+        networkKinds: { wifi: "Wi-Fi", cellular: "cellular", offline: "offline", unknown: "unknown" },
+        notSent: "section not sent",
+      },
       codes: "App reason codes",
       activeCodes: "In the decision",
       shadowCodes: "In the shadow ({scorer})",
@@ -1023,7 +1041,7 @@ export const enUS: Messages = {
       },
       appSignals: {
         term: "App signals",
-        definition: "Signals the bank app derives on the phone (typing rhythm, location cell, Wi-Fi network hash, device state). Coordinates, network names and keystrokes never leave it; the audit keeps only the origin and the results.",
+        definition: "Signals the bank app derives on the phone (typing rhythm, location cell, Wi-Fi network hash, device state). Coordinates, network names and keystrokes never leave it; the audit keeps only the origin, which sections came (with the location permission and network kind) and the results.",
       },
       demoScenario: {
         term: "DEMO (demo scenario)",

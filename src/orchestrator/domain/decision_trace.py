@@ -9,6 +9,8 @@ latencies and the total alone. No subject or device identifier is ever copied ou
 already holds as facts: the marker (schema, source, scenario), whether the event recorded a
 location cell or a Wi-Fi network (never the cell, the network id or the hash), and the
 results of the shadow app rules (``rules-v4``) without the cadence z-score or any mean.
+Since 5.8b it also shows ``sections`` from the marker (which sections the app sent, the
+location permission and the network kind); ``None`` for decisions recorded before.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -19,7 +21,10 @@ from pydantic import BaseModel, Field, JsonValue
 
 from orchestrator.domain.app_rules import APP_REASON_CODES
 from orchestrator.domain.app_signals import (
+    SECTION_PRESENT,
     WIFI_NETWORK_PREFIX,
+    GeoPermission,
+    NetworkKind,
     marker_scenario,
     marker_source,
 )
@@ -116,6 +121,27 @@ class AppRulesTrace(BaseModel):
     reason_codes: tuple[str, ...]
 
 
+SectionState = Literal["present", "absent"]
+
+
+class AppSectionsTrace(BaseModel):
+    """Which ``app-signals-v1`` sections the app sent, from the audit marker (5.8b).
+
+    ``present`` or ``absent`` per section, the location permission and the network kind
+    (``None`` when that section was not sent). Never a value.
+    """
+
+    model_config = FROZEN
+
+    device: SectionState
+    location: SectionState
+    network: SectionState
+    typing: SectionState
+    touch: SectionState
+    location_permission: str | None
+    network_kind: str | None
+
+
 class AppSignalsTrace(BaseModel):
     """The decision's app signals as audited facts (ADR-0052 §3, §7). Never a signal value."""
 
@@ -135,6 +161,8 @@ class AppSignalsTrace(BaseModel):
     shadow: AppRulesTrace | None
     #: pt-BR text of each app reason code above (ADR-0020); the dashboard translates en-US.
     glossary: dict[str, str]
+    #: The sections the app sent (5.8b); ``None`` for a decision recorded before them.
+    sections: AppSectionsTrace | None = None
 
 
 class DecisionTrace(BaseModel):
@@ -469,4 +497,31 @@ def _app_signals(
         reason_codes=active,
         shadow=shadow,
         glossary={c: REASON_GLOSSARY.get(c, "Código sem descrição no glossário.") for c in codes},
+        sections=_app_sections(_dict(marker).get("sections")),
+    )
+
+
+_PERMISSIONS = frozenset(p.value for p in GeoPermission)
+_NETWORK_KINDS = frozenset(k.value for k in NetworkKind)
+
+
+def _app_sections(value: JsonValue | None) -> AppSectionsTrace | None:
+    """The marker's ``sections``; ``None`` when absent (older rows) or unreadable. A state
+    outside the contract's enums is dropped to ``None`` so no free text is ever passed on."""
+    if not isinstance(value, dict):
+        return None
+
+    def state(name: str) -> SectionState:
+        return "present" if value.get(name) == SECTION_PRESENT else "absent"
+
+    permission = value.get("location_permission")
+    kind = value.get("network_kind")
+    return AppSectionsTrace(
+        device=state("device"),
+        location=state("location"),
+        network=state("network"),
+        typing=state("typing"),
+        touch=state("touch"),
+        location_permission=permission if permission in _PERMISSIONS else None,
+        network_kind=kind if kind in _NETWORK_KINDS else None,
     )

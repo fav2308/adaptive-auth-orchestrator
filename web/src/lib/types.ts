@@ -312,6 +312,23 @@ export interface AppRulesTrace {
   reason_codes: string[];
 }
 
+export type AppSectionState = "present" | "absent";
+export type LocationPermission = "granted" | "denied" | "unavailable";
+export type NetworkKind = "wifi" | "cellular" | "offline" | "unknown";
+
+/** Which app-signals-v1 sections the app sent, from the audit marker (ADR-0052, 5.8b). */
+export interface AppSectionsTrace {
+  device: AppSectionState;
+  location: AppSectionState;
+  network: AppSectionState;
+  typing: AppSectionState;
+  touch: AppSectionState;
+  /** null when the location section was not sent. */
+  location_permission: LocationPermission | null;
+  /** null when the network section was not sent. */
+  network_kind: NetworkKind | null;
+}
+
 /** No signal value ever: no cell, no network id, no hash, no rhythm. */
 export interface AppSignalsTrace {
   schema_version: string;
@@ -323,6 +340,8 @@ export interface AppSignalsTrace {
   shadow: AppRulesTrace | null;
   /** pt-BR text of each app reason code (ADR-0020). */
   glossary: Record<string, string>;
+  /** null for a decision recorded before 5.8b ("not recorded"). */
+  sections: AppSectionsTrace | null;
 }
 
 // -- overview per role (ADR-0046) ---------------------------------------------------------------

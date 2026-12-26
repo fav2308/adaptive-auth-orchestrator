@@ -259,17 +259,47 @@ def check_freshness(signals: AppSignals, event_time: datetime, now: datetime) ->
             raise InvalidAppSignalsError(msg)
 
 
+#: Sections of ``app-signals-v1`` named in the audit marker's ``sections`` map (5.8b); the
+#: marker calls ``geo`` "location". Each is ``"present"`` when the app sent it, else ``null``.
+MARKER_SECTIONS: tuple[str, ...] = ("device", "location", "network", "typing", "touch")
+SECTION_PRESENT = "present"
+
+
+def marker_sections(signals: AppSignals) -> dict[str, JsonValue]:
+    """Which sections the app sent and two states, never a value (ADR-0052 §3, 5.8b).
+
+    ``location_permission`` is the OS permission of the location section and ``network_kind``
+    the network section's kind; both ``null`` when the section was not sent. No geohash, Wi-Fi
+    hash, count, mean, standard deviation, sample size, OS or app version.
+    """
+    sent = {
+        "device": signals.device,
+        "location": signals.geo,
+        "network": signals.network,
+        "typing": signals.typing,
+        "touch": signals.touch,
+    }
+    sections: dict[str, JsonValue] = {
+        name: SECTION_PRESENT if sent[name] is not None else None for name in MARKER_SECTIONS
+    }
+    sections["location_permission"] = signals.geo.permission.value if signals.geo else None
+    sections["network_kind"] = signals.network.kind.value if signals.network else None
+    return sections
+
+
 def audit_marker(signals: AppSignals) -> dict[str, JsonValue]:
     """What the decision's audit entry keeps of the app signals (ADR-0052 §3, §7).
 
-    Only the schema and the scenario marker: no cadence, no geohash, no Wi-Fi hash (the
-    0.1 degree cell and ``network_id`` are already in the event). Rule results come with the
-    shadow scorer (``rules-v4``) in their own section.
+    The schema, the scenario marker and, since 5.8b, ``sections`` (``marker_sections``): no
+    cadence, no geohash, no Wi-Fi hash (the 0.1 degree cell and ``network_id`` are already in
+    the event). Rule results come with the shadow scorer (``rules-v4``) in their own section.
+    Rows written before 5.8b have no ``sections``; they are never rewritten.
     """
     return {
         "schema_version": signals.schema_version,
         "source": signals.source.value,
         "scenario": signals.scenario.value if signals.scenario else None,
+        "sections": marker_sections(signals),
     }
 
 

@@ -8,6 +8,7 @@ import { createServer, type ServerResponse } from "node:http";
 
 import {
   analystOverview,
+  appSignalsTrace,
   caseDetail,
   caseSummary,
   costExplorer,
@@ -15,6 +16,7 @@ import {
   decisionTrace,
   EVENT_ID,
   finopsOverview,
+  LEGACY_APP_EVENT_ID,
   LLM,
   OTHER_EVENT_ID,
   policyOverview,
@@ -257,6 +259,17 @@ const ROUTES: {
     pattern: new RegExp(`^/ops/decisions/${SCENARIO_EVENT_ID}/trace$`),
     role: null,
     body: () => scenarioTrace(),
+  },
+  {
+    // A real app decision recorded before 5.8b: the marker has no sections ("not recorded").
+    pattern: new RegExp(`^/ops/decisions/${LEGACY_APP_EVENT_ID}/trace$`),
+    role: null,
+    body: () =>
+      scenarioTrace({
+        event_id: LEGACY_APP_EVENT_ID,
+        app_scenario: null,
+        app_signals: appSignalsTrace({ source: "device", scenario: null, sections: null }),
+      }),
   },
   {
     pattern: new RegExp(`^/ops/decisions/${EARLIER_EVENT_ID}/trace$`),

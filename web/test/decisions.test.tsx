@@ -231,7 +231,76 @@ describe("app signals on the trace", () => {
     expect(within(app).getByText("WIFI_NEW_NETWORK")).toBeInTheDocument();
     expect(within(app).getByText(/rede Wi-Fi que o cliente não usou/)).toBeInTheDocument();
     expect(within(app).getByText(/Score em sombra: 62 · pesos provisórios/)).toBeInTheDocument();
-    expect(app).toHaveTextContent(/não ficam na auditoria/);
+    const sections = within(app).getByTestId("app-sections");
+    expect(sections).toHaveTextContent(/AparelhoenviadaLocalizaçãoenviadaRedeenviadaDigitaçãoenviadaToquenão enviada/);
+    expect(sections).toHaveTextContent(/Permissão de localizaçãoconcedida/);
+    expect(sections).toHaveTextContent(/Tipo de redeWi-Fi/);
+    expect(sections).toHaveTextContent(/nunca um valor/);
+  });
+
+  it.each([
+    ["denied", "cellular", /Permissão de localizaçãonegada/, /Tipo de redecelular/],
+    ["unavailable", "offline", /Permissão de localizaçãoindisponível/, /Tipo de redesem conexão/],
+    ["granted", "unknown", /Permissão de localizaçãoconcedida/, /Tipo de rededesconhecido/],
+  ] as const)("shows the permission %s and the network %s", (permission, kind, perm, net) => {
+    const trace = scenarioTrace({
+      app_signals: appSignalsTrace({
+        sections: {
+          ...appSignalsTrace().sections!,
+          location_permission: permission,
+          network_kind: kind,
+        },
+      }),
+    });
+    render(<TraceView trace={trace} t={ptBR} locale="pt-BR" />);
+    const sections = screen.getByTestId("app-sections");
+    expect(sections).toHaveTextContent(perm);
+    expect(sections).toHaveTextContent(net);
+  });
+
+  it("says a section was not sent, in English, when the app left it out", () => {
+    const trace = scenarioTrace({
+      app_signals: appSignalsTrace({
+        sections: {
+          device: "absent",
+          location: "absent",
+          network: "absent",
+          typing: "present",
+          touch: "present",
+          location_permission: null,
+          network_kind: null,
+        },
+      }),
+    });
+    render(<TraceView trace={trace} t={enUS} locale="en-US" />);
+    const sections = screen.getByTestId("app-sections");
+    expect(sections).toHaveTextContent(/Devicenot sentLocationnot sentNetworknot sentTypingsentTouchsent/);
+    expect(sections).toHaveTextContent(/Location permissionsection not sent/);
+    expect(sections).toHaveTextContent(/Network kindsection not sent/);
+  });
+
+  it("reads 'not recorded' when a sent section has no state", () => {
+    const trace = scenarioTrace({
+      app_signals: appSignalsTrace({
+        sections: { ...appSignalsTrace().sections!, location_permission: null, network_kind: null },
+      }),
+    });
+    render(<TraceView trace={trace} t={enUS} locale="en-US" />);
+    const sections = screen.getByTestId("app-sections");
+    expect(sections).toHaveTextContent(/Location permissionnot recorded/);
+    expect(sections).toHaveTextContent(/Network kindnot recorded/);
+  });
+
+  it.each([
+    [ptBR, "pt-BR", /Seções enviadas pelo appnão registrado/, /anterior ao registro das seções/],
+    [enUS, "en-US", /Sections sent by the appnot recorded/, /predates the audit of sections/],
+  ] as const)("shows an older decision's sections as not recorded (%#)", (t, locale, head, note) => {
+    const trace = scenarioTrace({ app_signals: appSignalsTrace({ sections: null }) });
+    render(<TraceView trace={trace} t={t} locale={locale} />);
+    const sections = screen.getByTestId("app-sections");
+    expect(sections).toHaveTextContent(head);
+    expect(sections).toHaveTextContent(note);
+    expect(within(sections).queryByRole("term")).not.toBeInTheDocument();
   });
 
   it("reads a device event in English, with the shadow off and the codes translated", () => {

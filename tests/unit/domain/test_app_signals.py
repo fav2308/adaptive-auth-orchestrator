@@ -3,6 +3,7 @@
 SYNTHETIC values only: made-up geohashes and Wi-Fi hashes, no real place or network.
 """
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -11,14 +12,23 @@ from pydantic import ValidationError
 
 from orchestrator.domain.app_context import map_context
 from orchestrator.domain.app_signals import (
+    GEOHASH_ALPHABET,
+    MARKER_SECTIONS,
     MAX_AGE,
     MAX_CLOCK_SKEW,
     AppSignals,
     ConflictingContextError,
+    DemoScenario,
+    GeoPermission,
     InvalidAppSignalsError,
+    NetworkKind,
+    SignalSource,
     audit_marker,
     check_freshness,
     geohash_center,
+    marker_scenario,
+    marker_sections,
+    marker_source,
 )
 from orchestrator.domain.events import CoarseLocation
 from tests.factories import FIXED_NOW, make_event
@@ -402,17 +412,153 @@ def test_freshness_is_checked_against_the_event_time() -> None:
 # --- audit marker and the event ------------------------------------------------------------
 
 
-def test_audit_marker_keeps_the_scenario_marker_only() -> None:
+FULL_SECTIONS = {
+    "device": "present",
+    "location": "present",
+    "network": "present",
+    "typing": "present",
+    "touch": "present",
+    "location_permission": "granted",
+    "network_kind": "wifi",
+}
+
+
+def test_audit_marker_keeps_the_scenario_marker_and_the_sections() -> None:
     assert audit_marker(parse(signals())) == {
         "schema_version": "app-signals-v1",
         "source": "device",
         "scenario": None,
+        "sections": FULL_SECTIONS,
     }
     assert audit_marker(parse(signals(source="scenario", scenario="travel"))) == {
         "schema_version": "app-signals-v1",
         "source": "scenario",
         "scenario": "travel",
+        "sections": FULL_SECTIONS,
     }
+
+
+#: Payload key of each marker section (the marker calls ``geo`` "location").
+_SECTION_KEYS = {
+    "device": "device",
+    "location": "geo",
+    "network": "network",
+    "typing": "typing",
+    "touch": "touch",
+}
+
+
+@pytest.mark.parametrize("mask", range(2 ** len(MARKER_SECTIONS)))
+def test_marker_sections_for_every_combination_of_sections(mask: int) -> None:
+    sent = {name for i, name in enumerate(MARKER_SECTIONS) if mask >> i & 1}
+    base = signals()
+    data = {k: v for k, v in base.items() if k not in _SECTION_KEYS.values()}
+    for name in sent:
+        data[_SECTION_KEYS[name]] = base[_SECTION_KEYS[name]]
+    sections = marker_sections(parse(data))
+    assert sections == {
+        **{name: "present" if name in sent else None for name in MARKER_SECTIONS},
+        "location_permission": "granted" if "location" in sent else None,
+        "network_kind": "wifi" if "network" in sent else None,
+    }
+
+
+def test_explicit_null_sections_are_not_present() -> None:
+    nulls = signals(device=None, geo=None, network=None, typing=None, touch=None)
+    assert marker_sections(parse(nulls)) == {
+        **dict.fromkeys(MARKER_SECTIONS),
+        "location_permission": None,
+        "network_kind": None,
+    }
+
+
+@pytest.mark.parametrize("permission", ["granted", "denied", "unavailable"])
+def test_marker_sections_keep_the_location_permission(permission: str) -> None:
+    geo = {"geohash": GEOHASH if permission == "granted" else None, "permission": permission}
+    sections = marker_sections(parse(signals(geo=geo)))
+    assert sections["location"] == "present"
+    assert sections["location_permission"] == permission
+
+
+@pytest.mark.parametrize("kind", ["wifi", "cellular", "offline", "unknown"])
+def test_marker_sections_keep_the_network_kind(kind: str) -> None:
+    network = {"kind": kind, "wifi_hash": WIFI_HASH if kind == "wifi" else None}
+    sections = marker_sections(parse(signals(network=network)))
+    assert sections["network"] == "present"
+    assert sections["network_kind"] == kind
+
+
+def _leaves(value: object) -> list[object]:
+    if isinstance(value, dict):
+        return [leaf for item in value.values() for leaf in _leaves(item)]
+    if isinstance(value, list):
+        return [leaf for item in value for leaf in _leaves(item)]
+    return [value]
+
+
+#: The only values a marker may hold: the contract's enums and ``present`` (never a value).
+_ALLOWED_MARKER_VALUES = {
+    None,
+    "app-signals-v1",
+    "present",
+    *(s.value for s in SignalSource),
+    *(s.value for s in DemoScenario),
+    *(p.value for p in GeoPermission),
+    *(k.value for k in NetworkKind),
+}
+
+
+@pytest.mark.parametrize("platform", ["android", "ios"])
+@pytest.mark.parametrize("source", ["device", "scenario"])
+def test_the_marker_never_holds_a_signal_value(platform: str, source: str) -> None:
+    """Property-style: a realistic SYNTHETIC payload, varied values, and not one of them (nor
+    any number) reaches the marker; only enum states and ``present``."""
+    for seed in range(25):
+        payload = signals(
+            source=source,
+            scenario="new_wifi" if source == "scenario" else None,
+            typing={
+                "field": "pix_amount" if seed % 2 else "password",
+                "sample_size": 2 + seed,
+                "interval_mean_ms": 97 + 13 * seed,
+                "interval_stdev_ms": 11 + 7 * seed,
+                "pasted": bool(seed % 3),
+            },
+            touch={
+                "tap_count": 3 + seed,
+                "interval_mean_ms": 401 + seed,
+                "interval_stdev_ms": 77 + seed,
+            },
+            geo={"geohash": "6gy" + GEOHASH_ALPHABET[seed] * 2, "permission": "granted"},
+            network={"kind": "wifi", "wifi_hash": f"{seed:02x}" + "a1b2c3d4e5f607"},
+            device={
+                "platform": platform,
+                "os_major": 10 + seed,
+                "physical": bool(seed % 2),
+                "rooted": (seed % 2 == 0) if platform == "android" else None,
+                "app_version": f"1.{seed}.3",
+            },
+        )
+        marker = audit_marker(parse(payload))
+        text = json.dumps(marker)
+        leaves = _leaves(marker)
+        assert set(leaves) <= _ALLOWED_MARKER_VALUES
+        assert not any(isinstance(leaf, int | float) for leaf in leaves)
+        for secret in (
+            payload["geo"]["geohash"],
+            payload["network"]["wifi_hash"],
+            payload["device"]["app_version"],
+            platform,
+            "password",
+            "pix_amount",
+        ):
+            assert secret not in text
+
+
+def test_older_markers_without_sections_still_read() -> None:
+    older = {"schema_version": "app-signals-v1", "source": "scenario", "scenario": "travel"}
+    assert marker_source(older) is SignalSource.SCENARIO
+    assert marker_scenario(older) == "travel"
 
 
 def test_the_event_never_dumps_its_app_signals() -> None:

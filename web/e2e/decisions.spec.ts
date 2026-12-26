@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { ANALYST, FINOPS } from "../playwright.config";
-import { EVENT_ID, OTHER_EVENT_ID, SCENARIO_EVENT_ID } from "../test/fixtures.ts";
+import { EVENT_ID, LEGACY_APP_EVENT_ID, OTHER_EVENT_ID, SCENARIO_EVENT_ID } from "../test/fixtures.ts";
 
 import { shortcutsReady } from "./ready";
 
@@ -67,6 +67,17 @@ test("analyst: the demo-panel decisions are filtered by origin, badged DEMO and 
   await expect(app).toContainText("WIFI_NEW_NETWORK");
   await expect(app).toContainText("Na sombra (rules-v4)");
   await expect(app).not.toContainText("wifi:");
+  const sections = app.getByTestId("app-sections");
+  await expect(sections.getByRole("heading", { name: "Seções enviadas pelo app" })).toBeVisible();
+  await expect(sections).toContainText("Toquenão enviada");
+  await expect(sections).toContainText("Permissão de localizaçãoconcedida");
+  await expect(sections).toContainText("Tipo de redeWi-Fi");
+
+  // A decision recorded before the sections were audited (5.8b) reads "não registrado".
+  await page.goto(`${ANALYST}/decisions/${LEGACY_APP_EVENT_ID}`);
+  const older = page.getByRole("region", { name: "Sinais do app" }).getByTestId("app-sections");
+  await expect(older).toContainText("Seções enviadas pelo appnão registrado");
+  await expect(older).toContainText("anterior ao registro das seções");
 });
 
 test("analyst: a demo-panel case is badged DEMO with why, a real one is not", async ({ page }) => {

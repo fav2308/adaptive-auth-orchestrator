@@ -28,7 +28,7 @@ from orchestrator.domain.events import AuthEvent
 from orchestrator.domain.idempotency import IdempotencyConflictError, request_fingerprint
 from orchestrator.infra.lake import ParquetLakeSink, open_lake
 from tests.factories import FIXED_NOW, make_context, make_event
-from tests.unit.domain.test_app_signals import GEOHASH, WIFI_HASH, signals
+from tests.unit.domain.test_app_signals import FULL_SECTIONS, GEOHASH, WIFI_HASH, signals
 
 
 class _Clock:
@@ -88,6 +88,7 @@ async def test_the_audit_keeps_the_marker_and_never_the_cadence() -> None:
         "schema_version": "app-signals-v1",
         "source": "device",
         "scenario": None,
+        "sections": FULL_SECTIONS,
     }
     event = payload["event"]
     assert isinstance(event, dict)
@@ -113,10 +114,13 @@ async def test_a_scenario_event_is_marked_in_the_audit_the_lake_row_and_the_trac
         "schema_version": "app-signals-v1",
         "source": "scenario",
         "scenario": "travel",
+        "sections": FULL_SECTIONS,
     }
     assert decision_row(entry)["app_scenario"] == "travel"
     trace = build_trace(entry.payload, entry.timestamp.isoformat(), ())
     assert trace.app_scenario == "travel"
+    assert trace.app_signals is not None and trace.app_signals.sections is not None
+    assert trace.app_signals.sections.location_permission == "granted"
 
 
 async def test_a_device_event_has_no_scenario_in_the_lake_row() -> None:
