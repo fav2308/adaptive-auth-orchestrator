@@ -168,6 +168,16 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
     dashboard's App signals panel lists each section, the permission and the network kind,
     or "não registrado" / "not recorded" for older decisions (pt-BR and en-US, axe-clean).
     The lake row, the `origin` filter and the explainer's facts are unchanged (tested)
+  - feat(mobile,demo): the Orla demo video (step 5.9). `docs/assets/orla-demo.mp4` (en-US),
+    `orla-demo.pt-BR.mp4` (about 85 s each, H.264, 30 fps, under 4 MB) and a GIF of each
+    for the README: the app in a phone frame and the dashboard side by side, with captions,
+    a title card and an end card, all SYNTHETIC. `make demo-video` records them headless on a
+    real local stack (orchestrator in memory mode with policy-v5, demo scenarios and shadow
+    scoring; bank in demo mode; the dashboard's build; Playwright screencast, ffmpeg).
+    The app gains an Expo web target for recording only: `react-dom`, `react-native-web`,
+    `@expo/metro-runtime` at the SDK 58 pins, and `*.web.ts` files that only the web bundle
+    uses (no sensors, so every section is null; an in-memory secure store; no haptics). The
+    phone bundle and its behaviour are unchanged; no key in the web export (checked)
 
 ### Security
 - fix(bank): QA findings on 5.3 (ADR-0052 5.3 notes, migration `0002`): the device

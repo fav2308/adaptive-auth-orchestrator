@@ -82,6 +82,19 @@ There is no login in v0.1, so keep it on a private network (ADR-0040). For devel
 from a scripted walkthrough against the mock API (SYNTHETIC data and a SYNTHETIC CPF; needs
 ffmpeg), in the light theme; for the dark one, `DEMO_VARIANTS="en-US:dark pt-BR:dark" make demo-gif`.
 
+### Orla, the simulated bank app
+![Orla app and operator dashboard: login on a new phone, a Pix with a routine check, the demo panel's new_wifi, a WhatsApp code, a held Pix, the decision's app signals and the release](docs/assets/orla-demo.gif)
+
+**Orla** is a fictitious bank (ADR-0052): a React Native + Expo app ([`mobile/`](mobile/README.md))
+and its backend ([`bank/`](bank/README.md)), which calls the orchestrator. Everything in it is
+SYNTHETIC. The video (85 s) shows a login on a new phone with a face check, Pix with a password,
+a code and a hold for review, and the same events in the dashboard, marked DEMO.
+Full video: [orla-demo.mp4](docs/assets/orla-demo.mp4). In Portuguese:
+[orla-demo.pt-BR.mp4](docs/assets/orla-demo.pt-BR.mp4) and
+[orla-demo.pt-BR.gif](docs/assets/orla-demo.pt-BR.gif). `make demo-video` records both again
+on a real local stack in memory mode, headless (needs ffmpeg; the app runs as an Expo web export,
+a recording target only).
+
 ### Run a release (self-hosted)
 Each version tag publishes the API and dashboard images to GitHub Container Registry
 (ADR-0050). Run them with `deploy/compose.yml`: no demo keys, no database ports, secrets in

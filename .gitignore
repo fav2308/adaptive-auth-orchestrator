@@ -30,3 +30,6 @@ dump.rdb
 
 # Worktrees of parallel role agents (Phase 5)
 .claude/worktrees/
+
+# make demo-video: the web export, frames and logs (the outputs go to docs/assets/)
+demo/.out/

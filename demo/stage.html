@@ -1,0 +1,317 @@
+<!doctype html>
+<!--
+  The stage of the Orla demo video (make demo-video): 1920x1080, the app in a simple phone
+  frame on the left, the operator dashboard on the right, a caption band at the bottom, and the
+  title and end cards. demo/record.mjs drives it through window.stage and records it.
+  Query: ?app=<app url>&dash=<dashboard url>
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Orla demo stage</title>
+    <style>
+      @font-face {
+        font-family: "StageInter";
+        font-weight: 500;
+        src: url("/fonts/500.ttf");
+      }
+      @font-face {
+        font-family: "StageInter";
+        font-weight: 600;
+        src: url("/fonts/600.ttf");
+      }
+      @font-face {
+        font-family: "StageInter";
+        font-weight: 700;
+        src: url("/fonts/700.ttf");
+      }
+      :root {
+        --brand: #2347d6;
+        --ink: #0b1220;
+        --muted: #5b6474;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+      body {
+        font-family: "StageInter", system-ui, sans-serif;
+        background:
+          radial-gradient(1200px 700px at 20% 10%, #eef2ff, transparent),
+          linear-gradient(160deg, #f6f7fb, #e8ecf6);
+        color: var(--ink);
+      }
+      .label {
+        position: absolute;
+        top: 34px;
+        font: 600 20px/1 "StageInter";
+        color: var(--muted);
+        letter-spacing: 0.02em;
+        transition: color 0.4s;
+      }
+      .label.on {
+        color: var(--brand);
+      }
+      .label::before {
+        content: "";
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: currentColor;
+        margin-right: 10px;
+        vertical-align: 1px;
+      }
+      #app-label {
+        left: 111px;
+      }
+      #dash-label {
+        left: 600px;
+      }
+      .pane {
+        position: absolute;
+        transition:
+          opacity 0.45s,
+          filter 0.45s;
+      }
+      .pane.dim {
+        opacity: 0.5;
+        filter: saturate(0.6);
+      }
+      #phone {
+        left: 101px;
+        top: 72px;
+        width: 418px;
+        height: 872px;
+        padding: 14px;
+        border-radius: 58px;
+        background: #101521;
+        box-shadow:
+          0 0 0 2px #2a3142,
+          0 30px 70px rgba(16, 21, 33, 0.35);
+      }
+      #app {
+        display: block;
+        width: 390px;
+        height: 844px;
+        border: 0;
+        border-radius: 44px;
+        background: #fff;
+      }
+      #window {
+        left: 600px;
+        top: 72px;
+        width: 1282px;
+        height: 838px;
+        border-radius: 14px;
+        background: #fff;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 1px #cfd5e3,
+          0 30px 70px rgba(16, 21, 33, 0.22);
+      }
+      #window .bar {
+        height: 36px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        background: #eef1f7;
+        border-bottom: 1px solid #d9deea;
+      }
+      #window .bar i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #c9cfdc;
+      }
+      #window .bar span {
+        margin-left: 12px;
+        font: 500 14px/1 "StageInter";
+        color: var(--muted);
+      }
+      #dash {
+        display: block;
+        width: 1280px;
+        height: 800px;
+        border: 0;
+      }
+      #caption {
+        position: absolute;
+        left: 50%;
+        bottom: 26px;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: 1860px;
+        padding: 14px 30px;
+        border-radius: 20px;
+        background: var(--ink);
+        color: #fff;
+        text-align: center;
+        font: 600 30px/1.3 "StageInter";
+        box-shadow: 0 10px 30px rgba(11, 18, 32, 0.3);
+        transition: opacity 0.3s;
+      }
+      #caption:empty {
+        opacity: 0;
+      }
+      .card {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 22px;
+        background: linear-gradient(160deg, #1b37b8, #2347d6 55%, #3b5ff0);
+        color: #fff;
+        transition: opacity 0.6s;
+        z-index: 20;
+        pointer-events: none;
+      }
+      .card.hidden {
+        opacity: 0;
+      }
+      .card .brand {
+        font: 700 150px/1 "StageInter";
+        letter-spacing: -0.04em;
+      }
+      .card .line {
+        font: 600 54px/1.2 "StageInter";
+      }
+      .card .product {
+        font: 600 38px/1.2 "StageInter";
+        opacity: 0.92;
+      }
+      .card .text {
+        font: 500 34px/1.35 "StageInter";
+        max-width: 1300px;
+        opacity: 0.95;
+      }
+      .card .note {
+        margin-top: 26px;
+        font: 600 24px/1 "StageInter";
+        padding: 12px 22px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+      }
+      #pointer {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 30px;
+        height: 44px;
+        z-index: 30;
+        pointer-events: none;
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+        transform: translate(1100px, 600px);
+      }
+      .ripple {
+        position: absolute;
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        z-index: 29;
+        background: rgba(255, 196, 0, 0.25);
+        border: 3px solid #ffc400;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app-label" class="label"></div>
+    <div id="dash-label" class="label"></div>
+    <div id="phone" class="pane"><iframe id="app" title="app"></iframe></div>
+    <div id="window" class="pane dim">
+      <div class="bar"><i></i><i></i><i></i><span id="dash-title"></span></div>
+      <iframe id="dash" title="dashboard"></iframe>
+    </div>
+    <div id="caption"></div>
+    <div id="title" class="card">
+      <div class="brand" id="t-brand"></div>
+      <div class="line" id="t-line"></div>
+      <div class="product" id="t-product"></div>
+      <div class="note" id="t-note"></div>
+    </div>
+    <div id="end" class="card hidden">
+      <div class="product" id="e-product" style="font-size: 64px"></div>
+      <div class="text" id="e-line"></div>
+      <div class="note" id="e-note"></div>
+    </div>
+    <svg
+      id="pointer"
+      style="opacity: 0"
+      viewBox="0 0 14 20"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M1.5 1.5 L1.5 16 L5 12.6 L7.6 18.4 L10 17.3 L7.5 11.6 L12.3 11.6 Z"
+        fill="#ffffff"
+        stroke="#000000"
+        stroke-width="1.1"
+        stroke-linejoin="round"
+      />
+    </svg>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const $ = (id) => document.getElementById(id);
+      window.stage = {
+        load() {
+          $("app").src = q.get("app");
+          $("dash").src = q.get("dash");
+        },
+        setup(c) {
+          $("app-label").textContent = c.labels.app;
+          $("dash-label").textContent = c.labels.dashboard;
+          $("dash-title").textContent = c.labels.dashboard;
+          $("t-brand").textContent = c.title.brand;
+          $("t-line").textContent = c.title.line;
+          $("t-product").textContent = c.title.product;
+          $("t-note").textContent = c.title.note;
+          $("e-product").textContent = c.end.product;
+          $("e-line").textContent = c.end.line;
+          $("e-note").textContent = c.end.note;
+        },
+        caption(text) {
+          $("caption").textContent = text ?? "";
+        },
+        focus(side) {
+          $("phone").classList.toggle("dim", side === "dash");
+          $("window").classList.toggle("dim", side === "app");
+          $("app-label").classList.toggle("on", side === "app");
+          $("dash-label").classList.toggle("on", side === "dash");
+        },
+        card(id, shown) {
+          $(id).classList.toggle("hidden", !shown);
+          $("pointer").style.opacity = shown ? "0" : "1";
+        },
+        pointer(x, y) {
+          $("pointer").style.transform = `translate(${x - 3}px, ${y - 2}px)`;
+        },
+        ripple(x, y) {
+          const r = document.createElement("div");
+          r.className = "ripple";
+          r.style.transform = `translate(${x - 25}px, ${y - 25}px)`;
+          document.body.append(r);
+          r.animate(
+            [
+              { scale: "0.3", opacity: 1 },
+              { scale: "1.5", opacity: 0 },
+            ],
+            {
+              duration: 550,
+              easing: "ease-out",
+            },
+          ).finished.then(() => r.remove());
+        },
+      };
+    </script>
+  </body>
+</html>

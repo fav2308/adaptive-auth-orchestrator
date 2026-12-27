@@ -20,6 +20,32 @@ pt-BR. Versão en-US só quando o PM pedir.
 | `linkedin/` | Posts e artigos na voz do PM | `linkedin-storyteller` |
 | [`../assets/`](../assets/) | GIFs e capturas usados nas peças | coordenador (gravação), PM (aprovação) |
 
+## Vídeo da Orla (app + painel, passo 5.9)
+Gravado neste repositório, sem simulador de celular: o app roda como exportação web do Expo
+(só para gravar), ao lado do painel do operador, numa pilha local real com dados SINTÉTICOS.
+
+| Arquivo | O que é |
+|---|---|
+| [`../assets/orla-demo.pt-BR.mp4`](../assets/orla-demo.pt-BR.mp4) | Vídeo em português, cerca de 85 s, 1920 × 1080, 30 fps, H.264, sem áudio |
+| [`../assets/orla-demo.mp4`](../assets/orla-demo.mp4) | O mesmo vídeo em inglês (app e painel em inglês) |
+| [`../assets/orla-demo.pt-BR.gif`](../assets/orla-demo.pt-BR.gif) | GIF em português, 960 px, mais rápido (1,3×), menos de 5 MB |
+| [`../assets/orla-demo.gif`](../assets/orla-demo.gif) | GIF em inglês, o do README |
+
+- **Roteiro:** cartão de título ("Orla · Protege sem complicar.") → login num celular novo
+  (escolha do cliente, senha 2468, confirmação pelo rosto) → Pix de R$ 50,00 com a senha de
+  rotina → painel de demonstração com `new_wifi` (faixa DEMO) → Pix de R$ 1.500,00 com código
+  por WhatsApp (123456) → Pix de R$ 2.000,00 retido ("Resposta até HH:MM", valor reservado) →
+  no painel, decisões com Origem = Cenário (demo), o selo DEMO e os "Sinais do app" do trace →
+  o analista marca o Pix como legítimo → de volta ao app, Pix liberado → cartão final.
+- **Legendas:** queimadas no vídeo, em `demo/captions.mjs` (rascunho do engenheiro mobile; o
+  `copywriter` revisa o texto antes de publicar).
+- **Para reels (9:16):** o vídeo é 16:9. Corte o celular (à esquerda, cerca de 420 × 880 px)
+  ou o painel (à direita, 1280 × 800 px) em vez de ampliar o GIF.
+- **Regravar:** `make demo-video` (ou `DEMO_LOCALES=pt-BR make demo-video`). Horários e ids
+  mudam a cada gravação; os nomes, valores e chaves são sempre os mesmos dados sintéticos.
+- Nada real aparece: clientes, CPFs mascarados, telefone mascarado e chaves Pix
+  (`@exemplo.test`) são fictícios, e a chave de operador nunca sai do servidor do painel.
+
 ## Status usados no calendário
 - `a escrever`: peça planejada, sem rascunho.
 - `rascunho`: texto pronto para revisão do PM.
