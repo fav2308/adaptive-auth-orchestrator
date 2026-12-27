@@ -143,12 +143,15 @@ web-e2e:
 demo-gif:
 	cd web && npm run build && DEMO_VARIANTS="$(DEMO_VARIANTS)" npm run demo-gif
 
-# Rebuild docs/assets/orla-demo.mp4 (en-US), orla-demo.pt-BR.mp4 and a GIF of each: the Orla app
-# (Expo web export, a recording target only) and the dashboard on a real local stack in memory
-# mode (policy-v5, demo scenarios, shadow scoring), SYNTHETIC data, headless. Needs ffmpeg, web/
-# and mobile/ installed and a Python with the orchestrator and the bank (make install,
-# make bank-install). Ports 8910-8950 on 127.0.0.1. One language: DEMO_LOCALES=pt-BR.
+# Rebuild the Orla demo videos: the Orla app (Expo web export, a recording target only) and the
+# dashboard on a real local stack in memory mode (policy-v5, demo scenarios, shadow scoring),
+# SYNTHETIC data, headless. Two variants, en-US and pt-BR each: new_wifi
+# (docs/assets/orla-demo[.pt-BR].mp4 and a GIF of each) and sim_swap
+# (docs/assets/orla-demo-simswap[.pt-BR].mp4). Needs ffmpeg, Playwright's Chromium, web/ and
+# mobile/ installed and a Python with the orchestrator and the bank (make install,
+# make bank-install). Ports 8910-8950 free on 127.0.0.1.
+# One variant or language: DEMO_VIDEOS=sim_swap DEMO_LOCALES=pt-BR.
 DEMO_PYTHON ?= python
 demo-video:
 	cd web && npm run build
-	DEMO_PYTHON="$(DEMO_PYTHON)" DEMO_LOCALES="$(DEMO_LOCALES)" node demo/record.mjs
+	DEMO_PYTHON="$(DEMO_PYTHON)" DEMO_VIDEOS="$(DEMO_VIDEOS)" DEMO_LOCALES="$(DEMO_LOCALES)" node demo/record.mjs

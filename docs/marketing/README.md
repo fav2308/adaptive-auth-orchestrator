@@ -30,6 +30,8 @@ Gravado neste repositório, sem simulador de celular: o app roda como exportaç�
 | [`../assets/orla-demo.mp4`](../assets/orla-demo.mp4) | O mesmo vídeo em inglês (app e painel em inglês) |
 | [`../assets/orla-demo.pt-BR.gif`](../assets/orla-demo.pt-BR.gif) | GIF em português, 960 px, mais rápido (1,3×), menos de 5 MB |
 | [`../assets/orla-demo.gif`](../assets/orla-demo.gif) | GIF em inglês, o do README |
+| [`../assets/orla-demo-simswap.pt-BR.mp4`](../assets/orla-demo-simswap.pt-BR.mp4) | Segunda versão, em português: o cenário `sim_swap` no lugar do `new_wifi` (mesmo formato, sem GIF) |
+| [`../assets/orla-demo-simswap.mp4`](../assets/orla-demo-simswap.mp4) | A segunda versão em inglês |
 
 - **Roteiro:** cartão de título ("Orla · Protege sem complicar.") → login num celular novo
   (escolha do cliente, senha 2468, confirmação pelo rosto) → Pix de R$ 50,00 com a senha de
@@ -37,11 +39,20 @@ Gravado neste repositório, sem simulador de celular: o app roda como exportaç�
   por WhatsApp (123456) → Pix de R$ 2.000,00 retido ("Resposta até HH:MM", valor reservado) →
   no painel, decisões com Origem = Cenário (demo), o selo DEMO e os "Sinais do app" do trace →
   o analista marca o Pix como legítimo → de volta ao app, Pix liberado → cartão final.
+- **Roteiro da versão `sim_swap`:** igual até o painel de demonstração, que liga `sim_swap`
+  ("operadora: chip trocado há 1 dia") → o mesmo Pix de R$ 1.500,00 pede o rosto em vez do
+  código ("Houve uma mudança recente na sua linha de celular ou no seu cadastro.") → Pix de
+  R$ 2.000,00 retido → no painel, o selo `DEMO · sim_swap` e, no trace do Pix de R$ 1.500,00,
+  a etapa "Troca de SIM" (`days_since_change` 1, `max_days` 7, `excluded_factors` com
+  `otp_sms` e `otp_whatsapp`) e o "Fator escolhido" `face_biometrics` com
+  `SIM_CHANGED_RECENTLY` → revisão → Pix liberado → cartão final. Sem GIF, para manter o
+  repositório leve.
 - **Legendas:** queimadas no vídeo, em `demo/captions.mjs` (rascunho do engenheiro mobile; o
   `copywriter` revisa o texto antes de publicar).
 - **Para reels (9:16):** o vídeo é 16:9. Corte o celular (à esquerda, cerca de 420 × 880 px)
   ou o painel (à direita, 1280 × 800 px) em vez de ampliar o GIF.
-- **Regravar:** `make demo-video` (ou `DEMO_LOCALES=pt-BR make demo-video`). Horários e ids
+- **Regravar:** `make demo-video` grava as quatro (ou `DEMO_VIDEOS=sim_swap DEMO_LOCALES=pt-BR
+  make demo-video`; o que precisa estar instalado está no README da raiz). Horários e ids
   mudam a cada gravação; os nomes, valores e chaves são sempre os mesmos dados sintéticos.
 - Nada real aparece: clientes, CPFs mascarados, telefone mascarado e chaves Pix
   (`@exemplo.test`) são fictícios, e a chave de operador nunca sai do servidor do painel.

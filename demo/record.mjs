@@ -1,5 +1,10 @@
-// make demo-video: record the Orla demo video (app + operator dashboard), headless, on a real
-// local stack with SYNTHETIC data only.
+// make demo-video: record the Orla demo videos (app + operator dashboard), headless, on a real
+// local stack with SYNTHETIC data only. Two variants, each in pt-BR and en-US:
+//   - new_wifi: the R$ 1.500,00 Pix asks for a WhatsApp code; the trace shows the app signals.
+//     docs/assets/orla-demo[.pt-BR].mp4 and a GIF of each (the README's).
+//   - sim_swap: the carrier reports a SIM swapped 1 day ago, so the same Pix asks for a face
+//     check (SMS and WhatsApp ruled out); the trace shows the SIM check and the factor.
+//     docs/assets/orla-demo-simswap[.pt-BR].mp4, no GIF.
 //
 //   1. exports the Orla app for web (a recording target, not a product; mobile/README);
 //   2. checks that no orchestrator/operator key is in the app export or the dashboard's
@@ -9,13 +14,17 @@
 //      (BANK_DEMO=true), the app export with the bank behind it on one origin
 //      (demo/serve-app.mjs), the dashboard's production build (operator key server-side only)
 //      and the stage page (demo/stage.html);
-//   4. per language, on a fresh orchestrator and bank, plays the script on the stage and saves
-//      Chromium's screencast (every repaint, timestamped) with the cuts of the waits;
-//   5. encodes docs/assets/orla-demo[.pt-BR].mp4 (H.264, 30 fps) and a GIF of each with ffmpeg.
+//   4. per variant and language, on a fresh orchestrator and bank, plays the script on the
+//      stage and saves Chromium's screencast (every repaint, timestamped) with the cuts of the
+//      waits;
+//   5. encodes the MP4 (H.264, 30 fps) and, for new_wifi, a GIF with ffmpeg.
 //
-// Needs: Node 22, ffmpeg, web/ built (`npm run build`), mobile/ installed, and a Python with the
-// orchestrator and the bank installed (DEMO_PYTHON, default `python`).
-// Env: DEMO_LOCALES="pt-BR en-US" (default both), DEMO_PYTHON, DEMO_SKIP_EXPORT=1.
+// Needs: Node 22, ffmpeg, web/ built (`npm run build`), mobile/ installed, Playwright's
+// Chromium, and a Python with the orchestrator and the bank installed (DEMO_PYTHON, default
+// `python`). Every port in 8910-8950 on 127.0.0.1 must be free: it aborts otherwise, and when a
+// service it started exits early.
+// Env: DEMO_VIDEOS="new_wifi,sim_swap" (default both), DEMO_LOCALES="pt-BR en-US" (default
+// both), DEMO_PYTHON, DEMO_SKIP_EXPORT=1, DEMO_ASSETS (output folder, default docs/assets).
 import { spawn, spawnSync } from "node:child_process";
 import {
   createReadStream,
@@ -27,6 +36,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { connect, createServer as createTcpServer } from "node:net";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,10 +45,18 @@ import { CAPTIONS } from "./captions.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "demo/.out");
-const ASSETS = join(ROOT, "docs/assets");
+const ASSETS = resolve(process.env.DEMO_ASSETS || join(ROOT, "docs/assets"));
 const PY = process.env.DEMO_PYTHON || "python";
 const LOCALES = (process.env.DEMO_LOCALES || "pt-BR en-US")
   .split(/\s+/)
+  .filter(Boolean);
+/** The two videos: which demo scenario the panel turns on, the file name, and a GIF or not. */
+const VARIANTS = {
+  new_wifi: { scenario: "new_wifi", name: "orla-demo", gif: true },
+  sim_swap: { scenario: "sim_swap", name: "orla-demo-simswap", gif: false },
+};
+const VARIANT_IDS = (process.env.DEMO_VIDEOS || "new_wifi,sim_swap")
+  .split(/[\s,]+/)
   .filter(Boolean);
 const HOST = "127.0.0.1";
 const PORT = { orch: 8910, bank: 8920, app: 8930, dash: 8940, stage: 8950 };
@@ -63,6 +81,9 @@ const run = (cmd, args, opts = {}) => {
 };
 
 // ---------------------------------------------------------------- processes (stopped by pid)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Grace before a process group that ignores SIGTERM gets SIGKILL. */
+const STOP_GRACE_MS = 4000;
 const children = new Set();
 function start(name, cmd, args, { cwd = ROOT, env = {} } = {}) {
   mkdirSync(join(OUT, "logs"), { recursive: true });
@@ -73,34 +94,118 @@ function start(name, cmd, args, { cwd = ROOT, env = {} } = {}) {
     stdio: ["ignore", log, log],
     detached: true,
   });
+  child.label = name;
+  child.stopping = false;
   children.add(child);
-  child.on("exit", () => children.delete(child));
+  child.on("exit", (code, signal) => {
+    // Kept in `children` until its whole group is gone (stop): `next start` can exit and
+    // leave next-server behind.
+    if (child.stopping) return;
+    // A service that dies mid-recording would leave a stranger (or nothing) on its port.
+    console.error(
+      `${name} exited early (${signal ?? code}); see demo/.out/logs/${name}.log`,
+    );
+    process.exit(1);
+  });
   return child;
 }
-function stop(child) {
-  // Its own process group (next start forks next-server): stop the group, by pid.
-  if (child && child.exitCode === null) {
+/** Is any process of the child's group (its own, detached) still alive? */
+function groupAlive(child) {
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function signalGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
     try {
-      process.kill(-child.pid, "SIGTERM");
+      child.kill(signal);
     } catch {
-      child.kill("SIGTERM");
+      /* already gone */
     }
+  }
+}
+/** SIGTERM to the child's process group (next start forks next-server), SIGKILL after the grace. */
+async function stop(child) {
+  if (!child) return;
+  child.stopping = true;
+  if (!groupAlive(child)) return void children.delete(child);
+  signalGroup(child, "SIGTERM");
+  const deadline = Date.now() + STOP_GRACE_MS;
+  while (groupAlive(child) && Date.now() < deadline) await sleep(100);
+  if (groupAlive(child)) {
+    console.warn(`${child.label} did not stop on SIGTERM: SIGKILL`);
+    signalGroup(child, "SIGKILL");
   }
   children.delete(child);
 }
-const stopAll = () => [...children].forEach(stop);
-process.on("exit", stopAll);
-for (const sig of ["SIGINT", "SIGTERM"])
-  process.on(sig, () => process.exit(130));
+const stopAll = () => Promise.all([...children].map(stop));
+// Until every group it started is gone, `children` keeps it, so an exit in the middle of a stop
+// (an error, a second signal) still reaches stopAllNow.
+/** On process exit nothing async runs: SIGTERM, a short synchronous wait, then SIGKILL. */
+function stopAllNow() {
+  const left = [...children].filter(groupAlive);
+  left.forEach((c) => {
+    c.stopping = true;
+    signalGroup(c, "SIGTERM");
+  });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + STOP_GRACE_MS;
+  while (left.some(groupAlive) && Date.now() < deadline)
+    Atomics.wait(wait, 0, 0, 100);
+  left.filter(groupAlive).forEach((c) => signalGroup(c, "SIGKILL"));
+}
+process.on("exit", stopAllNow);
+for (const [sig, code] of [
+  ["SIGHUP", 129],
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+]) {
+  process.on(sig, () => {
+    void stopAll().finally(() => process.exit(code));
+  });
+}
 
-async function healthy(url, what, tries = 120) {
+/** Free when nobody listens on it and it can be bound on HOST. */
+async function portFree(port) {
+  const listening = await new Promise((ok) => {
+    const socket = connect({ host: HOST, port });
+    socket.setTimeout(500);
+    socket.once("connect", () => (socket.destroy(), ok(true)));
+    socket.once("timeout", () => (socket.destroy(), ok(false)));
+    socket.once("error", () => ok(false));
+  });
+  if (listening) return false;
+  return new Promise((ok) => {
+    const probe = createTcpServer();
+    probe.once("error", () => ok(false));
+    probe.listen(port, HOST, () => probe.close(() => ok(true)));
+  });
+}
+async function needFree(port, what) {
+  if (!(await portFree(port)))
+    throw new Error(
+      `port ${port} (${what}) is already in use on ${HOST}: stop what listens there first`,
+    );
+}
+
+/** Up when the URL answers ok and the child that serves it is still ours and running. */
+async function healthy(url, what, child, tries = 120) {
   for (let i = 0; i < tries; i++) {
+    if (child && child.exitCode !== null)
+      throw new Error(
+        `${what} exited (${child.exitCode}); see demo/.out/logs/`,
+      );
     try {
       if ((await fetch(url)).ok) return;
     } catch {
       /* not up yet */
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await sleep(250);
   }
   throw new Error(`${what} did not start (${url}); see demo/.out/logs/`);
 }
@@ -115,6 +220,8 @@ const PYTHONPATH = [
   .join(":");
 
 async function startBackend() {
+  await needFree(PORT.orch, "orchestrator");
+  await needFree(PORT.bank, "bank");
   const orch = start(
     "orchestrator",
     PY,
@@ -129,7 +236,7 @@ async function startBackend() {
       },
     },
   );
-  await healthy(`${URL_OF.orch}/health`, "orchestrator");
+  await healthy(`${URL_OF.orch}/health`, "orchestrator", orch);
   const bank = start(
     "bank",
     PY,
@@ -145,7 +252,7 @@ async function startBackend() {
     ],
     { env: { PYTHONPATH, BANK_DEMO: "true", BANK_AAO_BASE_URL: URL_OF.orch } },
   );
-  await healthy(`${URL_OF.bank}/v1/demo`, "bank");
+  await healthy(`${URL_OF.bank}/v1/demo`, "bank", bank);
   return [orch, bank];
 }
 
@@ -169,7 +276,10 @@ function stageServer() {
     res.writeHead(200, { "content-type": hit[1] });
     createReadStream(hit[0]).pipe(res);
   });
-  return new Promise((ok) => server.listen(PORT.stage, HOST, () => ok(server)));
+  return new Promise((ok, fail) => {
+    server.once("error", fail);
+    server.listen(PORT.stage, HOST, () => ok(server));
+  });
 }
 
 // ---------------------------------------------------------------- the script
@@ -186,13 +296,13 @@ const appText = (locale) => {
   };
 };
 
-async function record(browser, locale) {
-  const C = CAPTIONS[locale];
+async function record(browser, variant, locale) {
+  const C = CAPTIONS[variant.id][locale];
   const A = appText(locale);
   const L = (await import(`../web/src/i18n/${locale}.ts`))[
     locale === "pt-BR" ? "ptBR" : "enUS"
   ];
-  const framesDir = join(OUT, `frames-${locale}`);
+  const framesDir = join(OUT, `frames-${variant.id}-${locale}`);
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(framesDir, { recursive: true });
 
@@ -325,12 +435,14 @@ async function record(browser, locale) {
     await glide(await aim(target));
     await pause(dwell);
   };
-  const beside = async (target, dwell) => {
+  /** To the right of the words; `top` puts the tip at their top edge, so the arrow hangs
+   * into the gap below instead of over the next line. */
+  const beside = async (target, dwell, { top = false } = {}) => {
     await aim(target);
     const box = await target.boundingBox();
     await glide({
       x: Math.round(box.x + box.width + 14),
-      y: Math.round(box.y + box.height / 2),
+      y: Math.round(top ? box.y + 2 : box.y + box.height / 2),
     });
     await pause(dwell);
   };
@@ -382,9 +494,58 @@ async function record(browser, locale) {
     await play();
   } catch (error) {
     await page
-      .screenshot({ path: join(OUT, `failed-${locale}.png`) })
+      .screenshot({ path: join(OUT, `failed-${variant.id}-${locale}.png`) })
       .catch(() => undefined);
     throw error;
+  }
+  async function traceAppSignals(row) {
+    await caption(C.trace);
+    await click(row.getByRole("link").first(), 300);
+    await cutWhile(() =>
+      dash.getByText(L.trace.app.title, { exact: true }).waitFor(),
+    );
+    await pause(900);
+    await glide({ x: 1240, y: 600 });
+    const heading = dash.getByText(L.trace.app.title, { exact: true });
+    const top = (await heading.boundingBox())?.y ?? 700;
+    await wheel(top - 150);
+    await pause(600);
+    // Beside the words, so the pointer never hides what it points at.
+    await beside(
+      dash.getByText(L.trace.app.sections.title, { exact: true }),
+      1500,
+    );
+    await beside(
+      dash.getByText(L.trace.app.sections.absent, { exact: true }).first(),
+      3000,
+    );
+  }
+  async function traceSimSwap(row) {
+    await caption(C.sim);
+    await click(row.getByRole("link").first(), 300);
+    const simStep = dash
+      .getByText(L.trace.rules.sim_check, { exact: true })
+      .first();
+    await cutWhile(() => simStep.waitFor());
+    await pause(900);
+    await glide({ x: 1240, y: 600 });
+    // The SIM check and the factor picked, both in view (the Rules and factor stage).
+    const top = (await simStep.boundingBox())?.y ?? 700;
+    await wheel(top - 380);
+    await pause(600);
+    // The pointer stays clear of what it points at: right of the excluded factors, then right
+    // of the reason code (the factor picked, face_biometrics, is in plain view above it).
+    await beside(
+      dash.getByText('["otp_sms","otp_whatsapp"]', { exact: true }).first(),
+      3600,
+      { top: true },
+    );
+    await caption(C.factor);
+    await beside(
+      dash.getByText("SIM_CHANGED_RECENTLY", { exact: true }).first(),
+      3800,
+      { top: true },
+    );
   }
   async function play() {
     // Title card, while the app and dashboard load behind it (cut down to a few seconds).
@@ -446,7 +607,7 @@ async function record(browser, locale) {
     await cutWhile(() => appSees(A("Fazer outro Pix")));
     await pause(1300);
 
-    // The demo panel: new_wifi on, the DEMO strip.
+    // The demo panel: the variant's scenario on, the DEMO strip.
     await caption(C.panel);
     await tap("Voltar ao início", 400);
     await tap("Você", 500);
@@ -464,23 +625,37 @@ async function record(browser, locale) {
       await page.mouse.up();
       await pause(110);
     }
-    await appSees("new_wifi");
+    await appSees(variant.scenario);
     await pause(500);
-    await click(app.getByText("new_wifi", { exact: true }), 900);
+    await click(app.getByText(variant.scenario, { exact: true }), 900);
     await caption(C.banner, 1800);
     await click(app.getByText("✕", { exact: true }).first(), 500);
     await pause(900);
 
-    // Pix 2: R$ 1.500,00, a WhatsApp code.
+    // Pix 2: R$ 1.500,00. new_wifi: a WhatsApp code. sim_swap: OTP ruled out, a face check.
     await caption(C.pix2);
     await tap("Pix", 400);
     await tap("Enviar", 300);
     await pix("atelie.sol@exemplo.test", "150000");
-    await cutWhile(() => appSees("123456"));
-    await caption(C.otp, 1800);
-    const otp = app.getByLabel(A("Código de 6 dígitos")).first();
-    await click(otp, 150);
-    await otp.pressSequentially("123456", { delay: 140 });
+    if (variant.id === "sim_swap") {
+      await cutWhile(() => appSees("capture-demo-ok"));
+      // The face screen and its why sentence ("a recent change to the line") stay readable.
+      await caption(C.face, 2600);
+      await click(
+        app.getByText("capture-demo-ok", { exact: false }).first(),
+        300,
+      );
+      await click(
+        app.getByText(A("Tirar foto"), { exact: false }).first(),
+        200,
+      );
+    } else {
+      await cutWhile(() => appSees("123456"));
+      await caption(C.otp, 1800);
+      const otp = app.getByLabel(A("Código de 6 dígitos")).first();
+      await click(otp, 150);
+      await otp.pressSequentially("123456", { delay: 140 });
+    }
     await cutWhile(() => appSees(A("Fazer outro Pix")));
     await pause(1300);
 
@@ -492,7 +667,8 @@ async function record(browser, locale) {
     await glide({ x: 548, y: 640 });
     await caption(C.held, 3800);
 
-    // The dashboard: decisions by origin, the DEMO badge, the trace's app signals.
+    // The dashboard: decisions by origin, the DEMO badge, then the R$ 1.500,00 trace (new_wifi:
+    // the app signals; sim_swap: the SIM check and the factor picked).
     await focus("dash");
     await caption(C.decisions);
     await click(
@@ -519,30 +695,12 @@ async function record(browser, locale) {
     );
     await pause(1500);
     await caption(C.badge);
-    await hover(dash.getByText("DEMO · new_wifi").first(), 2600);
-    await caption(C.trace);
+    await hover(dash.getByText(`DEMO · ${variant.scenario}`).first(), 2600);
     const row = dash
       .getByRole("row")
       .filter({ hasText: /1\.500,00|1,500\.00/ });
-    await click(row.getByRole("link").first(), 300);
-    await cutWhile(() =>
-      dash.getByText(L.trace.app.title, { exact: true }).waitFor(),
-    );
-    await pause(900);
-    await glide({ x: 1240, y: 600 });
-    const heading = dash.getByText(L.trace.app.title, { exact: true });
-    const top = (await heading.boundingBox())?.y ?? 700;
-    await wheel(top - 150);
-    await pause(600);
-    // Beside the words, so the pointer never hides what it points at.
-    await beside(
-      dash.getByText(L.trace.app.sections.title, { exact: true }),
-      1500,
-    );
-    await beside(
-      dash.getByText(L.trace.app.sections.absent, { exact: true }).first(),
-      3000,
-    );
+    if (variant.id === "sim_swap") await traceSimSwap(row);
+    else await traceAppSignals(row);
 
     // The review queue: the held Pix is legitimate.
     await caption(C.review);
@@ -629,7 +787,7 @@ export function timeline(frames, cuts) {
   return out.map((f) => ({ ...f, at: f.at - t0 }));
 }
 
-function compose(locale, { framesDir, frames, cuts }) {
+function compose(variant, locale, { framesDir, frames, cuts }) {
   const list = timeline(frames, cuts);
   const lines = ["ffconcat version 1.0"];
   list.forEach((f, i) => {
@@ -642,7 +800,7 @@ function compose(locale, { framesDir, frames, cuts }) {
   lines.push(`file '${join(framesDir, list.at(-1).file)}'`);
   const concat = join(framesDir, "list.ffconcat");
   writeFileSync(concat, `${lines.join("\n")}\n`);
-  const name = locale === "en-US" ? "orla-demo" : `orla-demo.${locale}`;
+  const name = locale === "en-US" ? variant.name : `${variant.name}.${locale}`;
   const mp4 = join(ASSETS, `${name}.mp4`);
   const gif = join(ASSETS, `${name}.gif`);
   run("ffmpeg", [
@@ -670,6 +828,18 @@ function compose(locale, { framesDir, frames, cuts }) {
     "-an",
     mp4,
   ]);
+  const probe = spawnSync("ffprobe", [
+    "-v",
+    "error",
+    "-show_entries",
+    "format=duration",
+    "-of",
+    "csv=p=0",
+    mp4,
+  ]);
+  const mb = (f) => (statSync(f).size / 1024 / 1024).toFixed(1);
+  const made = `${variant.id} ${locale}: ${mp4} ${Number(probe.stdout).toFixed(1)} s ${mb(mp4)} MB`;
+  if (!variant.gif) return void console.log(made);
   // The README GIF: the same cut, faster and smaller (a palette from the whole clip).
   const gifFilter =
     "setpts=PTS/1.3,fps=8,scale=960:-1:flags=lanczos,split[a][b];" +
@@ -686,19 +856,7 @@ function compose(locale, { framesDir, frames, cuts }) {
     "0",
     gif,
   ]);
-  const probe = spawnSync("ffprobe", [
-    "-v",
-    "error",
-    "-show_entries",
-    "format=duration",
-    "-of",
-    "csv=p=0",
-    mp4,
-  ]);
-  const mb = (f) => (statSync(f).size / 1024 / 1024).toFixed(1);
-  console.log(
-    `${locale}: ${mp4} ${Number(probe.stdout).toFixed(1)} s ${mb(mp4)} MB; ${gif} ${mb(gif)} MB`,
-  );
+  console.log(`${made}; ${gif} ${mb(gif)} MB`);
 }
 
 // ---------------------------------------------------------------- main
@@ -707,7 +865,16 @@ async function main() {
     throw new Error("ffmpeg is needed");
   if (!existsSync(join(ROOT, "web/.next/BUILD_ID")))
     throw new Error("build the dashboard first: cd web && npm run build");
+  const variants = VARIANT_IDS.map((id) => {
+    if (!VARIANTS[id]) throw new Error(`no demo variant ${id}`);
+    for (const locale of LOCALES)
+      if (!CAPTIONS[id]?.[locale])
+        throw new Error(`no captions for ${id} ${locale}`);
+    return { id, ...VARIANTS[id] };
+  });
+  for (const [what, port] of Object.entries(PORT)) await needFree(port, what);
   mkdirSync(OUT, { recursive: true });
+  mkdirSync(ASSETS, { recursive: true });
   const appDir = join(OUT, "app");
   if (!process.env.DEMO_SKIP_EXPORT || !existsSync(appDir)) {
     rmSync(appDir, { recursive: true, force: true });
@@ -759,24 +926,30 @@ async function main() {
     },
   );
   const stage = await stageServer();
-  const browser = await chromium.launch();
+  // The signals are ours (stop the services, then exit): Playwright's own SIGINT handler would
+  // exit before the services are stopped. The browser is closed on exit either way.
+  const browser = await chromium.launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  });
   try {
-    await healthy(`${URL_OF.dash}/api/health`, "dashboard");
-    for (const locale of LOCALES) {
-      if (!CAPTIONS[locale]) throw new Error(`no captions for ${locale}`);
-      const backend = await startBackend();
-      try {
-        compose(locale, await record(browser, locale));
-      } finally {
-        backend.forEach(stop);
-        await new Promise((r) => setTimeout(r, 800));
+    await healthy(`${URL_OF.app}/`, "app", appServer);
+    await healthy(`${URL_OF.dash}/api/health`, "dashboard", dashboard);
+    for (const variant of variants) {
+      for (const locale of LOCALES) {
+        const backend = await startBackend();
+        try {
+          compose(variant, locale, await record(browser, variant, locale));
+        } finally {
+          await Promise.all(backend.map(stop));
+        }
       }
     }
   } finally {
     await browser.close();
     stage.close();
-    stop(dashboard);
-    stop(appServer);
+    await Promise.all([stop(dashboard), stop(appServer)]);
   }
 }
 
