@@ -49,6 +49,15 @@ describe('no-keys.js', () => {
     expect(r.stderr).toContain('no file scanned');
   });
 
+  it('fails on an empty folder even next to a folder with files', () => {
+    mkdirSync(join(dir, 'full'));
+    writeFileSync(join(dir, 'full', 'a.js'), 'const x = 1;');
+    mkdirSync(join(dir, 'empty'));
+    const r = check(join(dir, 'full'), join(dir, 'empty'));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('no file scanned');
+  });
+
   it('fails on a missing path', () => {
     const r = check(join(dir, 'missing'));
     expect(r.status).toBe(2);

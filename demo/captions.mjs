@@ -2,7 +2,7 @@
 // language. Two variants: `new_wifi` (orla-demo[.pt-BR].mp4) and `sim_swap`
 // (orla-demo-simswap[.pt-BR].mp4). They share the title and end cards, the login, the first
 // Pix, the held Pix and the review; each variant adds the captions of its own scenario.
-// Draft wording by the mobile engineer for the copywriter to review (voice-and-tone.md).
+// Wording reviewed by the copywriter (voice-and-tone.md).
 // Captions state only what the screen and the decision's trace show. Everything in the
 // videos is SYNTHETIC: the cards say so.
 
@@ -26,7 +26,8 @@ const COMMON = {
     bind: "Celular novo: o orquestrador pede uma confirmação pelo rosto antes de confiar nele.",
     home: "Pronto. Lúcia está no app, com o saldo de uma conta aberta há 10 dias.",
     pix1: "Um Pix de R$ 50,00 para uma chave nova.",
-    routine: "A política pede a senha de 4 dígitos: uma confirmação de rotina para este Pix.",
+    routine:
+      "A política pede a senha de 4 dígitos: uma confirmação de rotina para este Pix.",
     banner: "A faixa DEMO fica visível enquanto o cenário estiver ligado.",
     pix2: "Agora um Pix de R$ 1.500,00: valor mais alto pede uma confirmação a mais.",
     pix3: "Mais R$ 2.000,00: o total passa de R$ 3.000 em 24 h numa conta nova.",

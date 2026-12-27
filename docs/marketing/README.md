@@ -47,8 +47,8 @@ Gravado neste repositório, sem simulador de celular: o app roda como exportaç�
   `otp_sms` e `otp_whatsapp`) e o "Fator escolhido" `face_biometrics` com
   `SIM_CHANGED_RECENTLY` → revisão → Pix liberado → cartão final. Sem GIF, para manter o
   repositório leve.
-- **Legendas:** queimadas no vídeo, em `demo/captions.mjs` (rascunho do engenheiro mobile; o
-  `copywriter` revisa o texto antes de publicar).
+- **Legendas:** queimadas no vídeo, em `demo/captions.mjs` (texto revisado pelo
+  `copywriter`).
 - **Para reels (9:16):** o vídeo é 16:9. Corte o celular (à esquerda, cerca de 420 × 880 px)
   ou o painel (à direita, 1280 × 800 px) em vez de ampliar o GIF.
 - **Regravar:** `make demo-video` grava as quatro (ou `DEMO_VIDEOS=sim_swap DEMO_LOCALES=pt-BR

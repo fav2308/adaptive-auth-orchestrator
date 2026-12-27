@@ -28,17 +28,20 @@ for (const target of targets) {
     console.error(`no such file or folder: ${target}`);
     process.exit(2);
   }
+  let inTarget = 0;
   for (const file of files(target)) {
-    scanned += 1;
+    inTarget += 1;
     if (PATTERN.test(fs.readFileSync(file).toString('latin1'))) hits.push(file);
   }
+  if (inTarget === 0) {
+    // Each target must hold files: an empty export next to a full folder fails too.
+    console.error(`no file scanned in: ${target}`);
+    process.exit(2);
+  }
+  scanned += inTarget;
 }
 if (hits.length > 0) {
   console.error(`API key pattern found in:\n${hits.join('\n')}`);
   process.exit(1);
-}
-if (scanned === 0) {
-  console.error(`no file scanned in: ${targets.join(' ')}`);
-  process.exit(2);
 }
 console.warn(`no API key in ${scanned} files`);

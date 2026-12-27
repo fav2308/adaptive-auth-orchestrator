@@ -499,7 +499,6 @@ async function record(browser, variant, locale) {
     throw error;
   }
   async function traceAppSignals(row) {
-    await caption(C.trace);
     await click(row.getByRole("link").first(), 300);
     await cutWhile(() =>
       dash.getByText(L.trace.app.title, { exact: true }).waitFor(),
@@ -509,6 +508,8 @@ async function record(browser, variant, locale) {
     const heading = dash.getByText(L.trace.app.title, { exact: true });
     const top = (await heading.boundingBox())?.y ?? 700;
     await wheel(top - 150);
+    // The caption waits for the screen it describes.
+    await caption(C.trace);
     await pause(600);
     // Beside the words, so the pointer never hides what it points at.
     await beside(
@@ -521,7 +522,6 @@ async function record(browser, variant, locale) {
     );
   }
   async function traceSimSwap(row) {
-    await caption(C.sim);
     await click(row.getByRole("link").first(), 300);
     const simStep = dash
       .getByText(L.trace.rules.sim_check, { exact: true })
@@ -532,6 +532,7 @@ async function record(browser, variant, locale) {
     // The SIM check and the factor picked, both in view (the Rules and factor stage).
     const top = (await simStep.boundingBox())?.y ?? 700;
     await wheel(top - 380);
+    await caption(C.sim);
     await pause(600);
     // The pointer stays clear of what it points at: right of the excluded factors, then right
     // of the reason code (the factor picked, face_biometrics, is in plain view above it).
@@ -703,13 +704,13 @@ async function record(browser, variant, locale) {
     else await traceAppSignals(row);
 
     // The review queue: the held Pix is legitimate.
-    await caption(C.review);
     await click(
       dash.getByRole("link", { name: L.nav.reviews, exact: true }),
       300,
     );
     const caseLink = dash.locator('a[href^="/reviews/"]').first();
     await cutWhile(() => caseLink.waitFor());
+    await caption(C.review);
     await pause(600);
     await click(caseLink, 300);
     const legit = dash.getByRole("radio", {
@@ -733,9 +734,9 @@ async function record(browser, variant, locale) {
 
     // Back in the app: released (the app polls; the wait is cut).
     await focus("app");
-    await caption(C.released);
     await glide({ x: 310, y: 640 });
     await cutWhile(() => appSees(A("Liberado depois da análise."), 120_000));
+    await caption(C.released);
     await pause(3200);
 
     // End card.
