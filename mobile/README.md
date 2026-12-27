@@ -244,6 +244,26 @@ mobile/
   src/demo/               DEMO-01 panel, banner, scenarios, pix_burst
 ```
 
+## Web: a recording target, not a product
+
+The app also builds for the web (`npx expo export --platform web`), **only** so that
+`make demo-video` can record it headless next to the dashboard (step 5.9). It is not a product:
+it is not published, not supported, and not part of the security model.
+
+- `react-dom`, `react-native-web` and `@expo/metro-runtime` are at the versions Expo SDK 58
+  pins (`expo/bundledNativeModules.json`, the same list `npx expo install` reads).
+- Three files have a `.web.ts` twin that Metro picks only for `--platform web`, so the phone
+  bundle never contains them:
+  - `src/signals/expoSensors.web.ts`: no sensors. Every section degrades to `null` (or
+    `unavailable`), as on a phone that says no. The demo panel's scenarios still fill theirs.
+  - `src/device/expo.web.ts`: an in-memory secure store (a browser has none). A reload is a new
+    install; nothing goes to localStorage or cookies.
+  - `src/ui/haptics.web.ts`: no haptics.
+- The bank has no CORS, on purpose. The recorder serves the export and the bank on one origin
+  (`demo/serve-app.mjs`) and builds the export with `EXPO_PUBLIC_BANK_URL` set to that origin.
+- In a web recording the trace shows the device section as "não enviada" and the location
+  permission as unavailable; on a phone they come from the real sensors.
+
 ## Checks
 
 ```bash

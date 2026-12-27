@@ -82,6 +82,30 @@ There is no login in v0.1, so keep it on a private network (ADR-0040). For devel
 from a scripted walkthrough against the mock API (SYNTHETIC data and a SYNTHETIC CPF; needs
 ffmpeg), in the light theme; for the dark one, `DEMO_VARIANTS="en-US:dark pt-BR:dark" make demo-gif`.
 
+### Orla, the simulated bank app
+![Orla app and operator dashboard: login on a new phone, a Pix with a routine check, the demo panel's new_wifi, a WhatsApp code, a held Pix, the decision's app signals and the release](docs/assets/orla-demo.gif)
+
+**Orla** is a fictitious bank (ADR-0052): a React Native + Expo app ([`mobile/`](mobile/README.md))
+and its backend ([`bank/`](bank/README.md)), which calls the orchestrator. Everything in it is
+SYNTHETIC. The video (85 s) shows a login on a new phone with a face check, Pix with a password,
+a code and a hold for review, and the same events in the dashboard, marked DEMO.
+Full video: [orla-demo.mp4](docs/assets/orla-demo.mp4). In Portuguese:
+[orla-demo.pt-BR.mp4](docs/assets/orla-demo.pt-BR.mp4) and
+[orla-demo.pt-BR.gif](docs/assets/orla-demo.pt-BR.gif).
+
+A second video runs the demo panel's `sim_swap` scenario instead: the carrier reports a SIM
+swapped 1 day ago, so the same R$ 1,500.00 Pix asks for a face check instead of a WhatsApp code,
+and the trace shows the SIM check ruling SMS and WhatsApp out (`SIM_CHANGED_RECENTLY`):
+[orla-demo-simswap.mp4](docs/assets/orla-demo-simswap.mp4), in Portuguese
+[orla-demo-simswap.pt-BR.mp4](docs/assets/orla-demo-simswap.pt-BR.mp4).
+
+`make demo-video` records all four again, headless, on a real local stack in memory mode (the app
+runs as an Expo web export, a recording target only). It needs: a Python with the orchestrator
+and the bank installed (`make install`, `make bank-install`), given as
+`DEMO_PYTHON=<path to that python>`; `make mobile-install` and `make web-install`; Playwright's
+Chromium (`cd web && npx playwright install chromium`); ffmpeg; and ports 8910-8950 free on
+127.0.0.1. One variant or language: `DEMO_VIDEOS=sim_swap DEMO_LOCALES=pt-BR make demo-video`.
+
 ### Run a release (self-hosted)
 Each version tag publishes the API and dashboard images to GitHub Container Registry
 (ADR-0050). Run them with `deploy/compose.yml`: no demo keys, no database ports, secrets in
